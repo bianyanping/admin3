@@ -573,6 +573,36 @@ export async function getRiskTags(
   });
 }
 
+/**
+ * 手工打标（与 Web 端同一接口）：subjectKey 传名称，后端会去掉空白并转小写。
+ *
+ * <p>对手：FUNDER（民间资方）/ BLACKLIST_CP（黑名单对手）；客户：BLACKLIST_CUSTOMER。
+ * 权限：risk:funder:manage / risk:counterparty:manage / risk:blacklist:manage。
+ */
+export async function linkRiskTag(
+  subjectType: 'CUSTOMER' | 'COUNTERPARTY',
+  subjectKey: string,
+  tagCode: string
+): Promise<RiskTagItem[]> {
+  return request<RiskTagItem[]>('/risk/tags/link', {
+    method: 'POST',
+    data: { subjectType, subjectKey, tagCode }
+  });
+}
+
+/** 取消手工打标（系统标签不可取消） */
+export async function unlinkRiskTag(
+  subjectType: 'CUSTOMER' | 'COUNTERPARTY',
+  subjectKey: string,
+  tagCode: string
+): Promise<void> {
+  const query =
+    `?subjectType=${encodeURIComponent(subjectType)}` +
+    `&subjectKey=${encodeURIComponent(subjectKey)}` +
+    `&tagCode=${encodeURIComponent(tagCode)}`;
+  await request<void>(`/risk/tags/link${query}`, { method: 'DELETE' });
+}
+
 const toNumber = (value: number | null | undefined): number | null =>
   value === null || value === undefined ? null : Number(value);
 

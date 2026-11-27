@@ -38,6 +38,23 @@
   border-radius: $radius-md;
 }
 
+/* 当前客户的风险标签与标记入口 */
+.holderTagRow {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-xs;
+}
+
+.holderTagEntry {
+  flex: none;
+  margin-left: $spacing-xs;
+  padding: 2rpx 12rpx;
+  font-size: 20rpx;
+  color: #fff;
+  border: 1rpx solid rgba(255, 255, 255, 0.6);
+  border-radius: $radius-xs;
+}
+
 .holderName {
   flex: 1;
   min-width: 0;
@@ -438,6 +455,17 @@
   font-size: 20rpx;
   color: $color-warning;
   background: rgba(255, 125, 0, 0.12);
+  border-radius: $radius-xs;
+}
+
+/* 往来对手标记入口 */
+.cpTagAction {
+  flex: none;
+  margin-left: $spacing-xs;
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  color: $color-primary;
+  border: 1rpx solid rgba(22, 93, 255, 0.4);
   border-radius: $radius-xs;
 }
 

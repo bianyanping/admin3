@@ -33,6 +33,17 @@
   @include text-ellipsis;
 }
 
+/* 对手标记入口：黑名单 / 资方 */
+.tagAction {
+  flex: none;
+  margin-left: 12rpx;
+  padding: 2rpx 12rpx;
+  font-size: 20rpx;
+  color: #165dff;
+  border: 1rpx solid rgba(22, 93, 255, 0.4);
+  border-radius: 8rpx;
+}
+
 .meta {
   display: block;
   margin-top: 6rpx;

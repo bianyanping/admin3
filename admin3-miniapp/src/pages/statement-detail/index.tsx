@@ -9,7 +9,8 @@ import { getStatementDetail, getTransactions } from '@/services/api';
 import { useAuthStore } from '@/store/auth';
 import { useRiskTags } from '@/hooks/useRiskTags';
 import RiskTags from '@/components/RiskTags';
-import type { Statement, Transaction } from '@/types';
+import RiskTagSheet, { type RiskSubjectType } from '@/components/RiskTagSheet';
+import type { RiskTagItem, Statement, Transaction } from '@/types';
 import { formatMoney, maskAccount } from '@/utils/format';
 
 /** 首屏与每次加载条数 */
@@ -45,6 +46,12 @@ const StatementDetailPage: React.FC = () => {
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
   const [loading, setLoading] = useState(false);
+  /** 风险标记弹层目标：交易对手或客户（户名） */
+  const [tagTarget, setTagTarget] = useState<{
+    subjectType: RiskSubjectType;
+    subjectKey: string;
+    tags: RiskTagItem[];
+  } | null>(null);
   const pageRef = useRef(1);
   const finishedRef = useRef(false);
   const loadingRef = useRef(false);
@@ -55,6 +62,13 @@ const StatementDetailPage: React.FC = () => {
   // 与流水页顶部入口保持一致的权限判断
   const canAnalysis =
     permissions.includes('*') || permissions.includes('bankStatement:analysis');
+  // 对手标记：对手库 / 资方库维护权限任一即可；客户标记：黑名单库维护权限
+  const canTagCounterparty =
+    permissions.includes('*') ||
+    permissions.includes('risk:counterparty:manage') ||
+    permissions.includes('risk:funder:manage');
+  const canTagCustomer =
+    permissions.includes('*') || permissions.includes('risk:blacklist:manage');
 
   /** 携带当前流水单户名进入分析页，直接展示该客户的分析结果 */
   const handleAnalysis = () => {
@@ -187,6 +201,20 @@ const StatementDetailPage: React.FC = () => {
         <View className={styles.holderRow}>
           <Text className={styles.holder}>{statement?.accountHolder || '--'}</Text>
           <RiskTags tags={customerTags.tagsFor(statement?.accountHolder)} />
+          {canTagCustomer && statement?.accountHolder ? (
+            <Text
+              className={styles.tagEntry}
+              onClick={() =>
+                setTagTarget({
+                  subjectType: 'CUSTOMER',
+                  subjectKey: statement.accountHolder,
+                  tags: customerTags.tagsFor(statement.accountHolder)
+                })
+              }
+            >
+              {customerTags.tagsFor(statement.accountHolder).length > 0 ? '改标' : '标记'}
+            </Text>
+          ) : null}
         </View>
         <Text className={styles.account}>{maskAccount(statement?.accountNo)}</Text>
         <View className={styles.periodRow}>
@@ -321,6 +349,16 @@ const StatementDetailPage: React.FC = () => {
               key={item._id}
               transaction={item}
               tags={counterpartyTags.tagsFor(item.counterpartyName)}
+              onTag={
+                canTagCounterparty && item.counterpartyName
+                  ? () =>
+                      setTagTarget({
+                        subjectType: 'COUNTERPARTY',
+                        subjectKey: item.counterpartyName as string,
+                        tags: counterpartyTags.tagsFor(item.counterpartyName)
+                      })
+                  : undefined
+              }
             />
           ))
         )}
@@ -330,6 +368,27 @@ const StatementDetailPage: React.FC = () => {
       {!loading && list.length > 0 && finishedRef.current ? (
         <Text className={styles.loadingText}>没有更多了</Text>
       ) : null}
+
+      {/* 风险标记弹层：对手（黑名单/资方）与客户（黑名单）共用 */}
+      <RiskTagSheet
+        visible={tagTarget !== null}
+        subjectType={tagTarget?.subjectType || 'COUNTERPARTY'}
+        subjectKey={tagTarget?.subjectKey || ''}
+        tags={tagTarget?.tags || []}
+        permissions={permissions}
+        onClose={() => setTagTarget(null)}
+        onChanged={(next) => {
+          if (!tagTarget) {
+            return;
+          }
+          if (tagTarget.subjectType === 'CUSTOMER') {
+            customerTags.update(tagTarget.subjectKey, next);
+          } else {
+            counterpartyTags.update(tagTarget.subjectKey, next);
+          }
+          setTagTarget({ ...tagTarget, tags: next });
+        }}
+      />
     </View>
   );
 };

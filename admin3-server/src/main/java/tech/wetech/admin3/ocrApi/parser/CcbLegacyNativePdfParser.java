@@ -63,6 +63,15 @@ public final class CcbLegacyNativePdfParser {
   /** 同一单元格折行间距约 8pt；相邻两笔的单元格间距明显更大，用 10pt 分簇 */
   private static final float CLUSTER_GAP = 10f;
 
+  /** 页脚/页眉说明行（会横跨表格列、污染对方账号）：整行丢弃 */
+  private static final String[] NOTE_MARKERS = {
+    "温馨提示", "明细文件下载时间", "仅为查询时间段内", "打印日期"
+  };
+
+  /** 对方账号合法形态：字母/数字/掩码星号，6~32 位；不符合的内容归入备注 */
+  private static final Pattern ACCOUNT_SHAPE = Pattern.compile("[0-9A-Za-z*]{4,32}");
+  private static final Pattern ACCOUNT_TOKEN = Pattern.compile("[0-9A-Za-z*]{6,32}");
+
   private CcbLegacyNativePdfParser() {
   }
 
@@ -165,10 +174,62 @@ public final class CcbLegacyNativePdfParser {
     return chunks;
   }
 
+  /**
+   * 丢弃页脚/页眉的说明行。
+   *
+   * <p>这类行横跨表格的多个列，按列分带时会被聚到相邻交易上——本版式里曾把
+   * 「温馨提示：明细文件下载时间为…」拼到最后一笔的对方账号，导致整份流水入库失败。
+   */
+  private static void dropNoteLines(List<Chunk> chunks) {
+    if (chunks.isEmpty()) {
+      return;
+    }
+    List<Chunk> line = new ArrayList<>();
+    List<Chunk> remove = new ArrayList<>();
+    float lineY = Float.NaN;
+    int linePage = -1;
+    for (Chunk c : chunks) {
+      boolean sameLine = c.page == linePage && Math.abs(c.y - lineY) <= 1.5f;
+      if (!sameLine) {
+        if (isNoteLine(line)) {
+          remove.addAll(line);
+        }
+        line = new ArrayList<>();
+        lineY = c.y;
+        linePage = c.page;
+      }
+      line.add(c);
+    }
+    if (isNoteLine(line)) {
+      remove.addAll(line);
+    }
+    if (!remove.isEmpty()) {
+      chunks.removeAll(remove);
+    }
+  }
+
+  private static boolean isNoteLine(List<Chunk> line) {
+    if (line.isEmpty()) {
+      return false;
+    }
+    StringBuilder sb = new StringBuilder();
+    for (Chunk c : line) {
+      sb.append(c.text);
+    }
+    String text = sb.toString();
+    for (String marker : NOTE_MARKERS) {
+      if (text.contains(marker)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ==================== 行还原 ====================
 
   private static void buildTransactions(List<Chunk> all, List<TransactionDTO> out,
                                         StatementHeader header) {
+    dropNoteLines(all);
     Map<Integer, List<Chunk>> byPage = new LinkedHashMap<>();
     for (Chunk c : all) {
       byPage.computeIfAbsent(c.page, k -> new ArrayList<>()).add(c);
@@ -243,9 +304,32 @@ public final class CcbLegacyNativePdfParser {
         tx.setAmountSignExplicit(true);
         tx.setDirection(amount.signum() > 0 ? "入" : "出");
         tx.setCounterpartyName(clean(join(column(band, CP_NAME), "", true)));
-        tx.setCounterpartyAccount(clean(join(column(band, CP_ACCOUNT), "", true)));
+        // 对方账号列可能混入页脚说明（如「温馨提示：明细文件下载时间…」），
+        // 只保留账号形态的片段，其余内容归入备注
+        String rawAccount = clean(join(column(band, CP_ACCOUNT), "", true));
+        String counterpartyAccount = null;
+        String accountOverflow = null;
+        if (rawAccount != null) {
+          if (ACCOUNT_SHAPE.matcher(rawAccount).matches()) {
+            counterpartyAccount = rawAccount;
+          } else {
+            Matcher accountMatcher = ACCOUNT_TOKEN.matcher(rawAccount);
+            if (accountMatcher.find()) {
+              counterpartyAccount = accountMatcher.group();
+              accountOverflow = rawAccount.substring(0, accountMatcher.start())
+                + rawAccount.substring(accountMatcher.end());
+            } else {
+              accountOverflow = rawAccount;
+            }
+          }
+        }
+        tx.setCounterpartyAccount(counterpartyAccount);
         tx.setSummary(clean(join(column(band, SUMMARY), "", true)));
-        tx.setRemark(clean(join(column(band, REMARK), "", true)));
+        String remark = clean(join(column(band, REMARK), "", true));
+        if (accountOverflow != null && !accountOverflow.isBlank()) {
+          remark = clean((remark == null ? "" : remark) + accountOverflow);
+        }
+        tx.setRemark(remark);
         out.add(tx);
 
         if (header.getAccountNo() == null) {

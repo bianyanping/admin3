@@ -37,5 +37,15 @@ export function useRiskTags(subjectType: 'CUSTOMER' | 'COUNTERPARTY') {
     [tagMap]
   );
 
-  return { load, tagsFor };
+  /** 打标/取消后本地即时回显，不必重新请求 */
+  const update = useCallback((name: string | null | undefined, tags: RiskTagItem[]) => {
+    const key = riskNameKey(name);
+    if (!key) {
+      return;
+    }
+    mapRef.current = { ...mapRef.current, [key]: tags };
+    setTagMap(mapRef.current);
+  }, []);
+
+  return { load, tagsFor, update };
 }

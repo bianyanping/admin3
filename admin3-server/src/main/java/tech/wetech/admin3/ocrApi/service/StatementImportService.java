@@ -355,7 +355,7 @@ public class StatementImportService {
    */
   private ImportResult persist(String mode, String code, BankStatementDTO dto,
                                byte[] fileBytes, MultipartFile file) {
-    String fileName = file.getOriginalFilename();
+    String fileName = StatementFieldGuard.limitFileName(file.getOriginalFilename());
     // 户名是流水单的必备标识：缺失时直接拒绝，不做「仅按账号入库」的放宽。
     // 校验发生在写库/存文件之前，因此不会留下半成品流水单。
     StatementHeader header = dto.getHeader();
@@ -383,8 +383,9 @@ public class StatementImportService {
         "未解析到任何交易明细，请确认文件版式，或尝试 forceOcr=true 强制 OCR");
     }
 
-    // 入库前做一致性校验：余额勾稽 + 汇总对账，识别错漏在此暴露
-    List<String> warnings = validateStatement(dto);
+    // 入库前先做列长度保护（截断提示排在前面，避免被其它校验提示挤掉），再做一致性校验
+    List<String> warnings = new ArrayList<>(StatementFieldGuard.sanitize(dto));
+    warnings.addAll(validateStatement(dto));
 
     // 同账号同账期可能是同一份流水的另一页：按交易指纹合并，而不是判重跳过
     Optional<BankStatement> sameStatement = bankStatementService.findSameStatement(code, dto.getHeader());

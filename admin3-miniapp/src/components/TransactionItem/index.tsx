@@ -9,9 +9,11 @@ export interface TransactionItemProps {
   transaction: Transaction;
   /** 对方户名对应的风险标签，由明细页批量取回后传入 */
   tags?: RiskTagItem[];
+  /** 传入时显示「标记/改标」入口（有对手库维护权限才传） */
+  onTag?: () => void;
 }
 
-const TransactionItem: React.FC<TransactionItemProps> = ({ transaction, tags }) => {
+const TransactionItem: React.FC<TransactionItemProps> = ({ transaction, tags, onTag }) => {
   const isIncome = transaction.amount >= 0;
 
   return (
@@ -22,6 +24,11 @@ const TransactionItem: React.FC<TransactionItemProps> = ({ transaction, tags }) 
             {transaction.counterpartyName || transaction.summary || '未知交易'}
           </Text>
           <RiskTags tags={tags} />
+          {onTag ? (
+            <Text className={styles.tagAction} onClick={onTag}>
+              {tags && tags.length > 0 ? '改标' : '标记'}
+            </Text>
+          ) : null}
         </View>
         <Text className={styles.meta}>
           {transaction.transDate}

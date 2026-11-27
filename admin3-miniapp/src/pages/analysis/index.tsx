@@ -5,6 +5,7 @@ import classnames from 'classnames';
 import styles from './index.module.scss';
 import EmptyState from '@/components/EmptyState';
 import RiskTags from '@/components/RiskTags';
+import RiskTagSheet, { type RiskSubjectType } from '@/components/RiskTagSheet';
 import {
   getAccountHolders,
   getCounterpartyDetail,
@@ -14,6 +15,7 @@ import {
   getRiskAlertSummary
 } from '@/services/api';
 import { useRiskTags } from '@/hooks/useRiskTags';
+import { useAuthStore } from '@/store/auth';
 import type {
   AccountHolderOption,
   CounterpartyAnalysis,
@@ -22,7 +24,8 @@ import type {
   KeywordAnalysisResult,
   KeywordGroupResult,
   KeywordMonthRow,
-  RiskAlertSummary
+  RiskAlertSummary,
+  RiskTagItem
 } from '@/types';
 import { formatMoney, formatShortMoney, formatSignedMoney, maskAccount } from '@/utils/format';
 
@@ -79,7 +82,22 @@ const AnalysisPage: React.FC = () => {
   const [showAllCp, setShowAllCp] = useState(false);
   const [kwLimits, setKwLimits] = useState<Record<number, number>>({});
   const [loading, setLoading] = useState(false);
+  /** 风险标记弹层目标：客户（户名）或往来对手 */
+  const [tagTarget, setTagTarget] = useState<{
+    subjectType: RiskSubjectType;
+    subjectKey: string;
+    tags: RiskTagItem[];
+  } | null>(null);
   const counterpartyTags = useRiskTags('COUNTERPARTY');
+  const customerTags = useRiskTags('CUSTOMER');
+  const profile = useAuthStore((state) => state.profile);
+  const permissions = profile?.permissions || [];
+  const canTagCounterparty =
+    permissions.includes('*') ||
+    permissions.includes('risk:counterparty:manage') ||
+    permissions.includes('risk:funder:manage');
+  const canTagCustomer =
+    permissions.includes('*') || permissions.includes('risk:blacklist:manage');
   const router = useRouter();
   /** 从流水明细页带入的户名：进入后直接分析该客户，无需再次选择 */
   const requestedHolderRef = useRef(
@@ -95,6 +113,13 @@ const AnalysisPage: React.FC = () => {
   );
 
   const currentHolder = holders[holderIndex]?.accountHolder || '';
+
+  // 当前客户的风险标签（黑名单客户）：切换客户时批量取回
+  useEffect(() => {
+    if (currentHolder) {
+      customerTags.load([currentHolder]);
+    }
+  }, [currentHolder, customerTags.load]);
 
   /** 风险警示：当前客户范围内命中资方库 / 黑名单的汇总 */
   const loadRiskAlerts = useCallback(async (holder: string) => {
@@ -533,6 +558,20 @@ const AnalysisPage: React.FC = () => {
                   <View className={styles.cpHead}>
                     <Text className={styles.cpName}>{row.displayName}</Text>
                     <RiskTags tags={counterpartyTags.tagsFor(row.displayName)} />
+                    {canTagCounterparty ? (
+                      <Text
+                        className={styles.cpTagAction}
+                        onClick={() =>
+                          setTagTarget({
+                            subjectType: 'COUNTERPARTY',
+                            subjectKey: row.displayName,
+                            tags: counterpartyTags.tagsFor(row.displayName)
+                          })
+                        }
+                      >
+                        {counterpartyTags.tagsFor(row.displayName).length > 0 ? '改标' : '标记'}
+                      </Text>
+                    ) : null}
                     {row.selfTransferCount > 0 ? (
                       <Text className={styles.cpTag}>自有互转</Text>
                     ) : null}
@@ -758,6 +797,25 @@ const AnalysisPage: React.FC = () => {
             <Text className={styles.holderArrow}>选择客户 ›</Text>
           </View>
         </Picker>
+        {currentHolder && (canTagCustomer || customerTags.tagsFor(currentHolder).length > 0) ? (
+          <View className={styles.holderTagRow}>
+            <RiskTags tags={customerTags.tagsFor(currentHolder)} />
+            {canTagCustomer ? (
+              <Text
+                className={styles.holderTagEntry}
+                onClick={() =>
+                  setTagTarget({
+                    subjectType: 'CUSTOMER',
+                    subjectKey: currentHolder,
+                    tags: customerTags.tagsFor(currentHolder)
+                  })
+                }
+              >
+                {customerTags.tagsFor(currentHolder).length > 0 ? '改标' : '标记客户'}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       <View className={styles.body}>
@@ -998,6 +1056,29 @@ const AnalysisPage: React.FC = () => {
           </View>
         )}
       </View>
+
+      {/* 风险标记弹层：客户黑名单 / 对手黑名单与资方，打标后立即刷新风险警示 */}
+      <RiskTagSheet
+        visible={tagTarget !== null}
+        subjectType={tagTarget?.subjectType || 'COUNTERPARTY'}
+        subjectKey={tagTarget?.subjectKey || ''}
+        tags={tagTarget?.tags || []}
+        permissions={permissions}
+        onClose={() => setTagTarget(null)}
+        onChanged={(next) => {
+          if (!tagTarget) {
+            return;
+          }
+          if (tagTarget.subjectType === 'CUSTOMER') {
+            customerTags.update(tagTarget.subjectKey, next);
+          } else {
+            counterpartyTags.update(tagTarget.subjectKey, next);
+          }
+          setTagTarget({ ...tagTarget, tags: next });
+          // 已标记的对手/客户立即联动分析页风险警示
+          loadRiskAlerts(currentHolder);
+        }}
+      />
     </View>
   );
 };

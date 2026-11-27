@@ -1,8 +1,9 @@
 spring:
   servlet:
     multipart:
-      max-file-size: 30MB
-      max-request-size: 30MB
+      max-file-size: 20MB
+      # 请求体略大于单文件上限，避免 multipart 边界与表单字段把 20MB 文件挤到请求上限之外
+      max-request-size: 25MB
   jpa:
     generate-ddl: true
     defer-datasource-initialization: true
@@ -32,7 +33,16 @@ spring:
     include: biz
 server:
   servlet:
-    context-path: /admin3
+    context-path: /
+  port: 80
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    max-connections: 8192
+    accept-count: 200
+    connection-timeout: 20s
+
 admin3:
   ocr:
     # 扫描件识别提供方：table=表格文字识别V2；doc-parser=文档解析（Unlimited-OCR）
@@ -46,3 +56,16 @@ wechat:
     # 微信小程序 AppID；AppSecret 通过环境变量注入，不要写进代码库
     appid: wx7ae4bc2cdb849451
     secret: ${WECHAT_MINIAPP_SECRET:}
+
+logging:
+  level:
+    root: info
+    # 连接建立后未发送任何请求字节即断开（健康检查 / 端口探测 / 扫描）时，Tomcat 会以 DEBUG
+    # 打印整段 EOFException 栈（Http11Processor 的 "Error parsing HTTP request header"），
+    # 属于连接层噪音。这里只把这几个连接层 logger 提到 ERROR：
+    # - 它们的 DEBUG/INFO/WARN 一律不再输出；
+    # - 真正的 ERROR（协议配置错误、连接器严重故障等）仍会打印；
+    # - 不影响 org.apache.catalina.*、应用与业务日志的级别。
+    org.apache.coyote.http11.Http11InputBuffer: ERROR
+    org.apache.coyote.http11.Http11Processor: ERROR
+    org.apache.tomcat.util.net.NioEndpoint: ERROR

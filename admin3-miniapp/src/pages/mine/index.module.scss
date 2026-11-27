@@ -46,35 +46,62 @@
 
 /* ===== 数据概览 ===== */
 .overviewCard {
-  display: flex;
-  align-items: center;
   margin-top: $spacing-md;
-  padding: $spacing-lg 0;
+  padding: $spacing-lg;
   background: $color-bg-card;
   border-radius: $radius-md;
   box-shadow: $shadow-card;
 }
 
-.overviewItem {
+.overviewHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: $spacing-md;
+}
+
+.overviewTitle {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.overviewHint {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.overviewStatus {
+  display: block;
+  padding: $spacing-sm 0;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+  text-align: center;
+}
+
+.retryText {
+  color: $color-primary;
+}
+
+.metricRow {
+  display: flex;
+  align-items: stretch;
+}
+
+.metricItem {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
-.overviewLine {
-  width: 1rpx;
-  height: 64rpx;
-  background: $color-divider;
-}
-
-.overviewValue {
+.metricValue {
   font-size: $font-size-xl;
   font-weight: $font-weight-bold;
-  color: $color-primary;
+  color: $color-text-primary;
 }
 
-.overviewLabel {
+.metricLabel {
   margin-top: 6rpx;
   font-size: $font-size-xs;
   color: $color-text-tertiary;
@@ -136,4 +163,21 @@
   font-size: $font-size-xs;
   line-height: $line-height-loose;
   color: $color-text-secondary;
+}
+
+.infoRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4rpx 0;
+}
+
+.infoLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.infoValue {
+  font-size: $font-size-xs;
+  color: $color-text-primary;
 }

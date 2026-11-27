@@ -29,6 +29,12 @@ export interface Statement {
   totalIncome: number;
   totalExpense: number;
   createTime: string;
+  /** 是否本人上传（后端按当前登录人计算） */
+  isMine?: boolean;
+  /** 上传人用户名 */
+  uploaderName?: string;
+  /** 数据归属组织名称快照 */
+  orgName?: string;
 }
 
 /** 交易明细 */
@@ -247,6 +253,145 @@ export interface StatementImportResult {
   warnings: string[];
 }
 
+/** 关键词命中统计 */
+export interface KeywordStat {
+  keyword: string;
+  count: number;
+  amount: number;
+}
+
+/** 关键词命中逐笔 */
+export interface KeywordTxnRow {
+  id: number;
+  statementId: number;
+  transDate: string;
+  direction: string;
+  amount: number;
+  counterpartyName: string;
+  summary: string;
+  remark: string;
+  bankName: string;
+  accountNo: string;
+  accountHolder: string;
+  matchedKeywords: string[];
+}
+
+/** 关键词月度命中 */
+export interface KeywordMonthRow {
+  month: string;
+  incomeAmount: number;
+  incomeCount: number;
+  keywordStats: KeywordStat[];
+}
+
+/** 单个关键词分组的命中结果 */
+export interface KeywordGroupResult {
+  groupId: number;
+  name: string;
+  keywords: string;
+  fields: string;
+  keywordList: string[];
+  direction: string;
+  hitCount: number;
+  hitRate: number;
+  hitAmount: number;
+  keywordStats: KeywordStat[];
+  details: KeywordTxnRow[];
+  months: KeywordMonthRow[];
+  detailsTruncated?: boolean;
+}
+
+/** 关键词命中分析结果 */
+export interface KeywordAnalysisResult {
+  scopeHolder: string;
+  totalScanned: number;
+  groups: KeywordGroupResult[];
+}
+
+/** 风险警示命中原因 */
+export interface RiskAlertMark {
+  matchType: 'NAME_ACCOUNT' | 'NAME';
+  library: string;
+  libraryLabel: string;
+  targetName: string;
+  nameMatched: boolean;
+  accountMatched: boolean;
+  hint: string;
+}
+
+/** 风险警示逐笔 */
+export interface RiskAlertRow {
+  transactionId: number | null;
+  statementId: number | null;
+  transDate: string | null;
+  direction: string | null;
+  amount: number | null;
+  counterpartyName: string | null;
+  counterpartyAccount: string | null;
+  matchType: 'NAME_ACCOUNT' | 'NAME';
+  library: string;
+  libraryLabel: string;
+  targetName: string;
+  hint: string;
+}
+
+/** 风险警示分组 */
+export interface RiskAlertGroup {
+  targetName: string;
+  library: string;
+  libraryLabel: string;
+  matchType: 'NAME_ACCOUNT' | 'NAME';
+  count: number;
+  totalAmount: number;
+  rowsTruncated: boolean;
+  rows: RiskAlertRow[];
+}
+
+/** 风险警示汇总 */
+export interface RiskAlertHolderTag {
+  tagId?: number;
+  code?: string;
+  name: string;
+  color?: string;
+}
+
+export interface RiskAlertSummary {
+  totalCount: number;
+  targetCount: number;
+  totalAmount: number;
+  groups: RiskAlertGroup[];
+  /** 当前客户自身命中的客户标签（如黑名单客户），不计入 totalCount/totalAmount */
+  holderTags?: RiskAlertHolderTag[];
+}
+
+/** 往来对手逐笔 */
+export interface CounterpartyTxn {
+  id: number;
+  statementId: number;
+  transDate: string;
+  direction: string;
+  amount: number;
+  summary: string;
+  bankName: string;
+  accountNo: string;
+  accountHolder: string;
+  selfTransfer: boolean;
+}
+
+/** 单个对手的逐笔明细 */
+export interface CounterpartyDetail {
+  name: string;
+  displayName: string;
+  incomeCount: number;
+  incomeTotal: number;
+  expenseCount: number;
+  expenseTotal: number;
+  netAmount: number;
+  selfTransferCount: number;
+  selfTransferAmount: number;
+  items: CounterpartyTxn[];
+}
+
 /** 流水单查询参数 */
 export interface StatementQuery {
   keyword?: string;
@@ -260,6 +405,12 @@ export interface TransactionQuery {
   statementId: string;
   direction?: string;
   keyword?: string;
+  /** 交易日期区间，格式 YYYY-MM-DD */
+  transDateFrom?: string;
+  transDateTo?: string;
+  /** 金额区间，支持负数 */
+  minAmount?: string;
+  maxAmount?: string;
   page?: number;
   size?: number;
 }

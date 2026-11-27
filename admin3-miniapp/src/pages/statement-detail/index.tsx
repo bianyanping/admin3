@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Input, Text, View } from '@tarojs/components';
+import { Input, Picker, Text, View } from '@tarojs/components';
 import Taro, { usePullDownRefresh, useReachBottom, useRouter } from '@tarojs/taro';
 import classnames from 'classnames';
 import styles from './index.module.scss';
 import TransactionItem from '@/components/TransactionItem';
 import EmptyState from '@/components/EmptyState';
 import { getStatementDetail, getTransactions } from '@/services/api';
+import { useAuthStore } from '@/store/auth';
 import { useRiskTags } from '@/hooks/useRiskTags';
 import RiskTags from '@/components/RiskTags';
 import type { Statement, Transaction } from '@/types';
 import { formatMoney, maskAccount } from '@/utils/format';
 
-const PAGE_SIZE = 20;
+/** 首屏与每次加载条数 */
+const PAGE_SIZE = 10;
 
 const DIRECTION_FILTERS = [
   { label: '全部', value: '' },
@@ -22,6 +24,10 @@ const DIRECTION_FILTERS = [
 interface FilterOverride {
   direction?: string;
   keyword?: string;
+  transDateFrom?: string;
+  transDateTo?: string;
+  minAmount?: string;
+  maxAmount?: string;
 }
 
 const StatementDetailPage: React.FC = () => {
@@ -33,12 +39,32 @@ const StatementDetailPage: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [direction, setDirection] = useState('');
   const [keyword, setKeyword] = useState('');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [transDateFrom, setTransDateFrom] = useState('');
+  const [transDateTo, setTransDateTo] = useState('');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
   const [loading, setLoading] = useState(false);
   const pageRef = useRef(1);
   const finishedRef = useRef(false);
   const loadingRef = useRef(false);
   const customerTags = useRiskTags('CUSTOMER');
   const counterpartyTags = useRiskTags('COUNTERPARTY');
+  const profile = useAuthStore((state) => state.profile);
+  const permissions = profile?.permissions || [];
+  // 与流水页顶部入口保持一致的权限判断
+  const canAnalysis =
+    permissions.includes('*') || permissions.includes('bankStatement:analysis');
+
+  /** 携带当前流水单户名进入分析页，直接展示该客户的分析结果 */
+  const handleAnalysis = () => {
+    const holder = statement?.accountHolder;
+    if (!holder) {
+      Taro.showToast({ title: '缺少户名信息', icon: 'none' });
+      return;
+    }
+    Taro.navigateTo({ url: `/pages/analysis/index?holder=${encodeURIComponent(holder)}` });
+  };
 
   const fetchList = useCallback(
     async (nextPage: number, reset = false, override: FilterOverride = {}) => {
@@ -48,12 +74,23 @@ const StatementDetailPage: React.FC = () => {
 
       const activeDirection = override.direction !== undefined ? override.direction : direction;
       const activeKeyword = override.keyword !== undefined ? override.keyword : keyword;
+      const activeDateFrom =
+        override.transDateFrom !== undefined ? override.transDateFrom : transDateFrom;
+      const activeDateTo = override.transDateTo !== undefined ? override.transDateTo : transDateTo;
+      const activeMinAmount =
+        override.minAmount !== undefined ? override.minAmount : minAmount;
+      const activeMaxAmount =
+        override.maxAmount !== undefined ? override.maxAmount : maxAmount;
 
       try {
         const result = await getTransactions({
           statementId,
           direction: activeDirection || undefined,
           keyword: activeKeyword.trim() || undefined,
+          transDateFrom: activeDateFrom || undefined,
+          transDateTo: activeDateTo || undefined,
+          minAmount: activeMinAmount || undefined,
+          maxAmount: activeMaxAmount || undefined,
           page: nextPage,
           size: PAGE_SIZE
         });
@@ -75,7 +112,7 @@ const StatementDetailPage: React.FC = () => {
         setLoading(false);
       }
     },
-    [direction, keyword, statementId]
+    [direction, keyword, transDateFrom, transDateTo, minAmount, maxAmount, statementId]
   );
 
   useEffect(() => {
@@ -112,10 +149,41 @@ const StatementDetailPage: React.FC = () => {
     fetchList(1, true, { keyword });
   };
 
+  /** 已生效的日期/金额条件数量，用于折叠栏提示 */
+  const advancedCount = [transDateFrom, transDateTo, minAmount, maxAmount].filter(Boolean).length;
+
+  /** 应用日期与金额区间：任一条件变化都回到第一页 */
+  const handleApplyAdvanced = () => {
+    if (transDateFrom && transDateTo && transDateFrom > transDateTo) {
+      Taro.showToast({ title: '开始日期不能晚于结束日期', icon: 'none' });
+      return;
+    }
+    if (minAmount && maxAmount && Number(minAmount) > Number(maxAmount)) {
+      Taro.showToast({ title: '最低金额不能大于最高金额', icon: 'none' });
+      return;
+    }
+    fetchList(1, true, { transDateFrom, transDateTo, minAmount, maxAmount });
+  };
+
+  const handleResetAdvanced = () => {
+    setTransDateFrom('');
+    setTransDateTo('');
+    setMinAmount('');
+    setMaxAmount('');
+    fetchList(1, true, { transDateFrom: '', transDateTo: '', minAmount: '', maxAmount: '' });
+  };
+
   return (
     <View className={styles.page}>
       <View className={styles.summaryCard}>
-        <Text className={styles.bank}>{statement?.bankName || '--'}</Text>
+        <View className={styles.cardHead}>
+          <Text className={styles.bank}>{statement?.bankName || '--'}</Text>
+          {canAnalysis ? (
+            <View className={styles.analysisLink} onClick={handleAnalysis}>
+              <Text className={styles.analysisLinkText}>流水分析</Text>
+            </View>
+          ) : null}
+        </View>
         <View className={styles.holderRow}>
           <Text className={styles.holder}>{statement?.accountHolder || '--'}</Text>
           <RiskTags tags={customerTags.tagsFor(statement?.accountHolder)} />
@@ -174,9 +242,74 @@ const StatementDetailPage: React.FC = () => {
         />
       </View>
 
+      <View className={styles.advancedBox}>
+        <View className={styles.advancedToggle} onClick={() => setAdvancedOpen((prev) => !prev)}>
+          <Text className={styles.advancedToggleText}>
+            日期 / 金额筛选{advancedCount > 0 ? `（已用 ${advancedCount} 项）` : ''}
+          </Text>
+          <Text className={styles.advancedToggleAction}>{advancedOpen ? '收起' : '展开'}</Text>
+        </View>
+        {advancedOpen ? (
+          <View className={styles.advancedBody}>
+            <View className={styles.rangeRow}>
+              <Picker
+                mode="date"
+                value={transDateFrom || statement?.startDate || ''}
+                onChange={(event) => setTransDateFrom(event.detail.value)}
+              >
+                <View className={styles.rangeField}>
+                  <Text className={transDateFrom ? styles.rangeValue : styles.rangePlaceholder}>
+                    {transDateFrom || '开始日期'}
+                  </Text>
+                </View>
+              </Picker>
+              <Text className={styles.rangeSep}>至</Text>
+              <Picker
+                mode="date"
+                value={transDateTo || statement?.endDate || ''}
+                onChange={(event) => setTransDateTo(event.detail.value)}
+              >
+                <View className={styles.rangeField}>
+                  <Text className={transDateTo ? styles.rangeValue : styles.rangePlaceholder}>
+                    {transDateTo || '结束日期'}
+                  </Text>
+                </View>
+              </Picker>
+            </View>
+            <View className={styles.rangeRow}>
+              <Input
+                className={styles.rangeInput}
+                value={minAmount}
+                placeholder="最低金额"
+                placeholderClass={styles.placeholder}
+                onInput={(event) => setMinAmount(event.detail.value)}
+              />
+              <Text className={styles.rangeSep}>至</Text>
+              <Input
+                className={styles.rangeInput}
+                value={maxAmount}
+                placeholder="最高金额"
+                placeholderClass={styles.placeholder}
+                onInput={(event) => setMaxAmount(event.detail.value)}
+              />
+            </View>
+            <View className={styles.rangeActions}>
+              <View className={styles.rangeReset} onClick={handleResetAdvanced}>
+                <Text className={styles.rangeResetText}>重置</Text>
+              </View>
+              <View className={styles.rangeApply} onClick={handleApplyAdvanced}>
+                <Text className={styles.rangeApplyText}>应用筛选</Text>
+              </View>
+            </View>
+          </View>
+        ) : null}
+      </View>
+
       <View className={styles.listHead}>
         <Text className={styles.listTitle}>交易明细</Text>
-        <Text className={styles.listCount}>共 {total} 笔</Text>
+        <Text className={styles.listCount}>
+          已加载 {list.length} / 共 {total} 笔
+        </Text>
       </View>
 
       <View className={styles.listCard}>

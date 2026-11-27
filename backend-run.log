@@ -1,0 +1,165 @@
+﻿
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+ :: Spring Boot ::                (v3.2.3)
+
+2026-11-22T10:02:36.148+08:00  INFO 8408 --- [admin3] [  restartedMain] t.wetech.admin3.Admin3ServerApplication  : Starting Admin3ServerApplication using Java 21.0.10 with PID 8408 (d:\code\admin3\admin3-server\target\classes started by YYKJ in D:\code\admin3\admin3-server)
+2026-11-22T10:02:36.151+08:00  INFO 8408 --- [admin3] [  restartedMain] t.wetech.admin3.Admin3ServerApplication  : The following 1 profile is active: "biz"
+2026-11-22T10:02:36.251+08:00  INFO 8408 --- [admin3] [  restartedMain] .e.DevToolsPropertyDefaultsPostProcessor : Devtools property defaults active! Set 'spring.devtools.add-properties' to 'false' to disable
+2026-11-22T10:02:36.251+08:00  INFO 8408 --- [admin3] [  restartedMain] .e.DevToolsPropertyDefaultsPostProcessor : For additional web related logging consider setting the 'logging.level.web' property to 'DEBUG'
+2026-11-22T10:02:38.824+08:00  INFO 8408 --- [admin3] [  restartedMain] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-11-22T10:02:39.201+08:00  INFO 8408 --- [admin3] [  restartedMain] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 356 ms. Found 21 JPA repository interfaces.
+2026-11-22T10:02:40.730+08:00  INFO 8408 --- [admin3] [  restartedMain] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 8080 (http)
+2026-11-22T10:02:40.753+08:00  INFO 8408 --- [admin3] [  restartedMain] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-11-22T10:02:40.757+08:00  INFO 8408 --- [admin3] [  restartedMain] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/10.1.19]
+2026-11-22T10:02:40.995+08:00  INFO 8408 --- [admin3] [  restartedMain] o.a.c.c.C.[.[localhost].[/admin3]        : Initializing Spring embedded WebApplicationContext
+2026-11-22T10:02:40.995+08:00  INFO 8408 --- [admin3] [  restartedMain] w.s.c.ServletWebServerApplicationContext : Root WebApplicationContext: initialization completed in 4743 ms
+2026-11-22T10:02:41.379+08:00  INFO 8408 --- [admin3] [  restartedMain] o.hibernate.jpa.internal.util.LogHelper  : HHH000204: Processing PersistenceUnitInfo [name: default]
+2026-11-22T10:02:41.569+08:00  INFO 8408 --- [admin3] [  restartedMain] org.hibernate.Version                    : HHH000412: Hibernate ORM core version 6.4.4.Final
+2026-11-22T10:02:41.659+08:00  INFO 8408 --- [admin3] [  restartedMain] o.h.c.internal.RegionFactoryInitiator    : HHH000026: Second-level cache disabled
+2026-11-22T10:02:42.200+08:00  INFO 8408 --- [admin3] [  restartedMain] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-11-22T10:02:42.269+08:00  INFO 8408 --- [admin3] [  restartedMain] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-11-22T10:02:42.794+08:00  INFO 8408 --- [admin3] [  restartedMain] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection com.mysql.cj.jdbc.ConnectionImpl@136e5204
+2026-11-22T10:02:42.795+08:00  INFO 8408 --- [admin3] [  restartedMain] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-11-22T10:02:45.777+08:00  INFO 8408 --- [admin3] [  restartedMain] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-11-22T10:02:46.081+08:00  INFO 8408 --- [admin3] [  restartedMain] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-11-22T10:02:46.647+08:00  INFO 8408 --- [admin3] [  restartedMain] o.s.d.j.r.query.QueryEnhancerFactory     : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-11-22T10:02:49.221+08:00  WARN 8408 --- [admin3] [  restartedMain] JpaBaseConfiguration$JpaWebConfiguration : spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering. Explicitly configure spring.jpa.open-in-view to disable this warning
+2026-11-22T10:02:50.425+08:00  INFO 8408 --- [admin3] [  restartedMain] o.s.b.d.a.OptionalLiveReloadServer       : LiveReload server is running on port 35729
+2026-11-22T10:02:50.504+08:00  INFO 8408 --- [admin3] [  restartedMain] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 8080 (http) with context path '/admin3'
+2026-11-22T10:02:50.512+08:00  INFO 8408 --- [admin3] [  restartedMain] t.wetech.admin3.Admin3ServerApplication  : Started Admin3ServerApplication in 15.168 seconds (process running for 16.308)
+Hibernate: select u1_0.id,u1_0.avatar,u1_0.created_time,u1_0.expire_time,u1_0.gender,u1_0.intro,u1_0.organization_id,u1_0.state,u1_0.username,u1_0.wx_openid from `user` u1_0 where u1_0.username=?
+Hibernate: select count(kg1_0.id) from keyword_group kg1_0 where kg1_0.owner_user_id=?
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0 where rt1_0.code=?
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0 where rt1_0.code=?
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0 where rt1_0.code=?
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0 where rt1_0.code=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select rer1_0.id,rer1_0.builtin,rer1_0.category,rer1_0.create_time,rer1_0.enabled,rer1_0.keyword,rer1_0.match_type,rer1_0.remark from risk_exclusion_rule rer1_0 where rer1_0.keyword=? and rer1_0.match_type=?
+Hibernate: select bs1_0.id,bs1_0.account_holder,bs1_0.account_no,bs1_0.apply_time,bs1_0.bank_code,bs1_0.bank_name,bs1_0.create_time,bs1_0.create_user,bs1_0.currency,bs1_0.end_date,bs1_0.expense_count,bs1_0.income_count,bs1_0.org_id,bs1_0.org_name,bs1_0.raw_ocr_text,bs1_0.source_file_key,bs1_0.source_file_name,bs1_0.start_date,bs1_0.total_expense,bs1_0.total_income,bs1_0.transaction_count from bank_statement bs1_0
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+Hibernate: select t1_0.statement_id,t1_0.id,t1_0.amount,t1_0.amount_sign_explicit,t1_0.balance,t1_0.channel,t1_0.counterparty_account,t1_0.counterparty_name,t1_0.direction,t1_0.ocr_direction,t1_0.postscript,t1_0.purpose,t1_0.raw_direction,t1_0.remark,t1_0.seq_no,t1_0.summary,t1_0.trans_date,t1_0.trans_date_time,t1_0.trans_time from bank_statement_transaction t1_0 where t1_0.statement_id=? order by t1_0.seq_no
+2026-11-22T10:03:12.267+08:00  INFO 8408 --- [admin3] [nio-8080-exec-1] o.a.c.c.C.[.[localhost].[/admin3]        : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-11-22T10:03:12.267+08:00  INFO 8408 --- [admin3] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-11-22T10:03:12.267+08:00  INFO 8408 --- [admin3] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 0 ms
+2026-11-22T10:03:23.737+08:00  WARN 8408 --- [admin3] [nio-8080-exec-3] t.wetech.admin3.infra.AuthInterceptor    : Request uri GET /admin3/api/authz/menus is unauthorized
+2026-11-22T10:03:23.798+08:00  WARN 8408 --- [admin3] [nio-8080-exec-3] .m.m.a.ExceptionHandlerExceptionResolver : Resolved [tech.wetech.admin3.common.BusinessException: 未授权]
+Hibernate: delete from session where expire_time<=now()
+2026-11-22T10:10:50.780+08:00  WARN 8408 --- [admin3] [l-1 housekeeper] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Thread starvation or clock leap detected (housekeeper delta=3m6s752ms480µs700ns).
+2026-11-22T10:14:40.404+08:00  WARN 8408 --- [admin3] [l-1 housekeeper] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Thread starvation or clock leap detected (housekeeper delta=3m19s612ms708µs400ns).
+Hibernate: delete from session where expire_time<=now()
+Hibernate: select s1_0.id,s1_0.credential_id,s1_0.data,s1_0.expire_time,s1_0.last_login_time,s1_0.last_modified_time,s1_0.token from session s1_0 where s1_0.token=?
+2026-11-22T10:18:24.657+08:00  WARN 8408 --- [admin3] [nio-8080-exec-4] .m.m.a.ExceptionHandlerExceptionResolver : Resolved [tech.wetech.admin3.common.BusinessException: 未登录]
+Hibernate: select uc1_0.id,uc1_0.credential,uc1_0.identifier,uc1_0.identity_type,uc1_0.`user_id` from user_credential uc1_0 where uc1_0.identifier=? and uc1_0.identity_type=?
+Hibernate: select u1_0.id,u1_0.avatar,u1_0.created_time,u1_0.expire_time,u1_0.gender,u1_0.intro,u1_0.organization_id,u1_0.state,u1_0.username,u1_0.wx_openid from `user` u1_0 where u1_0.id=?
+Hibernate: select r1_0.user_id,r1_1.id,r1_1.available,r1_1.description,r1_1.name from user_role r1_0 join role r1_1 on r1_1.id=r1_0.role_id where r1_0.user_id=?
+Hibernate: select r1_0.role_id,r1_1.id,r1_1.icon,r1_1.name,r1_1.parent_id,r1_1.parent_ids,r1_1.permission,r1_1.type,r1_1.url from role_resource r1_0 join resource r1_1 on r1_1.id=r1_0.resource_id where r1_0.role_id=?
+Hibernate: insert into session (credential_id,data,expire_time,last_login_time,last_modified_time,token) values (?,?,?,?,?,?)
+Hibernate: insert into stored_event (event_body,occurred_on,type_name,`user_id`) values (?,?,?,?)
+Hibernate: select bs1_0.id,bs1_0.account_holder,bs1_0.account_no,bs1_0.apply_time,bs1_0.bank_code,bs1_0.bank_name,bs1_0.create_time,bs1_0.create_user,bs1_0.currency,bs1_0.end_date,bs1_0.expense_count,bs1_0.income_count,bs1_0.org_id,bs1_0.org_name,bs1_0.raw_ocr_text,bs1_0.source_file_key,bs1_0.source_file_name,bs1_0.start_date,bs1_0.total_expense,bs1_0.total_income,bs1_0.transaction_count from bank_statement bs1_0 where 1=1
+Hibernate: select r1_0.id,r1_0.icon,r1_0.name,r1_0.parent_id,r1_0.parent_ids,r1_0.permission,r1_0.type,r1_0.url from resource r1_0 where r1_0.type=?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?,?,?,?,?,?)
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0 where o1_0.id=?
+Hibernate: select lp1_0.id,lp1_0.builtin,lp1_0.create_time,lp1_0.enabled,lp1_0.keywords,lp1_0.name,lp1_0.org_id,lp1_0.remark,lp1_0.update_time from lending_platform lp1_0 where lp1_0.org_id=? order by lp1_0.id
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select lp1_0.id,lp1_0.builtin,lp1_0.create_time,lp1_0.enabled,lp1_0.keywords,lp1_0.name,lp1_0.org_id,lp1_0.remark,lp1_0.update_time from lending_platform lp1_0 where lp1_0.name=? and lp1_0.org_id=?
+Hibernate: select bs1_0.id,bs1_0.account_holder,bs1_0.account_no,bs1_0.apply_time,bs1_0.bank_code,bs1_0.bank_name,bs1_0.create_time,bs1_0.create_user,bs1_0.currency,bs1_0.end_date,bs1_0.expense_count,bs1_0.income_count,bs1_0.org_id,bs1_0.org_name,bs1_0.raw_ocr_text,bs1_0.source_file_key,bs1_0.source_file_name,bs1_0.start_date,bs1_0.total_expense,bs1_0.total_income,bs1_0.transaction_count from bank_statement bs1_0 where coalesce(bs1_0.org_id,?) in (?,?,?,?,?,?,?)
+Hibernate: select count(ltm1_0.id) from lending_transaction_match ltm1_0 where ltm1_0.org_id=? and ltm1_0.account_holder is null and exists(select 1 from bank_statement bs1_0 where bs1_0.id=ltm1_0.statement_id and bs1_0.account_holder is not null and bs1_0.account_holder<>'')
+Hibernate: select count(ltm1_0.id) from lending_transaction_match ltm1_0 where ltm1_0.org_id=?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0 where o1_0.id=?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select count(bst1_0.id) from bank_statement_transaction bst1_0 join bank_statement s1_0 on s1_0.id=bst1_0.statement_id where coalesce(s1_0.org_id,?) in (?,?,?,?,?,?,?)
+Hibernate: select ltm1_0.id,ltm1_0.account_holder,ltm1_0.account_no,ltm1_0.amount,ltm1_0.bank_name,ltm1_0.counterparty_name,ltm1_0.create_time,ltm1_0.direction,ltm1_0.keyword,ltm1_0.matched_field,ltm1_0.org_id,ltm1_0.platform_id,ltm1_0.platform_name,ltm1_0.statement_id,ltm1_0.summary,ltm1_0.trans_date,ltm1_0.trans_month,ltm1_0.transaction_id from lending_transaction_match ltm1_0 where ltm1_0.org_id=? order by ltm1_0.trans_date desc,ltm1_0.id desc limit ?,?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select ltm1_0.id,ltm1_0.account_holder,ltm1_0.account_no,ltm1_0.amount,ltm1_0.bank_name,ltm1_0.counterparty_name,ltm1_0.create_time,ltm1_0.direction,ltm1_0.keyword,ltm1_0.matched_field,ltm1_0.org_id,ltm1_0.platform_id,ltm1_0.platform_name,ltm1_0.statement_id,ltm1_0.summary,ltm1_0.trans_date,ltm1_0.trans_month,ltm1_0.transaction_id from lending_transaction_match ltm1_0 where ltm1_0.org_id=?
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?,?,?,?)
+Hibernate: select count(ltm1_0.id) from lending_transaction_match ltm1_0 where ltm1_0.org_id=?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?,?)
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?)
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?,?,?,?,?)
+Hibernate: delete from session where expire_time<=now()
+Hibernate: update session set expire_time=?,last_modified_time=now() where token=?
+Hibernate: delete from session where expire_time<=now()
+Hibernate: delete from session where expire_time<=now()
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0 where o1_0.id=?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0 where o1_0.id=?
+Hibernate: select ltm1_0.id,ltm1_0.account_holder,ltm1_0.account_no,ltm1_0.amount,ltm1_0.bank_name,ltm1_0.counterparty_name,ltm1_0.create_time,ltm1_0.direction,ltm1_0.keyword,ltm1_0.matched_field,ltm1_0.org_id,ltm1_0.platform_id,ltm1_0.platform_name,ltm1_0.statement_id,ltm1_0.summary,ltm1_0.trans_date,ltm1_0.trans_month,ltm1_0.transaction_id from lending_transaction_match ltm1_0 where ltm1_0.org_id=? order by ltm1_0.trans_date desc,ltm1_0.id desc limit ?,?
+Hibernate: select lp1_0.id,lp1_0.builtin,lp1_0.create_time,lp1_0.enabled,lp1_0.keywords,lp1_0.name,lp1_0.org_id,lp1_0.remark,lp1_0.update_time from lending_platform lp1_0 where lp1_0.org_id=? order by lp1_0.id
+Hibernate: select r1_0.id,r1_0.icon,r1_0.name,r1_0.parent_id,r1_0.parent_ids,r1_0.permission,r1_0.type,r1_0.url from resource r1_0 where r1_0.type=?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select count(ltm1_0.id) from lending_transaction_match ltm1_0 where ltm1_0.org_id=?
+Hibernate: select count(bst1_0.id) from bank_statement_transaction bst1_0 join bank_statement s1_0 on s1_0.id=bst1_0.statement_id where coalesce(s1_0.org_id,?) in (?,?,?,?,?,?,?)
+Hibernate: select bs1_0.id,bs1_0.account_holder,bs1_0.account_no,bs1_0.apply_time,bs1_0.bank_code,bs1_0.bank_name,bs1_0.create_time,bs1_0.create_user,bs1_0.currency,bs1_0.end_date,bs1_0.expense_count,bs1_0.income_count,bs1_0.org_id,bs1_0.org_name,bs1_0.raw_ocr_text,bs1_0.source_file_key,bs1_0.source_file_name,bs1_0.start_date,bs1_0.total_expense,bs1_0.total_income,bs1_0.transaction_count from bank_statement bs1_0 where coalesce(bs1_0.org_id,?) in (?,?,?,?,?,?,?)
+Hibernate: select ltm1_0.id,ltm1_0.account_holder,ltm1_0.account_no,ltm1_0.amount,ltm1_0.bank_name,ltm1_0.counterparty_name,ltm1_0.create_time,ltm1_0.direction,ltm1_0.keyword,ltm1_0.matched_field,ltm1_0.org_id,ltm1_0.platform_id,ltm1_0.platform_name,ltm1_0.statement_id,ltm1_0.summary,ltm1_0.trans_date,ltm1_0.trans_month,ltm1_0.transaction_id from lending_transaction_match ltm1_0 where ltm1_0.org_id=?
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?)
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?,?,?,?,?)
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?,?,?,?)
+Hibernate: select o1_0.id,o1_0.name,o1_0.parent_id,o1_0.parent_ids,o1_0.type from organization o1_0
+Hibernate: select rt1_0.id,rt1_0.builtin,rt1_0.code,rt1_0.color,rt1_0.description,rt1_0.name,rt1_0.sort_order,rt1_0.subject_type from risk_tag rt1_0
+Hibernate: select rtl1_0.id,rtl1_0.create_time,rtl1_0.create_user,rtl1_0.org_id,rtl1_0.owner_user_id,rtl1_0.source,rtl1_0.subject_key,rtl1_0.subject_type,rtl1_0.tag_id from risk_tag_link rtl1_0 where rtl1_0.subject_type=? and rtl1_0.subject_key in (?,?,?,?)
+2026-11-22T10:40:51.870+08:00  WARN 8408 --- [admin3] [l-1 housekeeper] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Thread starvation or clock leap detected (housekeeper delta=4m11s184ms954µs800ns).
+Hibernate: delete from session where expire_time<=now()
+Hibernate: update session set expire_time=?,last_modified_time=now() where token=?
+Hibernate: delete from session where expire_time<=now()
+Hibernate: delete from session where expire_time<=now()
+Hibernate: delete from session where expire_time<=now()
+Hibernate: delete from session where expire_time<=now()
+2026-11-22T11:06:15.418+08:00  WARN 8408 --- [admin3] [nio-8080-exec-7] .m.m.a.ExceptionHandlerExceptionResolver : Resolved [tech.wetech.admin3.common.BusinessException: 服务端未配置小程序 AppID/AppSecret，请设置 wechat.miniapp.secret 后重启]
+2026-11-22T11:06:21.795+08:00  WARN 8408 --- [admin3] [nio-8080-exec-8] .m.m.a.ExceptionHandlerExceptionResolver : Resolved [tech.wetech.admin3.common.BusinessException: 服务端未配置小程序 AppID/AppSecret，请设置 wechat.miniapp.secret 后重启]
+Hibernate: delete from session where expire_time<=now()
+Hibernate: delete from session where expire_time<=now()

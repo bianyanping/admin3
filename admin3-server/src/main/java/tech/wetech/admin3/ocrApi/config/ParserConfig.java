@@ -10,6 +10,7 @@ import tech.wetech.admin3.ocrApi.strategy.BankStatementParserStrategy;
 import tech.wetech.admin3.ocrApi.strategy.ConfigurableStatementParser;
 import tech.wetech.admin3.ocrApi.strategy.GlgmczyhTableStatementParser;
 import tech.wetech.admin3.ocrApi.strategy.GxrcbTableStatementParser;
+import tech.wetech.admin3.ocrApi.strategy.LzyhTableStatementParser;
 import tech.wetech.admin3.ocrApi.strategy.PsbcTableStatementParser;
 
 import java.util.List;
@@ -41,6 +42,12 @@ public class ParserConfig {
   @Bean
   public BankStatementParserStrategy abcHxTableParser() {
     return new AbcHxTableStatementParser();
+  }
+
+  /** 柳州银行「活期账户交易明细单」扫描件/图片（OCR 表格） */
+  @Bean
+  public BankStatementParserStrategy lzyhParser() {
+    return new LzyhTableStatementParser();
   }
 
   @Bean

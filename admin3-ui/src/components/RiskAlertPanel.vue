@@ -1,5 +1,16 @@
 <template>
-  <div v-if="summary && summary.totalCount > 0" class="risk-alert">
+  <div class="risk-alert">
+    <!-- 当前客户自身被列入黑名单：独立提示，不计入对手命中 -->
+    <div v-if="holderTags.length" class="risk-alert-bar is-holder">
+      <el-icon class="risk-alert-icon"><WarningFilled /></el-icon>
+      <span class="risk-alert-text">
+        当前客户已列入<strong>黑名单客户</strong>：{{ holderTags.map((t) => t.name).join(' / ') }}
+        <span class="risk-alert-note">（客户自身标记，不计入下方对手命中笔数/金额）</span>
+      </span>
+    </div>
+
+    <!-- 命中 > 0：保持原有展示 -->
+    <template v-if="summary && summary.totalCount > 0">
     <div class="risk-alert-bar">
       <el-icon class="risk-alert-icon"><WarningFilled /></el-icon>
       <span class="risk-alert-text">
@@ -66,16 +77,41 @@
         </div>
       </div>
     </el-drawer>
+    </template>
+
+    <!-- 真实 0 命中：区块保留并明确提示 -->
+    <div v-else-if="summary" class="risk-alert-bar is-empty">
+      <el-icon class="risk-alert-icon"><CircleCheck /></el-icon>
+      <span class="risk-alert-text">
+        未命中风险库 · 命中 <b>0</b> 笔 / <b>0</b> 个对手 / <b>0</b> 元
+      </span>
+    </div>
+
+    <!-- 请求失败：与 0 命中区分 -->
+    <div v-else-if="failed" class="risk-alert-bar is-error">
+      <el-icon class="risk-alert-icon"><WarningFilled /></el-icon>
+      <span class="risk-alert-text">风险警示加载失败，请检查网络或查看权限</span>
+      <el-button text type="primary" size="small" class="risk-alert-btn" @click="emit('retry')">
+        重试
+      </el-button>
+    </div>
+
+    <!-- 加载中 -->
+    <div v-else class="risk-alert-bar is-loading">
+      <span class="risk-alert-text">风险警示加载中…</span>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import {ref} from 'vue';
+import {computed, ref} from 'vue';
 import {useRouter} from 'vue-router';
-import {WarningFilled} from '@element-plus/icons-vue';
+import {CircleCheck, WarningFilled} from '@element-plus/icons-vue';
 import type {RiskAlertGroup, RiskAlertRow, RiskAlertSummary} from '../api/bankStatement';
 
-defineProps<{ summary: RiskAlertSummary | null }>();
+const props = defineProps<{ summary: RiskAlertSummary | null; failed?: boolean; loading?: boolean }>();
+const emit = defineEmits<{ (e: 'retry'): void }>();
+const holderTags = computed(() => props.summary?.holderTags || []);
 const router = useRouter();
 const visible = ref(false);
 
@@ -129,6 +165,59 @@ const goStatement = (row: RiskAlertRow) => {
 
 .risk-alert-btn {
   margin-left: auto;
+}
+
+/* 0 命中 / 失败 / 加载中 */
+.risk-alert-bar.is-empty {
+  background: #f0f9eb;
+  border-color: #e1f3d8;
+  border-left-color: #67c23a;
+}
+
+.risk-alert-bar.is-empty .risk-alert-icon {
+  color: #67c23a;
+}
+
+.risk-alert-bar.is-empty .risk-alert-text b {
+  color: #529b2e;
+}
+
+.risk-alert-bar.is-error {
+  background: #fff7e8;
+  border-color: #ffe4ba;
+  border-left-color: #e6a23c;
+}
+
+.risk-alert-bar.is-error .risk-alert-icon {
+  color: #e6a23c;
+}
+
+.risk-alert-bar.is-holder {
+  background: #fef0f0;
+  border-color: #fde2e2;
+  border-left-color: #f56c6c;
+  margin-bottom: 10px;
+}
+
+.risk-alert-bar.is-holder .risk-alert-icon {
+  color: #f56c6c;
+}
+
+.risk-alert-bar.is-holder .risk-alert-text strong {
+  color: #f56c6c;
+}
+
+.risk-alert-note {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #909399;
+}
+
+.risk-alert-bar.is-loading {
+  background: #f5f7fa;
+  border-color: #e4e7ed;
+  border-left-color: #c0c4cc;
 }
 
 .risk-group {

@@ -18,7 +18,15 @@ export default defineConfig<'webpack5'>(async (merge, { command, mode }) => {
     sourceRoot: 'src',
     outputRoot: process.env.TARO_OUTPUT_DIR || 'dist',
     plugins: ['@tarojs/plugin-html'],
-    defineConstants: {},
+    defineConstants: {
+      // 允许通过环境变量切换后端地址（真机预览填电脑局域网 IP）
+      'process.env.TARO_APP_API_BASE': JSON.stringify(process.env.TARO_APP_API_BASE || ''),
+      // 云开发 AnyService 配置：必须显式声明，否则小程序产物会残留裸 process.env 引用，
+      // 运行时报 "ReferenceError: process is not defined"
+      'process.env.TARO_APP_CLOUD_ENV_ID': JSON.stringify(process.env.TARO_APP_CLOUD_ENV_ID || ''),
+      'process.env.TARO_APP_ANY_SERVICE_NAME': JSON.stringify(process.env.TARO_APP_ANY_SERVICE_NAME || ''),
+      'process.env.TARO_APP_USE_ANY_SERVICE': JSON.stringify(process.env.TARO_APP_USE_ANY_SERVICE || ''),
+    },
     copy: {
       patterns: [],
       options: {},

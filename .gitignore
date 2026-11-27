@@ -56,3 +56,7 @@ pnpm-debug.log*
 *.sln
 *.sw?
 files/
+
+# 证书私钥与密码文件，禁止提交
+*.pfx
+keystorePass.txt

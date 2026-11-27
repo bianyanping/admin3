@@ -20,6 +20,8 @@ import tech.wetech.admin3.sys.service.StorageService;
 import tech.wetech.admin3.sys.service.dto.StorageFileDTO;
 
 import java.io.InputStream;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Random;
 
@@ -30,6 +32,9 @@ import static tech.wetech.admin3.common.CommonResultStatus.FAIL;
  */
 @Service
 public class StorageServiceImpl implements StorageService {
+
+  /** 按上传日期分目录 */
+  private static final DateTimeFormatter DATE_PATH = DateTimeFormatter.ofPattern("yyyy/MM/dd");
 
   private final StorageConfigRepository storageConfigRepository;
   private final StorageFileRepository storageFileRepository;
@@ -112,7 +117,14 @@ public class StorageServiceImpl implements StorageService {
   @Override
   @Transactional
   public StorageFileDTO store(String storageId, InputStream inputStream, long contentLength, String contentType, String filename) {
-    String key = generateKey(filename);
+    return store(storageId, null, null, inputStream, contentLength, contentType, filename);
+  }
+
+  @Override
+  @Transactional
+  public StorageFileDTO store(String storageId, String category, String keyHint, InputStream inputStream,
+                              long contentLength, String contentType, String filename) {
+    String key = generateKey(category, keyHint, filename);
     Storage storage;
     if (storageId != null) {
       storage = getStorage(storageId);
@@ -151,14 +163,51 @@ public class StorageServiceImpl implements StorageService {
     return new S3Storage(config);
   }
 
-  private String generateKey(String filename) {
-    String key = null;
-    StorageFile storageFile = null;
+  /**
+   * 生成存储 key：分类目录 + 上传日期（yyyy/MM/dd）+ 随机前缀 + 文件名。
+   * <p>category 为空时保持历史规则 {@code abcde_文件名}，老文件与通用上传不受影响。
+   * 随机前缀保证同名文件重复上传不会互相覆盖。
+   */
+  private String generateKey(String category, String keyHint, String filename) {
+    String base = sanitizeFilename(filename);
+    if (keyHint != null && !keyHint.isBlank()) {
+      base = sanitizeFilename(keyHint) + "_" + base;
+    }
+    base = abbreviate(base, 120);
+    String prefix = "";
+    if (category != null && !category.isBlank()) {
+      prefix = category + "/" + LocalDate.now().format(DATE_PATH) + "/";
+    }
+    String key;
+    StorageFile storageFile;
     do {
-      key = getRandomString(5) + "_" + filename;
+      key = prefix + getRandomString(5) + "_" + base;
       storageFile = storageFileRepository.getByKey(key);
     } while (storageFile != null);
     return key;
+  }
+
+  /** 去掉路径分隔符等文件系统非法字符，避免 key 被当作多级路径或写入失败 */
+  private String sanitizeFilename(String filename) {
+    if (filename == null || filename.isBlank()) {
+      return "file";
+    }
+    String name = filename.trim()
+      .replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_")
+      .replaceAll("^\\.+", "");
+    return name.isBlank() ? "file" : name;
+  }
+
+  /** 限制文件名长度，保留扩展名 */
+  private String abbreviate(String name, int maxLength) {
+    if (name.length() <= maxLength) {
+      return name;
+    }
+    int dot = name.lastIndexOf('.');
+    String ext = dot > 0 ? name.substring(dot) : "";
+    String stem = dot > 0 ? name.substring(0, dot) : name;
+    int keep = Math.max(1, maxLength - ext.length());
+    return stem.substring(0, Math.min(stem.length(), keep)) + ext;
   }
 
   public String getRandomString(Integer num) {

@@ -489,6 +489,510 @@
   color: $color-text-tertiary;
 }
 
+/* ===== 核心指标（4 项，两列） ===== */
+.statGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-md;
+}
+
+.statGrid .statCard {
+  width: calc((100% - #{$spacing-md}) / 2);
+  box-sizing: border-box;
+}
+
+.statValue {
+  display: block;
+  margin-top: 8rpx;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  word-break: break-all;
+}
+
+/* ===== 风险警示 ===== */
+.riskCard {
+  margin-top: $spacing-md;
+}
+
+.riskBar {
+  display: flex;
+  align-items: center;
+  padding: $spacing-sm $spacing-md;
+  background: $color-expense-bg;
+  border: 1rpx solid rgba(245, 63, 63, 0.24);
+  border-left: 6rpx solid $color-expense;
+  border-radius: $radius-md;
+}
+
+.riskIcon {
+  @include flex-center;
+  flex: none;
+  width: 36rpx;
+  height: 36rpx;
+  margin-right: $spacing-xs;
+  font-size: 24rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-white;
+  background: $color-expense;
+  border-radius: $radius-round;
+}
+
+/* 0 命中 / 失败 / 加载中 的区块状态 */
+.riskBarEmpty {
+  background: #f0f9eb;
+  border-color: #e1f3d8;
+  border-left-color: #00b42a;
+}
+
+.riskBarError {
+  background: #fff7e8;
+  border-color: #ffe4ba;
+  border-left-color: #ff7d00;
+}
+
+.riskBarLoading {
+  background: $color-bg-page;
+  border-color: $color-border;
+  border-left-color: #c9cdd4;
+}
+
+.riskIconOk {
+  background: #00b42a;
+}
+
+.riskIconWarn {
+  background: #ff7d00;
+}
+
+/* 客户自身被列入黑名单 */
+.riskBarHolder {
+  background: #fef0f0;
+  border-color: #fde2e2;
+  border-left-color: #f56c6c;
+  margin-bottom: 8rpx;
+}
+
+.riskIconDanger {
+  background: #f56c6c;
+}
+
+.riskText {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  color: $color-text-secondary;
+}
+
+.riskToggle {
+  flex: none;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-primary;
+}
+
+.riskList {
+  margin-top: $spacing-sm;
+  padding: $spacing-sm;
+  background: $color-bg-card;
+  border-radius: $radius-md;
+  box-shadow: $shadow-card;
+}
+
+.riskGroup + .riskGroup {
+  margin-top: $spacing-md;
+  padding-top: $spacing-sm;
+  border-top: 1rpx solid $color-divider;
+}
+
+.riskGroupHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.riskGroupName {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+  word-break: break-all;
+}
+
+.riskGroupTag {
+  margin-left: $spacing-xs;
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  color: $color-warning;
+  background: rgba(255, 125, 0, 0.12);
+  border-radius: $radius-xs;
+}
+
+.riskGroupTagDanger {
+  color: $color-expense;
+  background: rgba(245, 63, 63, 0.12);
+}
+
+.riskGroupSub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.riskRow {
+  padding: 8rpx 0;
+  border-bottom: 1rpx dashed $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.riskRowTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.riskRowDate {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.riskRowSub {
+  display: block;
+  margin-top: 2rpx;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  word-break: break-all;
+}
+
+.riskMore {
+  display: block;
+  padding-top: 6rpx;
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+}
+
+/* ===== 往来对手逐笔明细 ===== */
+.cpDetailToggle {
+  margin-top: 6rpx;
+  text-align: right;
+}
+
+.cpDetailToggleText {
+  font-size: $font-size-xs;
+  color: $color-primary;
+}
+
+.cpDetailBox {
+  margin-top: $spacing-sm;
+  padding: $spacing-sm;
+  background: $color-bg-hover;
+  border-radius: $radius-sm;
+}
+
+.cpDetailRow {
+  padding: 6rpx 0;
+  border-bottom: 1rpx solid $color-border;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.cpDetailTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cpDetailDate {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.cpDetailSub {
+  display: block;
+  margin-top: 2rpx;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  word-break: break-all;
+}
+
+.cpDetailMore {
+  display: block;
+  padding-top: 6rpx;
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+  text-align: center;
+}
+
+/* ===== 关键词分析 ===== */
+.kwGroup {
+  padding: $spacing-sm 0;
+  border-bottom: 1rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.kwHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $spacing-xs;
+}
+
+.kwTitle {
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+}
+
+.kwTag {
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+  background: $color-bg-hover;
+  border-radius: $radius-xs;
+}
+
+.kwSummary {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+}
+
+.kwEmpty {
+  display: block;
+  padding: $spacing-sm 0;
+  text-align: center;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.kwScroll {
+  margin-top: $spacing-xs;
+}
+
+.kwTable {
+  display: inline-block;
+  min-width: 100%;
+  border: 1rpx solid $color-border;
+  border-radius: $radius-sm;
+  box-sizing: border-box;
+}
+
+.kwTr {
+  display: flex;
+  align-items: center;
+  border-bottom: 1rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.kwTrHead {
+  background: $color-bg-hover;
+}
+
+.kwMonthCell {
+  flex: none;
+  width: 120rpx;
+  padding: 10rpx 8rpx;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  box-sizing: border-box;
+}
+
+.kwNumCell {
+  flex: none;
+  width: 180rpx;
+  padding: 10rpx 8rpx;
+  font-size: $font-size-xs;
+  text-align: right;
+  color: $color-text-primary;
+  box-sizing: border-box;
+}
+
+.kwSmallCell {
+  flex: none;
+  width: 80rpx;
+  padding: 10rpx 8rpx;
+  font-size: $font-size-xs;
+  text-align: right;
+  color: $color-text-tertiary;
+  box-sizing: border-box;
+}
+
+.kwKeywordCell {
+  flex: none;
+  width: 170rpx;
+  padding: 10rpx 8rpx;
+  font-size: $font-size-xs;
+  text-align: right;
+  color: $color-text-primary;
+  box-sizing: border-box;
+}
+
+.kwKeywordAmount {
+  display: block;
+  font-size: $font-size-xs;
+  color: $color-text-primary;
+}
+
+.kwKeywordCount {
+  display: block;
+  margin-top: 2rpx;
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+}
+
+.kwRow {
+  padding: $spacing-sm 0;
+  border-bottom: 1rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.kwRowTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kwRowName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.kwRowSub {
+  display: block;
+  margin-top: 2rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  word-break: break-all;
+}
+
+.kwRowTags {
+  display: inline-block;
+  margin-top: 4rpx;
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  color: $color-primary;
+  background: rgba(22, 93, 255, 0.08);
+  border-radius: $radius-xs;
+}
+
+.kwMore {
+  padding-top: $spacing-sm;
+  text-align: center;
+}
+
+.kwMoreText {
+  font-size: $font-size-xs;
+  color: $color-primary;
+}
+
+.kwTruncated {
+  display: block;
+  margin-top: $spacing-xs;
+  padding: 6rpx 10rpx;
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: $color-warning;
+  background: rgba(255, 125, 0, 0.08);
+  border-radius: $radius-xs;
+}
+
+/* ===== 月度收支图表 ===== */
+.chartScroll {
+  margin-top: $spacing-xs;
+}
+
+.chartRow {
+  display: flex;
+  align-items: flex-end;
+  padding: $spacing-md $spacing-xs 0;
+}
+
+.chartColumn {
+  flex: none;
+  width: 72rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.chartBars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6rpx;
+  height: 130rpx;
+}
+
+.barIncome {
+  width: 20rpx;
+  background: $color-income;
+  border-radius: 4rpx 4rpx 0 0;
+}
+
+.barExpense {
+  width: 20rpx;
+  background: $color-expense;
+  border-radius: 4rpx 4rpx 0 0;
+}
+
+.chartLabel {
+  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-lg;
+  margin-top: $spacing-xs;
+}
+
+.legendItem {
+  display: flex;
+  align-items: center;
+}
+
+.dot {
+  width: 12rpx;
+  height: 12rpx;
+  margin-right: 8rpx;
+  border-radius: $radius-round;
+}
+
+.dotIncome {
+  background: $color-income;
+}
+
+.dotExpense {
+  background: $color-expense;
+}
+
+.legendText {
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+}
+
 /* ===== 状态 ===== */
 .placeholder {
   padding-top: $spacing-xl;

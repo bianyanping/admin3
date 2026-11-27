@@ -23,7 +23,12 @@
       <el-button :icon="Refresh" @click="refreshAll">刷新</el-button>
     </div>
 
-    <RiskAlertPanel :summary="riskAlerts" />
+    <RiskAlertPanel
+      :summary="riskAlerts"
+      :failed="riskAlertsError"
+      :loading="riskAlertsLoading"
+      @retry="loadRiskAlerts"
+    />
 
     <div v-if="analysis" class="analysis-body">
       <el-row :gutter="16" class="stat-row">
@@ -669,6 +674,9 @@
                 </tbody>
               </table>
               <div v-if="!g.details.length" class="kw-empty">该范围内无命中</div>
+              <div v-if="g.detailsTruncated" class="kw-truncated">
+                命中 {{ g.hitCount }} 笔，仅展示前 {{ g.details.length }} 笔；汇总、命中率与月度统计仍按全部命中计算
+              </div>
               <div v-if="g.details.length > KW_PAGE_SIZE" class="kw-pager">
                 <el-pagination
                   small
@@ -677,7 +685,7 @@
                   :total="g.details.length"
                   v-model:current-page="kwPage[g.groupId]"
                 />
-                <span class="card-sub">共 {{ g.details.length }} 笔，按对手名称 + 日期排序</span>
+                <span class="card-sub">共 {{ g.detailsTruncated ? g.hitCount : g.details.length }} 笔，按对手名称 + 日期排序</span>
               </div>
             </template>
           </div>
@@ -1037,6 +1045,7 @@ interface KeywordGroupResult {
   keywordStats: KeywordStat[];
   details: KeywordTxnRow[];
   months: KeywordMonthRow[];
+  detailsTruncated?: boolean;
 }
 
 interface KeywordAnalysisResult {
@@ -1058,10 +1067,33 @@ interface KeywordGroupConfig {
 
 const holders = ref<AccountHolderOption[]>([]);
 const holder = ref('');
+
+// 切换客户/路由时取消在途请求，避免旧响应覆盖新数据；主动取消不提示错误
+let holdersController: AbortController | null = null;
+let holderAnalysisController: AbortController | null = null;
+let counterpartiesController: AbortController | null = null;
+let keywordController: AbortController | null = null;
+let riskAlertsController: AbortController | null = null;
+const cpDetailControllers = new Map<string, AbortController>();
+let holderChangeTimer: ReturnType<typeof setTimeout> | null = null;
+
+const isCanceled = (err: any) => err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError';
+const isRetryableNetworkError = (err: any) => !isCanceled(err) && !err?.response;
+// 幂等 GET 遇到网络层错误时重试一次；取消、HTTP 错误不重试
+const withOneRetry = async (fn: () => Promise<any>): Promise<any> => {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isRetryableNetworkError(err)) throw err;
+    return fn();
+  }
+};
 const customerTags = useRiskTags('CUSTOMER');
 const counterpartyTags = useRiskTags('COUNTERPARTY');
 // 风险警示：当前户名（未选户名时为全部客户）范围内的命中汇总
 const riskAlerts = ref<RiskAlertSummary | null>(null);
+const riskAlertsLoading = ref(false);
+const riskAlertsError = ref(false);
 // 账户概览/逐笔明细区域用单文本标签，规避该页 Element Plus 展开表格的补丁错位问题
 const tagText = (tags?: RiskTagItem[]) =>
   (tags || []).map((tag) => tag.name + (tag.source === 'SYSTEM' ? '(系统)' : '')).join(' / ');
@@ -1092,6 +1124,14 @@ onMounted(() => {
 onUnmounted(() => {
   overviewObserver?.disconnect();
   overviewObserver = null;
+  if (holderChangeTimer) clearTimeout(holderChangeTimer);
+  holdersController?.abort();
+  holderAnalysisController?.abort();
+  counterpartiesController?.abort();
+  keywordController?.abort();
+  riskAlertsController?.abort();
+  for (const controller of cpDetailControllers.values()) controller.abort();
+  cpDetailControllers.clear();
 });
 
 const sortedAccounts = computed(() => {
@@ -1150,10 +1190,16 @@ const emptyCpState = (): CpDetailState => ({
 });
 
 const loadCounterparties = () => {
+  counterpartiesController?.abort();
+  for (const controller of cpDetailControllers.values()) controller.abort();
+  cpDetailControllers.clear();
+  const controller = new AbortController();
+  counterpartiesController = controller;
   const scopeHolder = holder.value || undefined;
   cpLoading.value = true;
-  getCounterparties(scopeHolder)
+  withOneRetry(() => getCounterparties(scopeHolder, {signal: controller.signal, silent: true}))
     .then((res) => {
+      if (counterpartiesController !== controller) return;
       counterparties.value = res.data;
       // 范围变化后重置明细筛选项与已加载的逐笔数据
       for (const key of Object.keys(cpDetail)) {
@@ -1166,8 +1212,16 @@ const loadCounterparties = () => {
       }
       counterpartyTags.load((res.data?.items || []).map((row: CounterpartyRow) => row.displayName));
     })
+    .catch((err: any) => {
+      if (!isCanceled(err) && counterpartiesController === controller) {
+        ElMessage.error('往来对手加载失败，请重试');
+      }
+    })
     .finally(() => {
-      cpLoading.value = false;
+      if (counterpartiesController === controller) {
+        cpLoading.value = false;
+        counterpartiesController = null;
+      }
     });
 };
 
@@ -1181,22 +1235,35 @@ const cpAccountOptions = (row: CounterpartyRow) => {
 const loadCpDetail = (row: CounterpartyRow) => {
   const state = cpDetail[row.name];
   if (!state) return;
+  const key = row.name;
+  cpDetailControllers.get(key)?.abort();
+  const controller = new AbortController();
+  cpDetailControllers.set(key, controller);
   state.loading = true;
-  getCounterpartyDetail({
+  withOneRetry(() => getCounterpartyDetail({
     name: row.name,
     accountHolder: holder.value || state.holder || undefined,
     accountNo: state.accountNo || undefined,
     from: state.range?.[0] || undefined,
     to: state.range?.[1] || undefined,
-  })
+  }, {signal: controller.signal, silent: true}))
     .then((res) => {
+      if (cpDetailControllers.get(key) !== controller) return;
       state.rows = res.data?.items || [];
       state.summary = res.data || null;
       // 往来对手逐笔明细里的客户名称标签
       customerTags.load(state.rows.map((item: any) => item.accountHolder));
     })
+    .catch((err: any) => {
+      if (!isCanceled(err) && cpDetailControllers.get(key) === controller) {
+        ElMessage.error('对手明细加载失败，请重试');
+      }
+    })
     .finally(() => {
-      state.loading = false;
+      if (cpDetailControllers.get(key) === controller) {
+        state.loading = false;
+        cpDetailControllers.delete(key);
+      }
     });
 };
 
@@ -1245,9 +1312,13 @@ const fieldsLabel = (fields: string) =>
     .join('+') || '--';
 
 const loadKeywordAnalysis = () => {
+  keywordController?.abort();
+  const controller = new AbortController();
+  keywordController = controller;
   kwLoading.value = true;
-  getKeywordAnalysis(holder.value || undefined)
+  withOneRetry(() => getKeywordAnalysis(holder.value || undefined, {signal: controller.signal, silent: true}))
     .then((res) => {
+      if (keywordController !== controller) return;
       keywordAnalysis.value = res.data;
       const groups: KeywordGroupResult[] = res.data?.groups || [];
       counterpartyTags.load(groups.flatMap((group) => group.details.map((row) => row.counterpartyName)));
@@ -1257,8 +1328,16 @@ const loadKeywordAnalysis = () => {
         }
       }
     })
+    .catch((err: any) => {
+      if (!isCanceled(err) && keywordController === controller) {
+        ElMessage.error('关键词分析加载失败，请重试');
+      }
+    })
     .finally(() => {
-      kwLoading.value = false;
+      if (keywordController === controller) {
+        kwLoading.value = false;
+        keywordController = null;
+      }
     });
 };
 
@@ -1346,35 +1425,65 @@ const removeKeywordGroup = (row: KeywordGroupConfig) => {
 };
 
 const loadHolders = () => {
-  listAccountHolders().then((res) => {
-    holders.value = res.data || [];
-    customerTags.load(holders.value.map((item) => item.accountHolder));
-    if (!holder.value && holders.value.length > 0) {
-      holder.value = holders.value[0].accountHolder;
-    }
-    if (holder.value) {
-      loadAnalysis();
-    } else {
-      analysis.value = null;
-    }
-    loadCounterparties();
-    loadKeywordAnalysis();
-    loadRiskAlerts();
-  });
+  holdersController?.abort();
+  const controller = new AbortController();
+  holdersController = controller;
+  withOneRetry(() => listAccountHolders({signal: controller.signal, silent: true}))
+    .then((res) => {
+      if (holdersController !== controller) return;
+      holders.value = res.data || [];
+      customerTags.load(holders.value.map((item) => item.accountHolder));
+      if (!holder.value && holders.value.length > 0) {
+        holder.value = holders.value[0].accountHolder;
+      }
+      if (holder.value) {
+        loadAnalysis();
+      } else {
+        analysis.value = null;
+      }
+      loadCounterparties();
+      loadKeywordAnalysis();
+      loadRiskAlerts();
+    })
+    .catch((err: any) => {
+      if (!isCanceled(err) && holdersController === controller) {
+        ElMessage.error('客户列表加载失败，请重试');
+      }
+    })
+    .finally(() => {
+      if (holdersController === controller) holdersController = null;
+    });
 };
 
 /** 风险警示汇总：选中户名时只看该客户，清空户名时统计全部客户 */
 const loadRiskAlerts = () => {
+  riskAlertsController?.abort();
+  const controller = new AbortController();
+  riskAlertsController = controller;
   riskAlerts.value = null;
+  riskAlertsError.value = false;
+  riskAlertsLoading.value = true;
   getRiskAlerts({
     scope: holder.value ? 'HOLDER' : 'ALL',
     accountHolder: holder.value || undefined
-  })
+  }, {signal: controller.signal, silent: true})
     .then((res: any) => {
+      if (riskAlertsController !== controller) return;
       riskAlerts.value = res.data?.summary || null;
     })
-    .catch(() => {
+    .catch((err: any) => {
+      if (riskAlertsController !== controller) return;
       riskAlerts.value = null;
+      riskAlertsError.value = true;
+      if (!isCanceled(err)) {
+        ElMessage.error('风险警示加载失败');
+      }
+    })
+    .finally(() => {
+      if (riskAlertsController === controller) {
+        riskAlertsController = null;
+        riskAlertsLoading.value = false;
+      }
     });
 };
 
@@ -1425,13 +1534,18 @@ const toggleTag = (row: CounterpartyRow, code: string) => {
 };
 
 const loadAnalysis = () => {
+  holderAnalysisController?.abort();
   if (!holder.value) {
     analysis.value = null;
+    loading.value = false;
     return;
   }
+  const controller = new AbortController();
+  holderAnalysisController = controller;
   loading.value = true;
-  getHolderAnalysis(holder.value)
+  withOneRetry(() => getHolderAnalysis(holder.value, {signal: controller.signal, silent: true}))
     .then((res) => {
+      if (holderAnalysisController !== controller) return;
       analysis.value = res.data;
       // 账户概览中出现的对手名称（最高余额对应、结息明细）批量取标签
       const names: Array<string | null | undefined> = [];
@@ -1444,8 +1558,16 @@ const loadAnalysis = () => {
       }
       counterpartyTags.load(names);
     })
+    .catch((err: any) => {
+      if (!isCanceled(err) && holderAnalysisController === controller) {
+        ElMessage.error('账户概览加载失败，请重试');
+      }
+    })
     .finally(() => {
-      loading.value = false;
+      if (holderAnalysisController === controller) {
+        loading.value = false;
+        holderAnalysisController = null;
+      }
     });
 };
 
@@ -1455,10 +1577,16 @@ const refreshAll = () => {
 
 // 户名筛选同时作用于账户概览、往来对手与关键词分析；清空时回到全部客户范围
 const onHolderChange = () => {
-  loadAnalysis();
-  loadCounterparties();
-  loadKeywordAnalysis();
-  loadRiskAlerts();
+  if (holderChangeTimer) clearTimeout(holderChangeTimer);
+  holderChangeTimer = setTimeout(() => {
+    holderChangeTimer = null;
+    // 切客户后关键词明细分页回到第一页
+    for (const key of Object.keys(kwPage)) delete kwPage[Number(key)];
+    loadAnalysis();
+    loadCounterparties();
+    loadKeywordAnalysis();
+    loadRiskAlerts();
+  }, 300);
 };
 
 onMounted(loadHolders);
@@ -2023,6 +2151,12 @@ onMounted(loadHolders);
   font-size: 12px;
   color: #909399;
   padding: 6px 2px;
+}
+
+.kw-truncated {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #e6a23c;
 }
 
 .kw-pager {

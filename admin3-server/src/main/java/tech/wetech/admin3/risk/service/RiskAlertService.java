@@ -101,15 +101,25 @@ public class RiskAlertService {
 
     Index index = buildIndex(userId);
 
+    // HOLDER 口径下排除「交易对手 = 当前客户自身」的内部划转，其它范围无法确定单一主体，不做排除
+    String selfKey = "HOLDER".equals(scope) ? riskKey(request.accountHolder()) : "";
+
     Map<String, AlertMark> marks = new LinkedHashMap<>();
     for (Item item : request.items() == null ? List.<Item>of() : request.items()) {
+      // 与汇总保持同一口径：自转账不打标记
+      if (!selfKey.isEmpty() && selfKey.equals(riskKey(item.name()))) {
+        continue;
+      }
       Match match = index.match(item.name(), item.account());
       if (match != null) {
         marks.put(item.key(), toMark(match, item.date(), item.direction(), item.amount()));
       }
     }
-
-    AlertSummary summary = "PAGE".equals(scope) ? null : summarize(scopeStatements, index);
+    AlertSummary summary = "PAGE".equals(scope) ? null : summarize(scopeStatements, index, selfKey);
+    if (summary != null && "HOLDER".equals(scope)) {
+      // 客户自身被标黑名单：单独提示，不并入对手命中笔数/金额
+      summary = withHolderTags(summary, userId, request.accountHolder());
+    }
     return new AlertResult(marks, summary);
   }
 
@@ -310,9 +320,13 @@ public class RiskAlertService {
 
   // ==================== 汇总 ====================
 
-  private AlertSummary summarize(List<BankStatement> statements, Index index) {
+  /**
+   * @param selfKey 当前客户户名的归一化值；非空时排除交易对手名等于它的流水（自转账/内部划转）。
+   *                scope=ALL / STATEMENT / PAGE 时传空串，不排除。
+   */
+  private AlertSummary summarize(List<BankStatement> statements, Index index, String selfKey) {
     if (statements.isEmpty()) {
-      return new AlertSummary(0, 0, BigDecimal.ZERO, List.of());
+      return new AlertSummary(0, 0, BigDecimal.ZERO, List.of(), List.of());
     }
     List<Long> ids = statements.stream().map(BankStatement::getId).toList();
     Specification<BankStatementTransaction> spec = (root, query, cb) ->
@@ -323,6 +337,10 @@ public class RiskAlertService {
     int totalCount = 0;
     BigDecimal totalAmount = BigDecimal.ZERO;
     for (BankStatementTransaction t : txns) {
+      // 自转账：交易对手就是当前客户自身，不属于“对手风险”，不计入命中
+      if (!selfKey.isEmpty() && selfKey.equals(riskKey(t.getCounterpartyName()))) {
+        continue;
+      }
       Match match = index.match(t.getCounterpartyName(), t.getCounterpartyAccount());
       if (match == null) {
         continue;
@@ -355,7 +373,53 @@ public class RiskAlertService {
           g.doubleHit ? "NAME_ACCOUNT" : "NAME", g.count, g.totalAmount, g.truncated, rows);
       })
       .toList();
-    return new AlertSummary(totalCount, result.size(), totalAmount, result);
+    return new AlertSummary(totalCount, result.size(), totalAmount, result, List.of());
+  }
+
+  /**
+   * 当前客户自身命中的客户标签（目前只取「黑名单客户」）。
+   *
+   * <p>口径说明：客户自身的黑名单属于「账户主体」风险，不是逐笔往来命中，
+   * 因此单独返回 holderTags，不并入 totalCount / totalAmount / groups，
+   * 避免把该客户名下全部流水都算成对手命中。
+   */
+  private AlertSummary withHolderTags(AlertSummary summary, Long userId, String accountHolder) {
+    String key = riskKey(accountHolder);
+    if (key.isEmpty()) {
+      return summary;
+    }
+    Map<Long, RiskTag> tagById = tagRepository.findAll().stream()
+      .collect(Collectors.toMap(RiskTag::getId, t -> t, (a, b) -> a));
+    boolean admin = orgScope.isAdmin(userId);
+    Set<Long> scopeOrgIds = orgScope.scopeOrgIds(userId);
+    List<HolderTag> tags = new ArrayList<>();
+    Set<Long> seen = new LinkedHashSet<>();
+    for (RiskTagLink link : tagLinkRepository.findAll()) {
+      if (!tagLinkVisible(link, scopeOrgIds, admin)) {
+        continue;
+      }
+      if (!RiskTag.SUBJECT_CUSTOMER.equals(link.getSubjectType())) {
+        continue;
+      }
+      RiskTag tag = tagById.get(link.getTagId());
+      if (tag == null || !RiskTag.SUBJECT_CUSTOMER.equals(tag.getSubjectType())) {
+        continue;
+      }
+      if (!LIB_BLACKLIST_CUSTOMER.equals(tag.getCode())) {
+        continue;
+      }
+      if (!riskKey(link.getSubjectKey()).equals(key)) {
+        continue;
+      }
+      if (seen.add(tag.getId())) {
+        tags.add(new HolderTag(tag.getId(), tag.getCode(), tag.getName(), tag.getColor()));
+      }
+    }
+    if (tags.isEmpty()) {
+      return summary;
+    }
+    return new AlertSummary(summary.totalCount(), summary.targetCount(), summary.totalAmount(),
+      summary.groups(), tags);
   }
 
   private AlertRow toRow(BankStatementTransaction t, Long statementId, Match match) {
@@ -536,7 +600,11 @@ public class RiskAlertService {
   }
 
   public record AlertSummary(int totalCount, int targetCount, BigDecimal totalAmount,
-                             List<AlertGroup> groups) {
+                             List<AlertGroup> groups, List<HolderTag> holderTags) {
+  }
+
+  /** 当前客户自身命中的标签（不计入对手命中统计） */
+  public record HolderTag(Long tagId, String code, String name, String color) {
   }
 
   public record AlertGroup(String targetName, String library, String libraryLabel, String matchType,

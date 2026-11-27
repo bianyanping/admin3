@@ -45,7 +45,8 @@ public final class IcbcNativePdfParser {
     "(?:起止日期|统计期间|查询期间|交易期间|时间范围|查询时间)[：:\\s]*"
       + "(\\d{4}[-/年]?\\d{1,2}[-/月]?\\d{1,2})\\s*(?:至|到|-|~|—|－)\\s*"
       + "(\\d{4}[-/年]?\\d{1,2}[-/月]?\\d{1,2})");
-  private static final Pattern CURRENCY = Pattern.compile("币种[：:\\s]*([^\\s]+)");
+  private static final Pattern CURRENCY = Pattern.compile(
+    "(?:币种|货币)[：:\\s]*(人民币|CNY|RMB|美元|USD|欧元|EUR|港币|HKD|港元|日元|JPY|英镑|GBP)");
 
   /** 交易行：日期开头 + 其余内容 */
   private static final Pattern ROW = Pattern.compile("^(\\d{4}[-/]?\\d{1,2}[-/]?\\d{1,2})\\s+(.+)$");
@@ -63,6 +64,20 @@ public final class IcbcNativePdfParser {
    * 对方单位在摘要之前，与个人版「摘要 … 对方账号 对方户名」的顺序相反，必须按表头列坐标取值。
    */
   private static final String CORPORATE_MARKER = "对方单位";
+  /**
+   * 个人借记卡版式标记：表头为「交易日期 账号 储种 序号 币种 钞汇 摘要 地区 收入/支出金额 余额 渠道」。
+   * 该版式交易日期与交易时间分两行打印（时间在日期下方），逐行 token 解析取不到日期；
+   * 且页面叠加 20pt 斜向二维码水印，必须按坐标分列并过滤大字号装饰文字。
+   */
+  private static final String PERSONAL_MARKER = "收入/支出金额";
+  private static final Pattern DATE_ONLY = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+  private static final Pattern TIME_ONLY = Pattern.compile("\\d{2}:\\d{2}(?::\\d{2})?");
+  private static final Set<String> PERSONAL_REQUIRED = Set.of(
+    "transDate", "amount", "balance", "summary");
+  /** 个人版式数据行 7pt，二维码水印 20pt */
+  private static final float PERSONAL_MAX_FONT = 12f;
+  private static final Pattern PERSONAL_CURRENCY = Pattern.compile(
+    "人民币|美元|欧元|港币|港元|日元|英镑");
   private static final Pattern ROW_DATETIME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}(\\s+\\d{2}:\\d{2}:\\d{2})?");
   private static final Pattern ROW_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
   private static final Set<String> COLUMN_REQUIRED = Set.of(
@@ -93,6 +108,7 @@ public final class IcbcNativePdfParser {
       stripper.setSortByPosition(true);
 
       boolean corporate = false;
+      boolean personal = false;
       for (int p = 1; p <= doc.getNumberOfPages(); p++) {
         stripper.setStartPage(p);
         stripper.setEndPage(p);
@@ -102,9 +118,10 @@ public final class IcbcNativePdfParser {
         if (p == 1) {
           fillHeader(pageText, header);
           corporate = pageText.contains(CORPORATE_MARKER);
+          personal = !corporate && pageText.contains(PERSONAL_MARKER);
         }
 
-        if (corporate) {
+        if (corporate || personal) {
           continue;
         }
         for (String line : pageText.split("\\r?\\n")) {
@@ -118,6 +135,17 @@ public final class IcbcNativePdfParser {
       // 单位账户：对方单位/摘要等列顺序与个人版相反，按表头坐标取列，避免按 token 先后错配
       if (corporate) {
         rows = parseByColumns(doc);
+      } else if (personal) {
+        // 个人借记卡：日期/时间分两行且叠加水印，按表头坐标分列
+        rows = parsePersonalByColumns(doc);
+      }
+    }
+
+    // 个人版式表头只有「币种」列名没有取值，从数据行的币种单元格补全
+    if (header.getCurrency() == null) {
+      Matcher cm = PERSONAL_CURRENCY.matcher(raw);
+      if (cm.find()) {
+        header.setCurrency(cm.group());
       }
     }
 
@@ -281,6 +309,85 @@ public final class IcbcNativePdfParser {
         blankToNull(row.get("purpose")), blankToNull(row.get("postscript"))));
     }
     return result;
+  }
+
+  /**
+   * 按表头坐标读取个人借记卡版式。
+   *
+   * <p>表头：交易日期 | 账号 | 储种 | 序号 | 币种 | 钞汇 | 摘要 | 地区 | 收入/支出金额 | 余额 | 渠道。
+   * 交易日期与交易时间分两行打印，按坐标归行后落在同一单元格，再分别用正则取出日期与时间；
+   * 金额列自带 +/− 号，按符号判定收支方向，余额留作勾稽校验。
+   */
+  private static List<RawRow> parsePersonalByColumns(PDDocument doc) throws IOException {
+    Map<String, String> labels = personalColumnLabels();
+    List<PdfColumnTableReader.Row> columnRows = PdfColumnTableReader.read(
+      doc, labels, PERSONAL_REQUIRED, "transDate", DATE_ONLY, false, PERSONAL_MAX_FONT);
+
+    List<RawRow> result = new ArrayList<>(columnRows.size());
+    for (PdfColumnTableReader.Row row : columnRows) {
+      String dateCell = row.get("transDate");
+      if (dateCell == null) {
+        continue;
+      }
+      Matcher dm = DATE_ONLY.matcher(dateCell);
+      if (!dm.find()) {
+        continue;
+      }
+      LocalDate date = parseDate(dm.group());
+      String time = null;
+      Matcher tm = TIME_ONLY.matcher(dateCell);
+      if (tm.find()) {
+        time = tm.group();
+      }
+
+      Amt amount = signedMoney(row.get("amount"));
+      BigDecimal balance = money(row.get("balance"));
+      if (amount == null || balance == null) {
+        continue;
+      }
+
+      result.add(new RawRow(date, time, amount.value(), balance,
+        amount.negative(), amount.positive(), null, null, List.of(),
+        blankToNull(row.get("summary")), null, null, null));
+    }
+    return result;
+  }
+
+  /** 个人版式列名 → 字段名 */
+  private static Map<String, String> personalColumnLabels() {
+    Map<String, String> labels = new LinkedHashMap<>();
+    labels.put("交易日期", "transDate");
+    labels.put("账号", "accountNo");
+    labels.put("储种", "depositType");
+    labels.put("序号", "seq");
+    labels.put("币种", "currency");
+    labels.put("钞汇", "cashFlag");
+    labels.put("摘要", "summary");
+    labels.put("地区", "region");
+    labels.put("收入/支出金额", "amount");
+    labels.put("余额", "balance");
+    labels.put("渠道", "channel");
+    return labels;
+  }
+
+  /** 带符号金额：+ 入账、- 出账、(123.45) 视为负数 */
+  private static Amt signedMoney(String s) {
+    if (s == null) {
+      return null;
+    }
+    String t = s.replaceAll("[\\s\\u00A0\\u3000]", "");
+    if (t.isEmpty()) {
+      return null;
+    }
+    boolean negative = t.startsWith("-")
+      || (t.startsWith("(") && t.endsWith(")"))
+      || (t.startsWith("（") && t.endsWith("）"));
+    boolean positive = t.startsWith("+");
+    BigDecimal value = money(t);
+    if (value == null) {
+      return null;
+    }
+    return new Amt(value.abs(), negative, positive);
   }
 
   /** 表头文字 → 字段名；同时兼容「对方单位/对方户名」「发生额/交易金额」等叫法 */

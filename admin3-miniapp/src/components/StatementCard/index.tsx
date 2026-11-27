@@ -10,13 +10,40 @@ export interface StatementCardProps {
   /** 户名对应的风险标签，由列表页批量取回后传入 */
   tags?: RiskTagItem[];
   onClick?: (statement: Statement) => void;
+  /** 删除入口：传入后在卡片右上角显示「删除」 */
+  onDelete?: (statement: Statement) => void;
 }
 
-const StatementCard: React.FC<StatementCardProps> = ({ statement, tags, onClick }) => (
+const StatementCard: React.FC<StatementCardProps> = ({ statement, tags, onClick, onDelete }) => (
   <View className={styles.card} onClick={() => onClick?.(statement)}>
     <View className={styles.head}>
       <Text className={styles.bank}>{statement.bankName}</Text>
-      <Text className={styles.count}>{statement.transactionCount} 笔</Text>
+      <View className={styles.headRight}>
+        <Text className={styles.count}>{statement.transactionCount} 笔</Text>
+        {onDelete ? (
+          <Text
+            className={styles.delete}
+            onClick={(event) => {
+              // 阻止冒泡，避免点删除时同时进入流水详情
+              event.stopPropagation();
+              onDelete(statement);
+            }}
+          >
+            删除
+          </Text>
+        ) : null}
+      </View>
+    </View>
+
+    {/* 上传人标签：区分本人上传与他人（本组织及下级组织）上传 */}
+    <View className={styles.uploaderRow}>
+      {statement.isMine ? (
+        <Text className={styles.mineTag}>我上传</Text>
+      ) : (
+        <Text className={styles.otherTag}>
+          {statement.uploaderName ? `${statement.uploaderName} 上传` : '其他人上传'}
+        </Text>
+      )}
     </View>
 
     <View className={styles.holderRow}>

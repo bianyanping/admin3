@@ -1,0 +1,80 @@
+.mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.panel {
+  width: 100%;
+  max-height: 76vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 24rpx 24rpx 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28rpx 32rpx 16rpx;
+}
+
+.title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1d2129;
+}
+
+.cancel {
+  font-size: 28rpx;
+  color: #86909c;
+}
+
+.searchBox {
+  padding: 0 32rpx 16rpx;
+}
+
+.search {
+  height: 72rpx;
+  padding: 0 24rpx;
+  font-size: 26rpx;
+  color: #1d2129;
+  background: #f2f3f5;
+  border-radius: 36rpx;
+}
+
+.list {
+  flex: 1;
+  min-height: 200rpx;
+  max-height: 56vh;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 26rpx 32rpx;
+  border-bottom: 1rpx solid #f2f3f5;
+}
+
+.itemLabel {
+  font-size: 28rpx;
+  color: #1d2129;
+}
+
+.itemCode {
+  font-size: 22rpx;
+  color: #86909c;
+}
+
+.empty {
+  padding: 60rpx 32rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: #86909c;
+}

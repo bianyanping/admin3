@@ -62,10 +62,12 @@ public class AbcHxTableStatementParser implements BankStatementParserStrategy {
   private static final Pattern RANGE = Pattern.compile(
     "((?:19|20)\\d{2})[-/]?(\\d{1,2})[-/]?(\\d{1,2})\\s*[-~至]\\s*"
       + "((?:19|20)\\d{2})[-/]?(\\d{1,2})[-/]?(\\d{1,2})");
-  private static final Pattern ACCOUNT_LABEL = Pattern.compile("账号[：:]?\\s*([0-9\\-]{8,})");
+  /** 个人流水表头写作「账户：」，对公写作「账号：」，两种都要认 */
+  private static final Pattern ACCOUNT_LABEL = Pattern.compile("账[号户][：:]?\\s*([0-9\\-]{8,})");
+  /** 个人版式里「户名…账户…」常被 OCR 拼成一行，户名终止符要包含「账户」 */
   private static final Pattern HOLDER_LABEL =
-    Pattern.compile("户名[：:]?\\s*(.+?)(?=\\s|币种|账号|止|$)");
-  private static final Pattern CURRENCY_LABEL = Pattern.compile("币种[：:]?\\s*([A-Z]{3})");
+    Pattern.compile("户名[：:]?\\s*(.+?)(?=\\s|币种|账号|账户|止|$)");
+  private static final Pattern CURRENCY_LABEL = Pattern.compile("币种[：:]?\\s*([A-Z]{3}|人民币)");
   private static final Pattern PAGE_NO = Pattern.compile("第\\s*\\d+\\s*页\\s*[/／]\\s*共\\s*\\d+\\s*页");
 
   @Override

@@ -14,12 +14,35 @@
   box-shadow: $shadow-card;
 }
 
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
 .bank {
+  flex: 1;
+  min-width: 0;
   display: block;
   font-size: $font-size-xl;
   font-weight: $font-weight-semibold;
   color: $color-text-primary;
   @include text-ellipsis;
+}
+
+/* 右上角「流水分析」入口 */
+.analysisLink {
+  flex: none;
+  margin-left: $spacing-sm;
+  padding: 4rpx 18rpx;
+  background: rgba(22, 93, 255, 0.08);
+  border-radius: $radius-round;
+}
+
+.analysisLinkText {
+  font-size: $font-size-xs;
+  color: $color-primary;
+  white-space: nowrap;
 }
 
 .holderRow {
@@ -156,6 +179,108 @@
 
 .placeholder {
   color: $color-text-tertiary;
+}
+
+/* ===== 日期 / 金额筛选 ===== */
+.advancedBox {
+  margin-top: $spacing-sm;
+  padding: $spacing-xs $spacing-md;
+  background: $color-bg-card;
+  border-radius: $radius-md;
+  box-shadow: $shadow-card;
+}
+
+.advancedToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8rpx 0;
+}
+
+.advancedToggleText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.advancedToggleAction {
+  font-size: $font-size-xs;
+  color: $color-primary;
+}
+
+.advancedBody {
+  padding-bottom: $spacing-sm;
+}
+
+.rangeRow {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+  margin-top: $spacing-sm;
+}
+
+.rangeField,
+.rangeInput {
+  flex: 1;
+  min-width: 0;
+  height: 68rpx;
+  padding: 0 $spacing-sm;
+  display: flex;
+  align-items: center;
+  background: $color-bg-page;
+  border-radius: 8rpx;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+}
+
+.rangeValue {
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+}
+
+.rangePlaceholder {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.rangeSep {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.rangeActions {
+  display: flex;
+  gap: $spacing-sm;
+  margin-top: $spacing-md;
+}
+
+.rangeReset,
+.rangeApply {
+  flex: 1;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $radius-round;
+}
+
+.rangeReset {
+  background: $color-bg-card;
+  border: 1rpx solid $color-border;
+}
+
+.rangeResetText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.rangeApply {
+  background: $color-primary;
+}
+
+.rangeApplyText {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: #ffffff;
 }
 
 /* ===== 列表 ===== */

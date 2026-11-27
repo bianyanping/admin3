@@ -84,8 +84,10 @@ public final class CcbNativePdfParser {
 
       // 对方账号/户名会折行（如「浙江爱朴农业科技」+「发展有限公司」），按坐标还原整行
       int lastSeq = 0;
+      // 该版式表头居中、数据左对齐且整体左移，必须按数据列校准分界，否则「9月」「转账」
+      // 这类短附言会被并进余额列（表现为余额多出数字、逐笔勾稽出现大量断点）。
       for (PdfColumnTableReader.Row row : PdfColumnTableReader.read(
-        doc, COLUMNS, REQUIRED_COLUMNS, "date", ROW_DATE)) {
+        doc, COLUMNS, REQUIRED_COLUMNS, "date", ROW_DATE, true)) {
         String dateStr = row.get("date");
         Matcher dm = ROW_DATE.matcher(dateStr == null ? "" : dateStr);
         if (!dm.find()) continue;

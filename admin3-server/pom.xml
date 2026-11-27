@@ -144,6 +144,8 @@
         <executions>
           <execution>
             <id>enhance</id>
+            <!-- 必须晚于 compile：否则 mvn compile 只做编译不增强，增量部署会与已增强的关联实体字节码混用 -->
+            <phase>process-classes</phase>
             <goals>
               <goal>enhance</goal>
             </goals>

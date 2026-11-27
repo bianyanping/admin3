@@ -40,42 +40,55 @@ export function getDashboard(params: Record<string, any>) {
   });
 }
 
+export interface RequestOptions {
+  signal?: AbortSignal;
+  silent?: boolean;
+}
+
 // 可选户名列表（含账户数、流水单数）
-export function listAccountHolders() {
+export function listAccountHolders(options: RequestOptions = {}) {
   return request({
     url: `${BASE_URI}/bank-statements/account-holders`,
-    method: 'get'
-  });
+    method: 'get',
+    signal: options.signal,
+    silent: options.silent
+  } as any);
 }
 
 // 按户名汇总：总入账/总出款 + 逐月收支
-export function getHolderAnalysis(accountHolder: string) {
+export function getHolderAnalysis(accountHolder: string, options: RequestOptions = {}) {
   return request({
     url: `${BASE_URI}/bank-statements/analysis`,
     method: 'get',
     params: {accountHolder},
-    timeout: 60000
-  });
+    timeout: 60000,
+    signal: options.signal,
+    silent: options.silent
+  } as any);
 }
 
 // 往来对手分析：双向对手汇总（入账 + 出账），可按户名筛选
-export function getCounterparties(accountHolder?: string) {
+export function getCounterparties(accountHolder?: string, options: RequestOptions = {}) {
   return request({
     url: `${BASE_URI}/bank-statements/counterparties`,
     method: 'get',
     params: {accountHolder: accountHolder || undefined},
-    timeout: 60000
-  });
+    timeout: 60000,
+    signal: options.signal,
+    silent: options.silent
+  } as any);
 }
 
 // 单个对手的逐笔明细，支持客户 / 账户 / 时间范围筛选
-export function getCounterpartyDetail(params: Record<string, any>) {
+export function getCounterpartyDetail(params: Record<string, any>, options: RequestOptions = {}) {
   return request({
     url: `${BASE_URI}/bank-statements/counterparties/detail`,
     method: 'get',
     params,
-    timeout: 60000
-  });
+    timeout: 60000,
+    signal: options.signal,
+    silent: options.silent
+  } as any);
 }
 
 // ==================== 关键词分组 ====================
@@ -124,13 +137,15 @@ export function deleteKeywordGroup(id: number) {
 }
 
 // 关键词命中分析（可按户名筛选）
-export function getKeywordAnalysis(accountHolder?: string) {
+export function getKeywordAnalysis(accountHolder?: string, options: RequestOptions = {}) {
   return request({
     url: `${BASE_URI}/keyword-groups/analysis`,
     method: 'get',
     params: {accountHolder: accountHolder || undefined},
-    timeout: 60000
-  });
+    timeout: 60000,
+    signal: options.signal,
+    silent: options.silent
+  } as any);
 }
 
 // 手动新增流水单
@@ -218,13 +233,15 @@ export function getRiskAlerts(data: {
     direction?: string;
     amount?: number;
   }>;
-}) {
+}, options: RequestOptions = {}) {
   return request({
     url: `${BASE_URI}/bank-statements/risk-alerts`,
     method: 'post',
     data,
-    timeout: 60000
-  });
+    timeout: 60000,
+    signal: options.signal,
+    silent: options.silent
+  } as any);
 }
 
 export interface RiskAlertMark {
@@ -263,11 +280,20 @@ export interface RiskAlertGroup {
   rows: RiskAlertRow[];
 }
 
+export interface RiskAlertHolderTag {
+  tagId?: number;
+  code?: string;
+  name: string;
+  color?: string;
+}
+
 export interface RiskAlertSummary {
   totalCount: number;
   targetCount: number;
   totalAmount: number;
   groups: RiskAlertGroup[];
+  /** 当前客户自身命中的客户标签（如黑名单客户），不计入 totalCount/totalAmount */
+  holderTags?: RiskAlertHolderTag[];
 }
 
 export interface RiskAlertResult {

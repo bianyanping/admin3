@@ -16,6 +16,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import tech.wetech.admin3.common.BusinessException;
 import tech.wetech.admin3.common.CommonResultStatus;
@@ -23,6 +24,7 @@ import tech.wetech.admin3.common.Constants;
 import tech.wetech.admin3.common.SessionItemHolder;
 import tech.wetech.admin3.common.authz.RequiresPermissions;
 import tech.wetech.admin3.common.scope.OrgScopeService;
+import tech.wetech.admin3.lending.repository.LendingTransactionMatchRepository;
 import tech.wetech.admin3.ocrApi.model.BankStatement;
 import tech.wetech.admin3.ocrApi.model.BankStatementShare;
 import tech.wetech.admin3.ocrApi.model.BankStatementTransaction;
@@ -79,6 +81,7 @@ public class BankStatementController {
   private final RiskAlertService riskAlertService;
   private final OrgScopeService orgScope;
   private final TransactionLiteQueryService transactionLiteQueryService;
+  private final LendingTransactionMatchRepository lendingMatchRepository;
 
   public BankStatementController(BankStatementRepository bankStatementRepository,
                                  BankStatementTransactionRepository transactionRepository,
@@ -89,7 +92,8 @@ public class BankStatementController {
                                  RiskDatabaseService riskDatabaseService,
                                  RiskAlertService riskAlertService,
                                  OrgScopeService orgScope,
-                                 TransactionLiteQueryService transactionLiteQueryService) {
+                                 TransactionLiteQueryService transactionLiteQueryService,
+                                 LendingTransactionMatchRepository lendingMatchRepository) {
     this.bankStatementRepository = bankStatementRepository;
     this.transactionRepository = transactionRepository;
     this.storageService = storageService;
@@ -100,11 +104,17 @@ public class BankStatementController {
     this.riskAlertService = riskAlertService;
     this.orgScope = orgScope;
     this.transactionLiteQueryService = transactionLiteQueryService;
+    this.lendingMatchRepository = lendingMatchRepository;
   }
 
   private Long currentUserId() {
     UserinfoDTO currentUser = (UserinfoDTO) SessionItemHolder.getItem(Constants.SESSION_CURRENT_USER);
     return currentUser == null ? null : currentUser.userId();
+  }
+
+  private String currentUsername() {
+    UserinfoDTO currentUser = (UserinfoDTO) SessionItemHolder.getItem(Constants.SESSION_CURRENT_USER);
+    return currentUser == null ? null : currentUser.username();
   }
 
   /**
@@ -168,7 +178,14 @@ public class BankStatementController {
       return cb.and(predicates.toArray(new Predicate[0]));
     };
     Pageable pageable = PageRequest.of(Math.max(page - 1, 0), size, Sort.by(Sort.Direction.DESC, "id"));
-    return ResponseEntity.ok(bankStatementRepository.findAll(spec, pageable));
+    Page<BankStatement> result = bankStatementRepository.findAll(spec, pageable);
+    // 标注上传人：可见范围仍是「本人组织子树 + 被分享」，这里只做展示区分，不参与过滤
+    String currentUsername = currentUsername();
+    result.forEach(statement -> {
+      statement.setUploaderName(statement.getCreateUser());
+      statement.setIsMine(currentUsername != null && currentUsername.equals(statement.getCreateUser()));
+    });
+    return ResponseEntity.ok(result);
   }
 
   /**
@@ -208,15 +225,17 @@ public class BankStatementController {
   }
 
   /**
-   * 删除流水单（其明细一并删除）。
+   * 删除流水单：关联的交易明细（JPA 级联）、分享记录、网贷命中记录一并清理。
    */
   @DeleteMapping("/{id}")
   @RequiresPermissions("bankStatement:upload")
+  @Transactional
   public ResponseEntity<Void> delete(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
       .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
     shareRepository.deleteByStatementId(id);
+    lendingMatchRepository.deleteByStatementId(id);
     bankStatementRepository.delete(statement);
     return ResponseEntity.noContent().build();
   }

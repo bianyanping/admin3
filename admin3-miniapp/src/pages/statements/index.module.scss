@@ -6,11 +6,82 @@
   background: $color-bg-page;
 }
 
+/* ===== 流水单分析入口 ===== */
+.analysisEntry {
+  display: flex;
+  align-items: center;
+  padding: $spacing-md;
+  margin-bottom: $spacing-md;
+  background: $color-bg-card;
+  border-radius: $radius-md;
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.94;
+    transform: scale(0.99);
+  }
+}
+
+.analysisEntryLeft {
+  flex: 1;
+  min-width: 0;
+}
+
+.analysisEntryTitle {
+  display: block;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.analysisEntryDesc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.analysisEntryArrow {
+  flex: none;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xl;
+  color: $color-text-tertiary;
+}
+
 /* ===== 搜索栏 ===== */
+/* 上传前指定银行（默认自动识别） */
+.uploadBankBar {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+  padding: 14rpx $spacing-md;
+  background: $color-bg-card;
+  border: 1rpx solid $color-border;
+  border-radius: $radius-md;
+}
+
+.uploadBankLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.uploadBankValue {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: #1d2129;
+}
+
+.uploadBankHint {
+  font-size: $font-size-xs;
+  color: #165dff;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
   gap: $spacing-sm;
+  margin-top: $spacing-sm;
 }
 
 .searchBox {
@@ -82,6 +153,19 @@
 
 .uploadBtnDisabled {
   opacity: 0.6;
+}
+
+/* 上传阶段进度：第 N/M 片、解析中第 K 次 */
+.uploadProgress {
+  margin-top: $spacing-sm;
+  padding: $spacing-sm $spacing-md;
+  background: $color-bg-card;
+  border-radius: $radius-sm;
+}
+
+.uploadProgressText {
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
 }
 
 .uploadBtnText {

@@ -6,8 +6,9 @@ import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.ss.util.CellRangeAddress;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tech.wetech.admin3.DTO.BankStatementDTO;
@@ -34,7 +35,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 银行流水 Excel(.xlsx) 解析器。
+ * 银行流水 Excel 解析器（.xls / .xlsx 通用，按文件内容自动识别格式）。
  *
  * <p>自动识别表头：逐行（含相邻两行合并的表头）用别名词典匹配列名，
  * 命中「日期 + 金额（或收入/支出分列）」且命中数最多的行判定为表头行，
@@ -64,6 +65,15 @@ public final class ExcelStatementParser {
   private static final String F_REMARK = "remark";
   private static final String F_CHANNEL = "channel";
   private static final String F_SEQ = "seq";
+  private static final String F_OWN_ACCOUNT = "ownAccount";
+  /** 业务类型（中国银行对公导出：交易类型=来账/往账，业务类型=网上支付/收费…） */
+  private static final String F_BIZ_TYPE = "bizType";
+  private static final String F_PAYER_NAME = "payerName";
+  private static final String F_PAYER_ACCOUNT = "payerAccount";
+  private static final String F_PAYER_BANK = "payerBank";
+  private static final String F_PAYEE_NAME = "payeeName";
+  private static final String F_PAYEE_ACCOUNT = "payeeAccount";
+  private static final String F_PAYEE_BANK = "payeeBank";
 
   /** 归一化后的表头文字 → 字段名 */
   private static final Map<String, String> ALIASES = new LinkedHashMap<>();
@@ -73,12 +83,12 @@ public final class ExcelStatementParser {
     put(F_DATETIME, "交易日期时间", "交易日期及时间", "记账时间", "入账时间", "发生时间", "交易发生时间", "日期时间", "交易日期和时间");
     put(F_TIME, "交易时间", "交易时刻", "时间", "交易时分", "时分秒");
     put(F_AMOUNT, "交易金额", "发生额", "金额", "交易发生额", "交易额", "本次交易金额", "本次发生额", "收支金额");
-    put(F_INCOME, "收入金额", "贷方金额", "收入", "存入金额", "进账金额", "贷方发生额", "收款金额", "入账金额", "收入额");
-    put(F_EXPENSE, "支出金额", "借方金额", "支出", "支取金额", "出账金额", "借方发生额", "付款金额", "出账额", "支出额");
+    put(F_INCOME, "收入金额", "贷方金额", "收入", "存入金额", "进账金额", "贷方发生额", "收款金额", "入账金额", "收入额", "转入金额");
+    put(F_EXPENSE, "支出金额", "借方金额", "支出", "支取金额", "出账金额", "借方发生额", "付款金额", "出账额", "支出额", "转出金额");
     put(F_BALANCE, "账户余额", "余额", "交易后余额", "本次余额", "当前余额", "结余", "交易后账户余额", "可用余额");
     put(F_DIRECTION, "借贷标志", "收付标志", "交易方向", "借贷", "收/支", "收支标志", "收付方向", "借贷方向", "收付类型", "收支类型");
     put(F_CP_NAME, "对方户名", "交易对方", "对方账户名称", "对方名称", "对手户名", "交易对手", "对方单位名称",
-      "对手方名称", "对方客户名称", "收付款人", "对方姓名", "对方");
+      "对手方名称", "对方客户名称", "收付款人", "对方姓名", "对方", "对方单位");
     put(F_CP_ACCOUNT, "对方账号", "对方账户", "对方卡号", "对方账户账号", "对手账号", "对方账号/卡号", "对方账户号");
     put(F_SUMMARY, "摘要", "交易摘要", "摘要说明");
     put(F_PURPOSE, "用途", "交易用途", "资金用途");
@@ -86,6 +96,15 @@ public final class ExcelStatementParser {
     put(F_REMARK, "备注", "说明", "其他说明");
     put(F_CHANNEL, "交易渠道", "渠道", "交易方式", "业务渠道", "交易类型");
     put(F_SEQ, "序号", "交易序号", "流水号", "明细序号", "编号", "交易流水号");
+    put(F_OWN_ACCOUNT, "本方账号", "本方账户", "本方卡号", "本方账户账号", "本账户账号");
+    // 中国银行对公明细：付款人/收款人分列，本方是哪一侧取决于账号
+    put(F_BIZ_TYPE, "业务类型", "业务种类");
+    put(F_PAYER_NAME, "付款人名称", "付款人户名", "付款方名称", "付款方户名");
+    put(F_PAYER_ACCOUNT, "付款人账号", "付款方账号", "付款人账户", "付款方账户");
+    put(F_PAYER_BANK, "付款人开户行名", "付款人开户行", "付款方开户行名", "付款方开户行");
+    put(F_PAYEE_NAME, "收款人名称", "收款人户名", "收款方名称", "收款方户名");
+    put(F_PAYEE_ACCOUNT, "收款人账号", "收款方账号", "收款人账户", "收款方账户");
+    put(F_PAYEE_BANK, "收款人开户行名", "收款人开户行", "收款方开户行名", "收款方开户行");
   }
 
   private static void put(String field, String... aliases) {
@@ -96,12 +115,16 @@ public final class ExcelStatementParser {
 
   /** 表头区信息标签 */
   private static final String[] LABEL_HOLDER = {"账户名称", "账户户名", "户名", "客户名称", "持卡人姓名", "持卡人", "姓名"};
-  private static final String[] LABEL_ACCOUNT = {"账号/户名", "账号", "卡号", "账户号码", "账户号", "银行账号"};
+  private static final String[] LABEL_ACCOUNT = {"账号/户名", "账号", "卡号", "账户", "账户号码", "账户号", "银行账号",
+    "查询账号", "本方账号", "本方账户"};
   private static final String[] LABEL_BANK = {"开户行", "开户银行", "银行名称"};
   private static final String[] LABEL_CURRENCY = {"币种"};
 
   private static final Pattern DATE_RANGE = Pattern.compile(
     "(\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?)\\s*(?:至|到|~|～|——|—)\\s*(\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?)");
+  /** 紧凑账期：20260701-20261031（中国银行对公「查询时间范围」） */
+  private static final Pattern COMPACT_DATE_RANGE = Pattern.compile(
+    "(\\d{8})\\s*[-~至到—－]\\s*(\\d{8})");
   /** 一行内可能连续出现多个「标签：值」，如「户名：王五  账号：6222…」 */
   private static final Pattern INLINE_META = Pattern.compile(
     "(账户名称|账户户名|户名|客户名称|持卡人姓名|持卡人|姓名|账号/户名|账号|卡号|账户号码|账户号|银行账号|开户行|开户银行|银行名称|币种)"
@@ -132,13 +155,13 @@ public final class ExcelStatementParser {
   }
 
   /**
-   * 解析 Excel 流水的第一个工作表。
+   * 解析 Excel 流水的第一个有效工作表。
    *
-   * @param xlsx     上传的 .xlsx 文件
+   * @param excel    上传的 .xls / .xlsx 文件
    * @param fileName 原始文件名，用于日志与银行识别
    */
-  public static BankStatementDTO parse(File xlsx, String fileName) throws IOException {
-    try (XSSFWorkbook workbook = new XSSFWorkbook(xlsx)) {
+  public static BankStatementDTO parse(File excel, String fileName) throws IOException {
+    try (Workbook workbook = WorkbookFactory.create(excel)) {
       Sheet target = null;
       HeaderMatch header = null;
       for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
@@ -290,7 +313,8 @@ public final class ExcelStatementParser {
     if (raw == null) {
       return "";
     }
-    String s = raw.replaceAll("[\\s\\u00A0\\u3000\\uFEFF]", "")
+    String s = stripBilingual(raw)
+      .replaceAll("[\\s\\u00A0\\u3000\\uFEFF]", "")
       .replace('（', '(').replace('）', ')')
       .replace('：', ':').replace('／', '/')
       .replace("＊", "").replace("*", "");
@@ -302,6 +326,16 @@ public final class ExcelStatementParser {
     return noUnit;
   }
 
+  /**
+   * 去掉双语表头里的英文括注，如「交易类型[ Transaction Type ]」「交易日期（Transaction Date）」，
+   * 只删除含英文字母的括号段，避免误删「交易金额(收入)」这类中文说明。
+   */
+  private static String stripBilingual(String raw) {
+    return raw.replaceAll("\\[[^\\]]*\\]", "")
+      .replaceAll("\\([^)]*[A-Za-z][^)]*\\)", "")
+      .replaceAll("（[^）]*[A-Za-z][^）]*）", "");
+  }
+
   // ==================== 解析主体 ====================
 
   private BankStatementDTO read(HeaderMatch header, String fileName) {
@@ -311,6 +345,7 @@ public final class ExcelStatementParser {
     int dataStart = header.startRow + header.rowCount;
     List<TransactionDTO> transactions = new ArrayList<>();
     int lastRow = sheet.getLastRowNum();
+    Integer ownAccountCol = header.fields.get(F_OWN_ACCOUNT);
     for (int r = dataStart; r <= lastRow; r++) {
       Row row = sheet.getRow(r);
       if (row == null) {
@@ -319,7 +354,16 @@ public final class ExcelStatementParser {
       if (isFooterRow(row)) {
         break;
       }
-      TransactionDTO tx = readTransaction(row, header.fields);
+      // 工行等导出表头区没有账号，账号在每行「本方账号」列
+      if (meta.accountNo == null && ownAccountCol != null) {
+        String ownAccount = textOf(mergedCell(row, ownAccountCol));
+        if (!ownAccount.isEmpty()) {
+          meta.accountNo = ownAccount;
+        }
+      }
+      // 中行对公等「付款人/收款人」分列版式：用本方账号判定哪一侧是本方
+      fillOwnSide(row, header.fields, meta);
+      TransactionDTO tx = readTransaction(row, header.fields, meta);
       if (tx != null) {
         transactions.add(tx);
       }
@@ -354,7 +398,7 @@ public final class ExcelStatementParser {
     return dto;
   }
 
-  private TransactionDTO readTransaction(Row row, Map<String, Integer> fields) {
+  private TransactionDTO readTransaction(Row row, Map<String, Integer> fields, Meta meta) {
     LocalDateTime dateTime = dateTimeOf(mergedCell(row, fields.get(F_DATETIME)));
     LocalDate date = dateTime != null ? dateTime.toLocalDate() : dateOf(mergedCell(row, fields.get(F_DATE)));
     String time = timeOf(mergedCell(row, fields.get(F_TIME)));
@@ -365,7 +409,17 @@ public final class ExcelStatementParser {
       return null;
     }
 
+    // 中行对公：交易类型列是「来账/往账」，真正的渠道在「业务类型」
+    String channelText = textOf(mergedCell(row, fields.get(F_CHANNEL)));
+    String bizType = textOf(mergedCell(row, fields.get(F_BIZ_TYPE)));
     String direction = normalizeDirection(textOf(mergedCell(row, fields.get(F_DIRECTION))));
+    if (direction == null) {
+      if (channelText.contains("来账")) {
+        direction = "入";
+      } else if (channelText.contains("往账")) {
+        direction = "出";
+      }
+    }
     BigDecimal amount = null;
     boolean explicit = false;
 
@@ -414,14 +468,42 @@ public final class ExcelStatementParser {
     tx.setBalance(scale(amountOf(mergedCell(row, fields.get(F_BALANCE)))));
     tx.setDirection(direction);
     tx.setAmountSignExplicit(explicit);
-    tx.setCounterpartyName(textOf(mergedCell(row, fields.get(F_CP_NAME))));
-    tx.setCounterpartyAccount(textOf(mergedCell(row, fields.get(F_CP_ACCOUNT))));
+    String cpName = textOf(mergedCell(row, fields.get(F_CP_NAME)));
+    String cpAcc = textOf(mergedCell(row, fields.get(F_CP_ACCOUNT)));
+    if (cpName.isEmpty() && cpAcc.isEmpty()
+      && (fields.containsKey(F_PAYER_ACCOUNT) || fields.containsKey(F_PAYEE_ACCOUNT))) {
+      String payerAcc = textOf(mergedCell(row, fields.get(F_PAYER_ACCOUNT)));
+      String payeeAcc = textOf(mergedCell(row, fields.get(F_PAYEE_ACCOUNT)));
+      Boolean payerIsCounterparty = null;
+      if (meta.accountNo != null && meta.accountNo.equals(payerAcc)) {
+        payerIsCounterparty = false;
+      } else if (meta.accountNo != null && meta.accountNo.equals(payeeAcc)) {
+        payerIsCounterparty = true;
+      } else if ("入".equals(direction)) {
+        payerIsCounterparty = true;
+      } else if ("出".equals(direction)) {
+        payerIsCounterparty = false;
+      }
+      if (payerIsCounterparty != null) {
+        cpName = textOf(mergedCell(row,
+          payerIsCounterparty ? fields.get(F_PAYER_NAME) : fields.get(F_PAYEE_NAME)));
+        cpAcc = textOf(mergedCell(row,
+          payerIsCounterparty ? fields.get(F_PAYER_ACCOUNT) : fields.get(F_PAYEE_ACCOUNT)));
+      }
+    }
+    tx.setCounterpartyName(cpName);
+    tx.setCounterpartyAccount(cpAcc);
     tx.setSummary(textOf(mergedCell(row, fields.get(F_SUMMARY))));
     tx.setPurpose(textOf(mergedCell(row, fields.get(F_PURPOSE))));
     tx.setPostscript(textOf(mergedCell(row, fields.get(F_POSTSCRIPT))));
     tx.setRemark(textOf(mergedCell(row, fields.get(F_REMARK))));
-    tx.setChannel(textOf(mergedCell(row, fields.get(F_CHANNEL))));
-    tx.setSeqNo(intOf(mergedCell(row, fields.get(F_SEQ))));
+    tx.setChannel(bizType.isEmpty() ? channelText : bizType);
+    Integer seq = intOf(mergedCell(row, fields.get(F_SEQ)));
+    // 「交易流水号」等超长编号不适合当展示序号（int 会溢出成负数），交给外层按行号生成
+    if (seq != null && (seq <= 0 || seq > 10_000_000)) {
+      seq = null;
+    }
+    tx.setSeqNo(seq);
     return tx;
   }
 
@@ -454,6 +536,16 @@ public final class ExcelStatementParser {
       meta.startDate = dateOf(range.group(1));
       meta.endDate = dateOf(range.group(2));
     }
+    // 中国银行对公「查询时间范围」：20260701-20261031
+    Matcher compactRange = COMPACT_DATE_RANGE.matcher(text);
+    if (compactRange.find()) {
+      LocalDate start = dateOf(compactRange.group(1));
+      LocalDate end = dateOf(compactRange.group(2));
+      if (start != null && end != null) {
+        meta.startDate = start;
+        meta.endDate = end;
+      }
+    }
 
     Matcher labeled = INLINE_META.matcher(text);
     boolean matched = false;
@@ -479,7 +571,8 @@ public final class ExcelStatementParser {
   }
 
   private String matchLabel(String text) {
-    String value = text.replaceAll("[\\s\\u00A0\\u3000]", "").replace('：', ':');
+    String value = stripBilingual(text)
+      .replaceAll("[\\s\\u00A0\\u3000]", "").replace('：', ':');
     if (value.endsWith(":")) {
       value = value.substring(0, value.length() - 1);
     }
@@ -539,6 +632,40 @@ public final class ExcelStatementParser {
       case "bank" -> meta.bankName = text;
       case "currency" -> meta.currency = text;
       default -> {
+      }
+    }
+  }
+
+  /**
+   * 「付款人/收款人」分列版式（中国银行对公）：用本方账号判断本方在哪一侧，
+   * 从该侧取出户名与开户行，补上表头区缺失的户名/银行。
+   */
+  private void fillOwnSide(Row row, Map<String, Integer> fields, Meta meta) {
+    if (meta.accountNo == null
+      || (!fields.containsKey(F_PAYER_ACCOUNT) && !fields.containsKey(F_PAYEE_ACCOUNT))) {
+      return;
+    }
+    if (meta.holder != null && meta.bankName != null) {
+      return;
+    }
+    String payerAcc = textOf(mergedCell(row, fields.get(F_PAYER_ACCOUNT)));
+    String payeeAcc = textOf(mergedCell(row, fields.get(F_PAYEE_ACCOUNT)));
+    boolean ownByPayer = meta.accountNo.equals(payerAcc);
+    boolean ownByPayee = meta.accountNo.equals(payeeAcc);
+    if (ownByPayer || ownByPayee) {
+      if (meta.holder == null) {
+        String name = textOf(mergedCell(row,
+          ownByPayer ? fields.get(F_PAYER_NAME) : fields.get(F_PAYEE_NAME)));
+        if (!name.isEmpty()) {
+          meta.holder = name;
+        }
+      }
+      if (meta.bankName == null) {
+        String bank = textOf(mergedCell(row,
+          ownByPayer ? fields.get(F_PAYER_BANK) : fields.get(F_PAYEE_BANK)));
+        if (!bank.isEmpty()) {
+          meta.bankName = bank;
+        }
       }
     }
   }

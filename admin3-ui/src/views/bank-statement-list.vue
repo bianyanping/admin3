@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="handle-box">
-      <el-select v-model="query.bankCode" placeholder="银行" class="handle-select" clearable>
+      <el-select v-model="query.bankCode" placeholder="银行" class="handle-select" clearable filterable>
         <el-option v-for="b in bankOptions" :key="b.value" :label="b.label" :value="b.value"></el-option>
       </el-select>
       <el-input v-model="query.accountHolder" placeholder="户名" class="handle-input" clearable></el-input>
@@ -144,13 +144,13 @@
     <el-dialog title="上传银行流水（PDF / Excel / 图片）" v-model="uploadVisible" width="min(520px, 92vw)">
       <el-form label-width="90px">
         <el-form-item label="银行">
-          <el-select v-model="uploadForm.bankCode" placeholder="可自动识别；识别不到时会提示手动选择" clearable style="width: 100%">
+          <el-select v-model="uploadForm.bankCode" placeholder="可自动识别；识别不到时会提示手动选择" clearable filterable style="width: 100%">
             <el-option v-for="b in bankOptions" :key="b.value" :label="b.label" :value="b.value"></el-option>
           </el-select>
         </el-form-item>
         <el-form-item label="模板">
           <el-button link type="primary" :icon="Download" :loading="templateDownloading" @click="downloadTemplate">下载导入模板</el-button>
-          <span style="color:#909399;font-size:12px;margin-left:8px">按模板表头填写后上传，支持 PDF / Excel(.xlsx) / 图片</span>
+          <span style="color:#909399;font-size:12px;margin-left:8px">支持 PDF / Excel(.xls/.xlsx) / 图片，表头顺序不限</span>
         </el-form-item>
         <el-form-item label="流水文件">
           <el-upload
@@ -159,7 +159,7 @@
             multiple
             :auto-upload="false"
             :limit="20"
-            accept=".pdf,.xlsx,.jpg,.jpeg,.png,.bmp,.tif,.tiff"
+            accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png,.bmp,.tif,.tiff"
             :disabled="uploading"
             :on-change="handleFileChange"
             :on-remove="handleFileRemove"
@@ -168,7 +168,7 @@
             <el-icon class="el-icon--upload"><upload-filled /></el-icon>
             <div class="el-upload__text">将 PDF / Excel / 图片拖到此处，或<em>点击选择</em></div>
             <template #tip>
-              <div class="el-upload__tip">可一次选择多个文件（最多 20 个），支持 PDF、Excel(.xlsx) 与图片（jpg/png/bmp/tif），系统自动判断原生 / 扫描件 / 图片 / Excel 表头</div>
+              <div class="el-upload__tip">可一次选择多个文件（最多 20 个），支持 PDF、Excel（xls/xlsx，表头顺序不限）与图片（jpg/png/bmp/tif），系统自动判断原生 / 扫描件 / 图片 / Excel 表头；加密 PDF 会提示输入打开密码，识别不到银行时会提示手动选择</div>
             </template>
           </el-upload>
         </el-form-item>
@@ -180,6 +180,20 @@
         <el-button :disabled="uploading" @click="uploadVisible = false">取消</el-button>
         <el-button type="primary" :loading="uploading" @click="submitUpload">
           {{ uploadFiles.length > 1 ? `开始解析入库（${uploadFiles.length} 个）` : '开始解析入库' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 识别不到银行时手动选择 -->
+    <el-dialog title="请选择流水所属银行" v-model="bankPickVisible" width="min(420px, 90vw)"
+               :close-on-click-modal="false" :show-close="false">
+      <el-radio-group v-model="bankPickValue" class="bank-pick">
+        <el-radio v-for="b in bankOptions" :key="b.value" :label="b.value">{{ b.label }}</el-radio>
+      </el-radio-group>
+      <template #footer>
+        <el-button @click="resolveBankPick('')">取消</el-button>
+        <el-button type="primary" :disabled="!bankPickValue" @click="resolveBankPick(bankPickValue)">
+          使用该银行重试
         </el-button>
       </template>
     </el-dialog>
@@ -264,8 +278,14 @@ const bankOptions = [
   {value: 'PSBC', label: '中国邮政储蓄银行'},
   {value: 'GXRCB', label: '广西农商联合银行'},
   {value: 'ABCHX', label: '中国农业银行'},
+  {value: 'BOC', label: '中国银行'},
   {value: 'GLGMCZYH', label: '桂林国民村镇银行'},
   {value: 'GLYH', label: '桂林银行'},
+  {value: 'GBB', label: '广西北部湾银行'},
+  {value: 'LZYH', label: '柳州银行'},
+  {value: 'CMBC', label: '民生银行'},
+  {value: 'CIB', label: '兴业银行'},
+  {value: 'CMB', label: '招商银行'},
   {value: 'WECHAT', label: '微信支付'},
 ];
 
@@ -336,6 +356,79 @@ const uploadTotal = ref(0);
 const uploadCurrentName = ref('');
 const templateDownloading = ref(false);
 
+// 识别不到银行时的手动选择弹窗
+const bankPickVisible = ref(false);
+const bankPickValue = ref('');
+let bankPickResolver: ((value: string) => void) | null = null;
+
+const pickBank = (defaultValue?: string) => new Promise<string>((resolve) => {
+  bankPickValue.value = defaultValue || '';
+  bankPickResolver = resolve;
+  bankPickVisible.value = true;
+});
+
+const resolveBankPick = (value: string) => {
+  bankPickVisible.value = false;
+  if (bankPickResolver) {
+    bankPickResolver(value);
+    bankPickResolver = null;
+  }
+};
+
+/** 加密 PDF：询问打开密码；取消返回 null */
+const askPassword = async (message: string): Promise<string | null> => {
+  try {
+    const res: any = await ElMessageBox.prompt(
+      message.includes('错误') ? '打开密码不正确，请重新输入' : '该文件已加密，请输入打开密码',
+      '需要文件打开密码',
+      {
+        inputType: 'password',
+        inputPlaceholder: '请输入 PDF 打开密码',
+        confirmButtonText: '继续解析',
+        cancelButtonText: '取消'
+      }
+    );
+    return (res?.value || '').trim();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 单个文件导入：识别不到银行时弹窗选银行，加密 PDF 弹窗输密码，选定后带参数重试。
+ */
+const uploadOne = async (file: any): Promise<any> => {
+  let bankCode = uploadForm.bankCode;
+  let password: string | undefined;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const formData = new FormData();
+    formData.append('file', file.raw as File);
+    if (bankCode) formData.append('bankCode', bankCode);
+    if (password) formData.append('password', password);
+    try {
+      return await importStatement(formData, {silent: true});
+    } catch (e: any) {
+      const message = e?.response?.data?.message || '';
+      if (/未包含银行名称|无法自动识别|未能从.*识别银行/.test(message)) {
+        const picked = await pickBank(bankCode);
+        if (!picked) throw e;
+        bankCode = picked;
+        // 记住选择，后续文件沿用同一个银行
+        uploadForm.bankCode = picked;
+        continue;
+      }
+      if (/密码|加密/.test(message)) {
+        const pwd = await askPassword(message);
+        if (pwd === null) throw e;
+        if (pwd) password = pwd;
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error('重试次数过多，请检查文件后重试');
+};
+
 const downloadTemplate = () => {
   templateDownloading.value = true;
   downloadImportTemplate()
@@ -347,13 +440,21 @@ const downloadTemplate = () => {
 
 const isStatementFile = (f: any) => {
   const name = (f.name || '').toLowerCase();
-  if (name.endsWith('.pdf') || name.endsWith('.xlsx')) return true;
+  if (name.endsWith('.pdf') || name.endsWith('.xlsx') || name.endsWith('.xls')) return true;
   return ['.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff'].some(ext => name.endsWith(ext));
 };
 
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
 const handleFileChange = (file: any, files: any[]) => {
   if (!isStatementFile(file)) {
-    ElMessage.error(`仅支持 PDF / Excel(.xlsx) / 图片（jpg/png/bmp/tif）文件：${file.name}`);
+    ElMessage.error(`仅支持 PDF / Excel(.xls/.xlsx) / 图片（jpg/png/bmp/tif）文件：${file.name}`);
+    uploadRef.value?.handleRemove(file);
+    return;
+  }
+  const size = file.size ?? file.raw?.size ?? 0;
+  if (size > MAX_UPLOAD_BYTES) {
+    ElMessage.error(`单个文件不能超过 20MB：${file.name}`);
     uploadRef.value?.handleRemove(file);
     return;
   }
@@ -392,11 +493,8 @@ const submitUpload = async () => {
     const file = files[i];
     uploadIndex.value = i + 1;
     uploadCurrentName.value = file.name;
-    const formData = new FormData();
-    formData.append('file', file.raw as File);
-    if (uploadForm.bankCode) formData.append('bankCode', uploadForm.bankCode);
     try {
-      const res: any = await importStatement(formData, {silent: true});
+      const res: any = await uploadOne(file);
       const r = res.data;
       const title = `${r.bankName || ''} ${r.accountHolder || ''}`.trim();
       if (r.duplicated) {
@@ -411,7 +509,10 @@ const submitUpload = async () => {
       }
     } catch (e: any) {
       const data = e?.response?.data;
-      failLines.push(`${file.name}：${data?.message || '解析失败'}`);
+      // 后端已给出具体原因（如「文件中缺少户名，无法导入」）时原样展示，避免笼统成“解析失败”
+      const backendMessage = typeof data?.message === 'string' ? data.message.trim() : '';
+      const fallback = e?.code === 'ECONNABORTED' ? '上传超时，请稍后重试' : '上传失败，请稍后重试';
+      failLines.push(`${file.name}：${backendMessage || fallback}`);
       failedUids.add(file.uid);
     }
   }
@@ -592,6 +693,7 @@ const handleDelete = (row: any) => {
 .handle-box { flex: none; margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .handle-box > * { margin: 0; }
 .handle-select { width: 160px; }
+.bank-pick { display: flex; flex-direction: column; gap: 10px; }
 .handle-input { width: 200px; }
 .table-wrap { flex: 1 1 auto; min-height: 0; }
 .table { width: 100%; font-size: 14px; }

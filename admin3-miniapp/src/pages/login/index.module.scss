@@ -104,10 +104,10 @@
 }
 
 .bindCard {
-  margin-top: 60rpx;
-  padding: $spacing-lg;
+  margin-top: 56rpx;
+  padding: $spacing-xl $spacing-lg $spacing-lg;
   background: $color-bg-card;
-  border-radius: $radius-md;
+  border-radius: $radius-lg;
   box-shadow: $shadow-card;
 }
 
@@ -130,9 +130,13 @@
   margin-top: $spacing-lg;
 }
 
+.fieldFirst {
+  margin-top: $spacing-xl;
+}
+
 .fieldLabel {
   display: block;
-  margin-bottom: $spacing-xs;
+  margin-bottom: $spacing-sm;
   font-size: $font-size-sm;
   color: $color-text-secondary;
 }
@@ -147,19 +151,27 @@
   border-radius: $radius-sm;
 }
 
+/* placeholder 用浅灰，明确提示是占位文字而非已填内容 */
+.placeholder {
+  color: $color-text-disabled;
+}
+
+.bindBtn {
+  margin-top: 56rpx;
+}
+
+.btnDisabled {
+  opacity: 0.6;
+}
+
 .bindBack {
   display: block;
-  margin-top: $spacing-md;
+  margin-top: $spacing-lg;
   text-align: center;
   font-size: $font-size-sm;
   color: $color-primary;
-}
 
-.bindOpenid {
-  display: block;
-  margin-top: $spacing-sm;
-  text-align: center;
-  font-size: $font-size-xs;
-  color: $color-text-disabled;
-  word-break: break-all;
+  &:active {
+    opacity: 0.6;
+  }
 }

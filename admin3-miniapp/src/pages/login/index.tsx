@@ -1,35 +1,37 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Input, Text, View } from '@tarojs/components';
-import Taro from '@tarojs/taro';
+import Taro, { useRouter } from '@tarojs/taro';
 import styles from './index.module.scss';
-import { bindAccount, login, NeedBindError } from '@/services/api';
+import { bindAccount, isNeedBindError, login } from '@/services/api';
+import { getToken } from '@/utils/request';
 import { useAuthStore } from '@/store/auth';
 
 const LoginPage: React.FC = () => {
+  const router = useRouter();
   const setProfile = useAuthStore((state) => state.setProfile);
   const [loading, setLoading] = useState(false);
   const [needBind, setNeedBind] = useState(false);
-  const [openid, setOpenid] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
-  const goHome = () => {
-    Taro.showToast({ title: '登录成功', icon: 'success' });
+  const goHome = (withToast = true) => {
+    if (withToast) {
+      Taro.showToast({ title: '登录成功', icon: 'success' });
+    }
     setTimeout(() => {
       Taro.switchTab({ url: '/pages/home/index' });
-    }, 500);
+    }, withToast ? 500 : 0);
   };
 
-  const handleLogin = async () => {
+  const handleLogin = async (withToast = true) => {
     if (loading) return;
     setLoading(true);
     try {
       const result = await login();
       setProfile(result.user);
-      goHome();
+      goHome(withToast);
     } catch (err) {
-      if (err instanceof NeedBindError) {
-        setOpenid(err.openid);
+      if (isNeedBindError(err)) {
         setNeedBind(true);
         return;
       }
@@ -39,6 +41,21 @@ const LoginPage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  // 进入登录页即自动走微信登录；由未绑定跳转过来时携带 openid，直接展示绑定表单
+  useEffect(() => {
+    const openidParam = router.params?.openid;
+    if (openidParam) {
+      setNeedBind(true);
+      return;
+    }
+    if (useAuthStore.getState().profile && getToken()) {
+      goHome(false);
+      return;
+    }
+    void handleLogin(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleBind = async () => {
     if (loading) return;
@@ -75,12 +92,16 @@ const LoginPage: React.FC = () => {
           <Text className={styles.bindTip}>
             绑定后即可按你在后台的组织架构查看权限范围内的流水数据，无需重复配置。
           </Text>
-          <View className={styles.field}>
+          <View className={`${styles.field} ${styles.fieldFirst}`}>
             <Text className={styles.fieldLabel}>后台账号</Text>
             <Input
               className={styles.input}
               value={username}
               placeholder="请输入后台登录账号"
+              placeholderClass={styles.placeholder}
+              placeholderStyle="color:#c9cdd4"
+              maxlength={64}
+              confirmType="next"
               onInput={(event) => setUsername(event.detail.value)}
             />
           </View>
@@ -91,16 +112,23 @@ const LoginPage: React.FC = () => {
               password
               value={password}
               placeholder="请输入后台登录密码"
+              placeholderClass={styles.placeholder}
+              placeholderStyle="color:#c9cdd4"
+              maxlength={64}
+              confirmType="done"
               onInput={(event) => setPassword(event.detail.value)}
+              onConfirm={handleBind}
             />
           </View>
-          <View className={styles.loginBtn} onClick={handleBind}>
+          <View
+            className={`${styles.loginBtn} ${styles.bindBtn} ${loading ? styles.btnDisabled : ''}`}
+            onClick={handleBind}
+          >
             <Text className={styles.loginBtnText}>{loading ? '绑定中...' : '绑定并登录'}</Text>
           </View>
           <Text className={styles.bindBack} onClick={() => setNeedBind(false)}>
             返回微信登录
           </Text>
-          {openid ? <Text className={styles.bindOpenid}>openid：{openid}</Text> : null}
         </View>
       ) : (
         <>
@@ -120,7 +148,7 @@ const LoginPage: React.FC = () => {
           </View>
 
           <View className={styles.buttonWrap}>
-            <View className={styles.loginBtn} onClick={handleLogin}>
+            <View className={styles.loginBtn} onClick={() => handleLogin()}>
               <Text className={styles.loginBtnText}>{loading ? '登录中...' : '微信一键登录'}</Text>
             </View>
             <Text className={styles.tip}>登录后按所属组织的权限范围查看流水数据</Text>

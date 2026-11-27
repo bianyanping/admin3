@@ -20,13 +20,17 @@ export default defineConfig({
 	server: {
 		host: '0.0.0.0',
 		proxy: {
+			// 开发环境前端仍使用 /admin3 前缀，由代理去掉后转发到根路径后端
+			// 后端本地为 HTTP + 80（server.port: 80，无 SSL），不要指向 https/443
 			'/admin3': {
-				target: `http://localhost:8080`,
+				target: 'http://127.0.0.1',
+				changeOrigin: true,
+				rewrite: (p) => p.replace(/^\/admin3/, ''),
 			},
-			// 头像等文件访问地址为 storage/fetch/xxx（不带 /admin3 前缀），开发环境需要代理
+			// 头像等文件访问地址为 /storage/fetch/xxx，后端根路径下可直接访问
 			'/storage': {
-				target: `http://localhost:8080`,
-				rewrite: (p) => '/admin3' + p,
+				target: 'http://127.0.0.1',
+				changeOrigin: true,
 			},
 		},
 	},

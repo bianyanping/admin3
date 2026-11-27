@@ -30,11 +30,50 @@
 
 .count {
   flex: none;
-  margin-left: $spacing-sm;
   padding: 4rpx 16rpx;
   font-size: $font-size-xs;
   color: $color-primary;
   background: rgba(22, 93, 255, 0.08);
+  border-radius: $radius-round;
+  white-space: nowrap;
+}
+
+.headRight {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: $spacing-sm;
+}
+
+.uploaderRow {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-xs;
+}
+
+.mineTag {
+  padding: 2rpx 12rpx;
+  font-size: $font-size-xs;
+  color: $color-primary;
+  background: rgba(22, 93, 255, 0.08);
+  border-radius: $radius-round;
+}
+
+.otherTag {
+  padding: 2rpx 12rpx;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  background: rgba(0, 0, 0, 0.05);
+  border-radius: $radius-round;
+}
+
+.delete {
+  flex: none;
+  margin-left: $spacing-sm;
+  padding: 4rpx 16rpx;
+  font-size: $font-size-xs;
+  color: $color-expense;
+  border: 1rpx solid rgba(245, 63, 63, 0.35);
   border-radius: $radius-round;
   white-space: nowrap;
 }

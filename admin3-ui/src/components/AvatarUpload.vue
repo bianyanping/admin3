@@ -78,7 +78,8 @@ const saveAvatar = () => {
         return;
       }
       const file = new File([blob], "avatar.png", {type: blob.type})
-      upload({files: file}).then(res => {
+      // 头像单独分类，按上传日期分目录存储
+      upload({files: file, category: 'avatar'}).then(res => {
         emits('onSelect', res.data[0]?.url);
 
       });

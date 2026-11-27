@@ -91,19 +91,25 @@ public class StorageController {
 
   @PostMapping("/upload")
   public ResponseEntity<List<StorageFileDTO>> upload(@RequestParam(value = "storageId", required = false) String storageId,
+                                                     @RequestParam(value = "category", required = false) String category,
                                                      @RequestParam("files") MultipartFile[] files) throws IOException {
     List<StorageFileDTO> responses = new ArrayList<>();
+    // 目前只允许客户端声明「头像」分类，其余上传保持历史 key 规则
+    String resolvedCategory = "avatar".equalsIgnoreCase(category) || "avatars".equalsIgnoreCase(category)
+      ? StorageService.CATEGORY_AVATAR : null;
     for (MultipartFile file : files) {
       String originalFilename = file.getOriginalFilename();
-      StorageFileDTO storageFile = storageService.store(storageId, file.getInputStream(), file.getSize(), file.getContentType(), originalFilename);
+      StorageFileDTO storageFile = storageService.store(storageId, resolvedCategory, null,
+        file.getInputStream(), file.getSize(), file.getContentType(), originalFilename);
       responses.add(storageFile);
     }
     return ResponseEntity.ok(responses);
   }
 
-  @GetMapping("/fetch/{key:.+}")
-  public ResponseEntity<Resource> fetch(@PathVariable String key) {
-    if (key == null) {
+  @GetMapping("/fetch/{*key}")
+  public ResponseEntity<Resource> fetch(@PathVariable("key") String key) {
+    key = normalizeKey(key);
+    if (key.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
     if (key.contains("../")) {
@@ -122,9 +128,10 @@ public class StorageController {
     return ResponseEntity.ok().contentType(mediaType).body(resource);
   }
 
-  @GetMapping("/download/{key:.+}")
-  public ResponseEntity<Resource> download(@PathVariable String key) {
-    if (key == null) {
+  @GetMapping("/download/{*key}")
+  public ResponseEntity<Resource> download(@PathVariable("key") String key) {
+    key = normalizeKey(key);
+    if (key.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
     if (key.contains("../")) {
@@ -147,10 +154,26 @@ public class StorageController {
   }
 
 
-  @DeleteMapping("/files/{key:.+}")
-  public ResponseEntity<Void> delete(@PathVariable String key) {
+  @DeleteMapping("/files/{*key}")
+  public ResponseEntity<Void> delete(@PathVariable("key") String key) {
+    key = normalizeKey(key);
+    if (key.isEmpty() || key.contains("../")) {
+      return ResponseEntity.badRequest().build();
+    }
     storageService.delete(key);
     return ResponseEntity.noContent().build();
+  }
+
+  /** {*key} 会携带前导斜杠，统一去掉；兼容历史无目录 key 与新分类 key */
+  private String normalizeKey(String key) {
+    if (key == null) {
+      return "";
+    }
+    String normalized = key.startsWith("/") ? key.substring(1) : key;
+    while (normalized.startsWith("/")) {
+      normalized = normalized.substring(1);
+    }
+    return normalized;
   }
 
   record StorageConfigRequest(String name,

@@ -15,13 +15,34 @@ spring:
       mode: never
   servlet:
     multipart:
-      max-file-size: 50MB
-      max-request-size: 50MB
+      max-file-size: 20MB
+      # 请求体略大于单文件上限，避免 multipart 边界与表单字段把 20MB 文件挤到请求上限之外
+      max-request-size: 25MB
 
 server:
-  port: 8080
   servlet:
-    context-path: /admin3
+    context-path: /
+  port: 443
+  ssl:
+    key-store: classpath:yhzdls.site.pfx
+    key-store-type: PKCS12
+    key-store-password: ${SSL_KEY_STORE_PASSWORD:}
+    enabled-protocols: TLSv1.3,TLSv1.2
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    max-connections: 8192
+    accept-count: 200
+    connection-timeout: 20s
+    keep-alive-timeout: 120s
+    max-keep-alive-requests: 100
+    accesslog:
+      enabled: true
+      directory: /opt/admin3/logs
+      prefix: access
+      suffix: .log
+      pattern: '%h %l %u %t "%r" %s %b %D'
 
 admin3:
   ocr:
@@ -35,6 +56,11 @@ admin3:
 logging:
   level:
     root: info
+    # 健康检查/端口扫描在连接建立后不发字节就断开时，Tomcat 会以 DEBUG 打印 EOFException 整段栈，
+    # 只降级这三个连接层 logger；Tomcat 真正的 ERROR 与其它服务端错误仍会打印。
+    org.apache.coyote.http11.Http11InputBuffer: ERROR
+    org.apache.coyote.http11.Http11Processor: ERROR
+    org.apache.tomcat.util.net.NioEndpoint: ERROR
   file:
     name: /opt/admin3/logs/admin3.log
 wechat:

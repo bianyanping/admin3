@@ -28,7 +28,6 @@
         <div class="login-extra">
           <span class="login-register" @click="registerVisible = true">注册账号</span>
         </div>
-        <p class="login-tips">Tips : admin/123456</p>
       </el-form>
     </div>
 

@@ -31,6 +31,10 @@ service.interceptors.response.use(
         }
     },
     (error: AxiosError) => {
+        // 主动取消（AbortController）属于正常控制流，不弹错误提示
+        if (axios.isCancel(error) || (error as any)?.code === 'ERR_CANCELED') {
+            return Promise.reject(error);
+        }
         console.log(error);
         if (error.response?.status === 401) {
             localStorage.removeItem('token');

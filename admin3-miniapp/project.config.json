@@ -5,9 +5,9 @@
   "description": "TransactionRecords",
   "appid": "wx7ae4bc2cdb849451",
   "setting": {
-    "urlCheck": true,
-    "es6": false,
-    "enhance": false,
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
     "compileHotReLoad": false,
     "postcss": false,
     "preloadBackgroundData": false,

@@ -36,6 +36,8 @@ import java.util.TreeMap;
 public class KeywordAnalysisService {
 
   private static final DateTimeFormatter MONTH_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM");
+  /** 单组命中明细最多返回条数，汇总/月度/命中率仍按全量命中计算。 */
+  private static final int MAX_DETAILS = 500;
 
   private final KeywordGroupRepository groupRepository;
   private final BankStatementRepository statementRepository;
@@ -168,13 +170,8 @@ public class KeywordAnalysisService {
    * 按当前可见范围（可再按户名收窄）计算各启用分组的命中情况。
    */
   public AnalysisResult analyze(Long userId, String accountHolder) {
-    List<BankStatement> statements = visibleStatements(userId);
     String holderFilter = accountHolder == null ? "" : accountHolder.trim();
-    if (!holderFilter.isEmpty()) {
-      statements = statements.stream()
-        .filter(s -> holderFilter.equals(s.getAccountHolder()))
-        .toList();
-    }
+    List<BankStatement> statements = visibleStatements(userId, holderFilter);
     List<KeywordGroup> groups = listEnabledGroups(userId);
     if (statements.isEmpty() || groups.isEmpty()) {
       return new AnalysisResult(holderFilter, 0, List.of());
@@ -264,6 +261,11 @@ public class KeywordAnalysisService {
       .thenComparing(TxnRow::transDate, Comparator.nullsLast(Comparator.naturalOrder()))
       .thenComparing(TxnRow::id));
 
+    int matchedCount = details.size();
+    List<TxnRow> limitedDetails = matchedCount > MAX_DETAILS
+      ? new ArrayList<>(details.subList(0, MAX_DETAILS))
+      : details;
+
     List<KeywordStat> stats = keywordList.stream()
       .map(keyword -> {
         KwAcc acc = keywordStats.get(keyword);
@@ -277,7 +279,7 @@ public class KeywordAnalysisService {
       hitAmount = hitAmount.add(row.amount().abs());
     }
     double hitRate = totalScanned == 0 ? 0
-      : BigDecimal.valueOf(details.size() * 100.0 / totalScanned)
+      : BigDecimal.valueOf(matchedCount * 100.0 / totalScanned)
       .setScale(2, RoundingMode.HALF_UP).doubleValue();
 
     List<MonthRow> monthRows = months.entrySet().stream()
@@ -289,7 +291,8 @@ public class KeywordAnalysisService {
       .toList();
 
     return new GroupResult(group.getId(), group.getName(), group.getKeywords(), group.getFields(),
-      keywordList, group.getDirection(), details.size(), hitRate, hitAmount, stats, details, monthRows);
+      keywordList, group.getDirection(), matchedCount, hitRate, hitAmount, stats, limitedDetails, monthRows,
+      matchedCount > limitedDetails.size());
   }
 
   private List<String> matchKeywords(TxnLite t, List<String> keywords, Set<String> fields) {
@@ -331,7 +334,7 @@ public class KeywordAnalysisService {
     return "入".equals(t.direction()) || "出".equals(t.direction());
   }
 
-  private List<BankStatement> visibleStatements(Long userId) {
+  private List<BankStatement> visibleStatements(Long userId, String accountHolder) {
     if (userId == null) {
       return List.of();
     }
@@ -348,7 +351,14 @@ public class KeywordAnalysisService {
       if (!visibility.sharedIds().isEmpty()) {
         visible.add(root.get("id").in(visibility.sharedIds()));
       }
-      return visible.isEmpty() ? cb.disjunction() : cb.or(visible.toArray(new Predicate[0]));
+      Predicate visiblePredicate = visible.isEmpty()
+        ? cb.disjunction()
+        : cb.or(visible.toArray(new Predicate[0]));
+      if (accountHolder == null || accountHolder.isEmpty()) {
+        return visiblePredicate;
+      }
+      // 户名过滤下推到 SQL，避免先加载全部可见流水单再在内存中筛选
+      return cb.and(visiblePredicate, cb.equal(root.get("accountHolder"), accountHolder));
     };
     return statementRepository.findAll(spec);
   }
@@ -370,7 +380,8 @@ public class KeywordAnalysisService {
   public record GroupResult(Long groupId, String name, String keywords, String fields,
                             List<String> keywordList, String direction,
                             long hitCount, double hitRate, BigDecimal hitAmount,
-                            List<KeywordStat> keywordStats, List<TxnRow> details, List<MonthRow> months) {
+                            List<KeywordStat> keywordStats, List<TxnRow> details, List<MonthRow> months,
+                            boolean detailsTruncated) {
   }
 
   public record KeywordStat(String keyword, long count, BigDecimal amount) {

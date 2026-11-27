@@ -1,13 +1,17 @@
 import Taro from '@tarojs/taro';
 import { callFunction } from './cloud';
-import { clearToken, getToken, request, setToken } from '@/utils/request';
-import { API_BASE } from '@/config';
+import { clearToken, getToken, redirectToLogin, request, setToken } from '@/utils/request';
+import { canUseAnyService, resolveApiBase, USE_ANY_SERVICE } from '@/config';
+import { callContainer, callContainerBinary, describeChannelError } from '@/utils/cloudContainer';
 import type {
   AccountHolderOption,
   CounterpartyAnalysis,
+  CounterpartyDetail,
   DashboardStats,
   HolderAnalysis,
+  KeywordAnalysisResult,
   PageResult,
+  RiskAlertSummary,
   RiskTagItem,
   Statement,
   StatementImportResult,
@@ -27,14 +31,34 @@ import type {
 
 const isWeapp = process.env.TARO_ENV === 'weapp';
 
-/** 微信尚未绑定后台账号时抛出，登录页据此展示绑定表单 */
-export class NeedBindError extends Error {
+/** 微信尚未绑定后台账号 */
+export type NeedBindError = Error & {
+  readonly code: 'NEED_BIND';
   readonly openid: string;
+};
 
-  constructor(openid: string) {
-    super('该微信尚未绑定后台账号');
-    this.openid = openid;
-  }
+/**
+ * 创建“未绑定”错误。
+ *
+ * 小程序运行时存在多 realm / 编译产物差异，`class extends Error` 的实例在
+ * 某些环境下构造器引用会丢失，导致 `instanceof` 右侧不是对象。这里改用普通
+ * Error + 标记字段，避免依赖原型链。
+ */
+export function createNeedBindError(openid: string): NeedBindError {
+  const error = new Error('该微信尚未绑定后台账号') as NeedBindError;
+  error.name = 'NeedBindError';
+  (error as { code: 'NEED_BIND' }).code = 'NEED_BIND';
+  (error as { openid: string }).openid = openid;
+  return error;
+}
+
+/** 判断是否为未绑定错误，不依赖 instanceof */
+export function isNeedBindError(error: unknown): error is NeedBindError {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: string }).code === 'NEED_BIND'
+  );
 }
 
 interface RawStatement {
@@ -50,6 +74,10 @@ interface RawStatement {
   totalIncome: number;
   totalExpense: number;
   createTime: string;
+  isMine?: boolean;
+  uploaderName?: string;
+  createUser?: string;
+  orgName?: string;
 }
 
 interface RawTransaction {
@@ -230,6 +258,120 @@ interface RawHolderAnalysis {
   monthly: RawMonthlyFlow[];
 }
 
+interface RawKeywordStat {
+  keyword: string;
+  count: number;
+  amount: number;
+}
+
+interface RawKeywordTxnRow {
+  id: number;
+  statementId: number;
+  transDate: string;
+  direction: string;
+  amount: number;
+  counterpartyName: string;
+  summary: string;
+  remark: string;
+  bankName: string;
+  accountNo: string;
+  accountHolder: string;
+  matchedKeywords: string[];
+}
+
+interface RawKeywordMonthRow {
+  month: string;
+  incomeAmount: number;
+  incomeCount: number;
+  keywordStats: RawKeywordStat[];
+}
+
+interface RawKeywordGroup {
+  groupId: number;
+  name: string;
+  keywords: string;
+  fields: string;
+  keywordList: string[];
+  direction: string;
+  hitCount: number;
+  hitRate: number;
+  hitAmount: number;
+  keywordStats: RawKeywordStat[];
+  details: RawKeywordTxnRow[];
+  months: RawKeywordMonthRow[];
+  detailsTruncated?: boolean;
+}
+
+interface RawKeywordAnalysis {
+  scopeHolder: string;
+  totalScanned: number;
+  groups: RawKeywordGroup[];
+}
+
+interface RawRiskAlertRow {
+  transactionId: number | null;
+  statementId: number | null;
+  transDate: string | null;
+  direction: string | null;
+  amount: number | null;
+  counterpartyName: string | null;
+  counterpartyAccount: string | null;
+  matchType: 'NAME_ACCOUNT' | 'NAME';
+  library: string;
+  libraryLabel: string;
+  targetName: string;
+  hint: string;
+}
+
+interface RawRiskAlertGroup {
+  targetName: string;
+  library: string;
+  libraryLabel: string;
+  matchType: 'NAME_ACCOUNT' | 'NAME';
+  count: number;
+  totalAmount: number;
+  rowsTruncated: boolean;
+  rows: RawRiskAlertRow[];
+}
+
+interface RawRiskAlertSummary {
+  totalCount: number;
+  targetCount: number;
+  totalAmount: number;
+  groups: RawRiskAlertGroup[];
+}
+
+interface RawRiskAlertResult {
+  marks: Record<string, unknown>;
+  summary: RawRiskAlertSummary | null;
+}
+
+interface RawCounterpartyTxn {
+  id: number;
+  statementId: number;
+  transDate: string;
+  direction: string;
+  amount: number;
+  summary: string;
+  bankName: string;
+  accountNo: string;
+  accountHolder: string;
+  selfTransfer: boolean;
+}
+
+interface RawCounterpartyDetail {
+  name: string;
+  displayName: string;
+  incomeCount: number;
+  incomeTotal: number;
+  expenseCount: number;
+  expenseTotal: number;
+  netAmount: number;
+  selfTransferCount: number;
+  selfTransferAmount: number;
+  items: RawCounterpartyTxn[];
+}
+
 const toStatement = (raw: RawStatement): Statement => ({
   _id: String(raw.id),
   bankCode: raw.bankCode,
@@ -242,7 +384,10 @@ const toStatement = (raw: RawStatement): Statement => ({
   transactionCount: raw.transactionCount,
   totalIncome: Number(raw.totalIncome),
   totalExpense: Number(raw.totalExpense),
-  createTime: raw.createTime
+  createTime: raw.createTime,
+  isMine: Boolean(raw.isMine),
+  uploaderName: raw.uploaderName || raw.createUser,
+  orgName: raw.orgName
 });
 
 const toTransaction = (raw: RawTransaction, statementId: string): Transaction => ({
@@ -281,7 +426,7 @@ export async function login(): Promise<{ user: UserProfile }> {
     data: { code }
   });
   if (!result.bound || !result.token || !result.user) {
-    throw new NeedBindError(result.openid);
+    throw createNeedBindError(result.openid);
   }
   setToken(result.token);
   return { user: toProfile(result.user) };
@@ -375,6 +520,15 @@ export async function getStatementDetail(id: string): Promise<Statement> {
   return toStatement(raw);
 }
 
+/** 删除流水单：后端会级联清理交易明细、分享记录与网贷命中记录 */
+export async function deleteStatement(id: string): Promise<void> {
+  if (!isWeapp) {
+    // H5 预览走本地 mock，没有删除能力，明确提示而不是静默失败
+    throw new Error('预览环境不支持删除，请在微信小程序中操作');
+  }
+  await request<void>(`/bank-statements/${id}`, { method: 'DELETE' });
+}
+
 export async function getTransactions(
   query: TransactionQuery
 ): Promise<PageResult<Transaction>> {
@@ -388,7 +542,11 @@ export async function getTransactions(
         page: query.page || 1,
         size: query.size || 20,
         direction: query.direction,
-        keyword: query.keyword
+        keyword: query.keyword,
+        transDateFrom: query.transDateFrom,
+        transDateTo: query.transDateTo,
+        minAmount: query.minAmount,
+        maxAmount: query.maxAmount
       }
     }
   );
@@ -563,29 +721,633 @@ export async function getCounterpartyAnalysis(
   };
 }
 
+const toKeywordStats = (rows?: RawKeywordStat[]) =>
+  (rows || []).map((stat) => ({
+    keyword: stat.keyword,
+    count: Number(stat.count) || 0,
+    amount: Number(stat.amount) || 0
+  }));
+
+/** 关键词命中分析：按当前可见范围统计，可按户名收窄，口径与 Web 端一致 */
+export async function getKeywordAnalysis(
+  accountHolder?: string
+): Promise<KeywordAnalysisResult> {
+  if (!isWeapp) {
+    return { scopeHolder: accountHolder || '', totalScanned: 0, groups: [] };
+  }
+  const raw = await request<RawKeywordAnalysis>('/keyword-groups/analysis', {
+    data: { accountHolder: accountHolder || undefined }
+  });
+  return {
+    scopeHolder: raw.scopeHolder || '',
+    totalScanned: Number(raw.totalScanned) || 0,
+    groups: (raw.groups || []).map((group) => ({
+      groupId: group.groupId,
+      name: group.name,
+      keywords: group.keywords,
+      fields: group.fields,
+      keywordList: group.keywordList || [],
+      direction: group.direction,
+      hitCount: Number(group.hitCount) || 0,
+      hitRate: Number(group.hitRate) || 0,
+      hitAmount: Number(group.hitAmount) || 0,
+      keywordStats: toKeywordStats(group.keywordStats),
+      details: (group.details || []).map((row) => ({
+        id: row.id,
+        statementId: row.statementId,
+        transDate: row.transDate,
+        direction: row.direction,
+        amount: Number(row.amount) || 0,
+        counterpartyName: row.counterpartyName || '',
+        summary: row.summary || '',
+        remark: row.remark || '',
+        bankName: row.bankName || '',
+        accountNo: row.accountNo || '',
+        accountHolder: row.accountHolder || '',
+        matchedKeywords: row.matchedKeywords || []
+      })),
+      months: (group.months || []).map((month) => ({
+        month: month.month,
+        incomeAmount: Number(month.incomeAmount) || 0,
+        incomeCount: Number(month.incomeCount) || 0,
+        keywordStats: toKeywordStats(month.keywordStats)
+      })),
+      detailsTruncated: Boolean(group.detailsTruncated)
+    }))
+  };
+}
+
+/** 风险警示：按户名范围比对资方库与黑名单，返回命中汇总（逐笔靠 groups[].rows） */
+export async function getRiskAlertSummary(
+  accountHolder?: string
+): Promise<RiskAlertSummary | null> {
+  if (!isWeapp) {
+    return null;
+  }
+  const raw = await request<RawRiskAlertResult>('/bank-statements/risk-alerts', {
+    method: 'POST',
+    data: { scope: 'HOLDER', accountHolder: accountHolder || undefined }
+  });
+  if (!raw.summary) {
+    return null;
+  }
+  return {
+    totalCount: Number(raw.summary.totalCount) || 0,
+    targetCount: Number(raw.summary.targetCount) || 0,
+    totalAmount: Number(raw.summary.totalAmount) || 0,
+    groups: (raw.summary.groups || []).map((group) => ({
+      targetName: group.targetName,
+      library: group.library,
+      libraryLabel: group.libraryLabel,
+      matchType: group.matchType,
+      count: Number(group.count) || 0,
+      totalAmount: Number(group.totalAmount) || 0,
+      rowsTruncated: Boolean(group.rowsTruncated),
+      rows: (group.rows || []).map((row) => ({
+        transactionId: row.transactionId,
+        statementId: row.statementId,
+        transDate: row.transDate || null,
+        direction: row.direction || null,
+        amount: toNumber(row.amount),
+        counterpartyName: row.counterpartyName || null,
+        counterpartyAccount: row.counterpartyAccount || null,
+        matchType: row.matchType,
+        library: row.library,
+        libraryLabel: row.libraryLabel,
+        targetName: row.targetName,
+        hint: row.hint || ''
+      }))
+    }))
+  };
+}
+
+/** 单个对手的逐笔明细（可按户名收窄） */
+export async function getCounterpartyDetail(
+  name: string,
+  accountHolder?: string
+): Promise<CounterpartyDetail> {
+  if (!isWeapp) {
+    return {
+      name,
+      displayName: name,
+      incomeCount: 0,
+      incomeTotal: 0,
+      expenseCount: 0,
+      expenseTotal: 0,
+      netAmount: 0,
+      selfTransferCount: 0,
+      selfTransferAmount: 0,
+      items: []
+    };
+  }
+  const raw = await request<RawCounterpartyDetail>('/bank-statements/counterparties/detail', {
+    data: { name, accountHolder: accountHolder || undefined }
+  });
+  return {
+    name: raw.name,
+    displayName: raw.displayName || raw.name,
+    incomeCount: Number(raw.incomeCount) || 0,
+    incomeTotal: Number(raw.incomeTotal) || 0,
+    expenseCount: Number(raw.expenseCount) || 0,
+    expenseTotal: Number(raw.expenseTotal) || 0,
+    netAmount: Number(raw.netAmount) || 0,
+    selfTransferCount: Number(raw.selfTransferCount) || 0,
+    selfTransferAmount: Number(raw.selfTransferAmount) || 0,
+    items: (raw.items || []).map((item) => ({
+      id: item.id,
+      statementId: item.statementId,
+      transDate: item.transDate,
+      direction: item.direction,
+      amount: Number(item.amount) || 0,
+      summary: item.summary || '',
+      bankName: item.bankName || '',
+      accountNo: item.accountNo || '',
+      accountHolder: item.accountHolder || '',
+      selfTransfer: Boolean(item.selfTransfer)
+    }))
+  };
+}
+
+/** 云通道二进制直传的大小上限（仅小文件尝试，失败立即切分片 JSON） */
+const MAX_CLOUD_UPLOAD_BYTES = 20 * 1024 * 1024;
+/** 分片原始字节数：64KB base64 后约 87KB，低于 callContainer JSON 100KiB 文本上限 */
+const CHUNK_RAW_BYTES = 64 * 1024;
+/** 只有不超过该大小的文件才先试一次二进制直传（体验版 SDK 可能在发请求前拒绝 ArrayBuffer） */
+const SINGLE_BINARY_MAX_BYTES = 512 * 1024;
+/** 异步导入最长轮询时长 */
+const IMPORT_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+const IMPORT_POLL_INTERVAL_MS = 1500;
+/** 分片上传整体超时（单片另有 20 秒 callContainer 超时兜底） */
+const UPLOAD_TOTAL_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** 上传阶段，用于界面进度与 Console 定位 */
+export type UploadStage = 'prepare' | 'init' | 'chunk' | 'complete' | 'poll';
+
+export interface UploadProgress {
+  stage: UploadStage;
+  /** 直接展示给用户的一句话，例如「正在上传第 3/21 片」 */
+  text: string;
+  index?: number;
+  total?: number;
+  attempt?: number;
+}
+
+export type UploadProgressHandler = (progress: UploadProgress) => void;
+
+/** 从错误上取 HTTP 状态码（request 统一附加），用于区分 404 任务丢失等情况 */
+const statusOf = (err: unknown): number | undefined =>
+  (err as { statusCode?: number })?.statusCode;
+
+const delay = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** 读取本地文件为 ArrayBuffer（callContainer 二进制上传用） */
+const readFileBuffer = (filePath: string): Promise<ArrayBuffer> =>
+  new Promise((resolve, reject) => {
+    Taro.getFileSystemManager().readFile({
+      filePath,
+      success: (res) => resolve(res.data as ArrayBuffer),
+      fail: (err) => reject(new Error(err?.errMsg || '读取文件失败'))
+    });
+  });
+
 /**
- * 上传流水文件（PDF / 图片）并解析入库。
+ * 上传流水文件（PDF / 图片 / Excel）并解析入库。
  *
- * <p>微信端通过 uploadFile 直传后端 /bank-statements/import，银行默认自动识别；
- * OCR 解析可能较久，超时放宽到 10 分钟。
+ * <p>上传链路（按顺序尝试，任一成功即返回）：
+ * <ol>
+ *   <li><b>云通道二进制</b>：callContainer 的 ArrayBuffer 请求（上限 20MiB；JSON 文本仅 100KiB，
+ *       不能走 base64）。单次调用超时上限 15 秒，所以后端收文件后立即返回 taskId，再轮询结果；</li>
+ *   <li><b>云存储中转</b>：先把文件上传到微信云存储，把临时 https 直链交给后端下载并解析，
+ *       绕开真机对二进制请求体/15 秒超时的限制（体验版可用）；</li>
+ *   <li><b>直连兜底</b>：Taro.uploadFile multipart，仅公网 HTTPS 域名可用（体验版不可用）。</li>
+ * </ol>
+ *
+ * <p>失败提示会带上阶段与各链路原因，便于区分是读取、上传还是解析失败。
  */
 export async function uploadStatementPdf(
   filePath: string,
   fileName: string,
-  bankCode?: string
+  bankCode?: string,
+  password?: string,
+  onProgress?: UploadProgressHandler
 ): Promise<StatementImportResult> {
   const token = getToken();
+  const reasons: string[] = [];
+  onProgress?.({ stage: 'prepare', text: '正在读取文件' });
+  if (USE_ANY_SERVICE && canUseAnyService()) {
+    try {
+      return await uploadViaCloud(filePath, fileName, bankCode, password, token, onProgress);
+    } catch (err) {
+      if (isFinalUploadError(err)) throw err;
+      reasons.push(`云通道上传：${errorText(err)}`);
+      console.warn(`[Upload] 云通道上传失败：${errorText(err)}；尝试云存储中转`);
+    }
+    try {
+      return await uploadViaCloudStorage(filePath, fileName, bankCode, password, onProgress);
+    } catch (err) {
+      if (isFinalUploadError(err)) throw err;
+      reasons.push(`云存储中转：${errorText(err)}`);
+      console.warn(`[Upload] 云存储中转失败：${errorText(err)}；尝试直连上传`);
+    }
+  }
+  try {
+    return await uploadDirect(filePath, fileName, bankCode, password, token);
+  } catch (err) {
+    if (isFinalUploadError(err)) throw err;
+    reasons.push(`直连上传：${errorText(err)}`);
+    throw new Error(
+      `上传失败（${reasons.join('；')}）。体验版只能依赖云通道，请把此提示发给管理员，`
+        + '并检查服务端 /bank-statements/import-binary、/import-url 的访问日志。'
+    );
+  }
+}
+
+/** 业务失败（服务端已明确响应），不再换链路重试，避免重复导入 */
+interface UploadError extends Error {
+  uploadFinal?: boolean;
+}
+
+const finalError = (message: string): UploadError => {
+  const error = new Error(message) as UploadError;
+  error.uploadFinal = true;
+  return error;
+};
+
+const isFinalUploadError = (err: unknown): boolean => Boolean((err as UploadError)?.uploadFinal);
+
+/**
+ * 是否属于「需要 PDF 打开密码」的提示。
+ *
+ * <p>除后端稳定错误码外还做关键字兜底：旧后端（无 code）、同步 4xx 文案、
+ * 不同措辞（加密 / 打开密码 / 密码错误 / password）都必须命中，避免落到普通失败弹窗。
+ */
+export const isPasswordRequiredMessage = (message?: string | null): boolean =>
+  /加密|打开密码|密码错误|密码不正确|请输入密码|需要密码|password/i.test(message || '');
+
+/**
+ * 需要 PDF 打开密码（异步任务返回 FAILED + PASSWORD_REQUIRED / PASSWORD_INVALID）。
+ *
+ * <p>标记为 final：不再切换到云存储/直连链路重复上传，由上层弹密码层后带密码重传。
+ */
+export class PdfPasswordError extends Error {
+  /** true 表示密码不对，可原地重新输入 */
+  readonly invalid: boolean;
+  readonly uploadFinal = true;
+
+  constructor(message: string, invalid: boolean) {
+    super(message);
+    this.name = 'PdfPasswordError';
+    this.invalid = invalid;
+  }
+}
+
+const errorText = (err: unknown): string =>
+  err instanceof Error && err.message ? err.message : describeChannelError(err);
+
+/** 云通道：小文件先试二进制直传，不支持时立即切分片 JSON */
+async function uploadViaCloud(
+  filePath: string,
+  fileName: string,
+  bankCode: string | undefined,
+  password: string | undefined,
+  token: string,
+  onProgress?: UploadProgressHandler
+): Promise<StatementImportResult> {
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await readFileBuffer(filePath);
+  } catch (err) {
+    throw finalError(`[读取文件] ${errorText(err)}`);
+  }
+  if (buffer.byteLength > MAX_CLOUD_UPLOAD_BYTES) {
+    throw finalError('[云通道上传] 文件超过 20MB，请压缩后再试');
+  }
+  // 小文件优先尝试一次二进制直传；大文件直接走分片，避免白白等待 SDK 拒绝
+  if (buffer.byteLength <= SINGLE_BINARY_MAX_BYTES) {
+    try {
+      return await uploadViaBinary(fileName, bankCode, password, token, buffer, onProgress);
+    } catch (err) {
+      if (isFinalUploadError(err)) throw err;
+      console.warn(`[Upload] 二进制直传不可用：${errorText(err)}；切换分片 JSON 上传`);
+    }
+  }
+  return uploadViaChunkedJson(fileName, bankCode, password, token, buffer, onProgress);
+}
+
+/** 二进制直传（callContainer 的 ArrayBuffer 请求），仅小文件快速路径 */
+async function uploadViaBinary(
+  fileName: string,
+  bankCode: string | undefined,
+  password: string | undefined,
+  token: string,
+  buffer: ArrayBuffer,
+  onProgress?: UploadProgressHandler
+): Promise<StatementImportResult> {
+  console.info(`[Upload] 阶段=二进制直传 size=${buffer.byteLength} name=${fileName}`);
+  onProgress?.({ stage: 'init', text: '正在上传文件' });
+  const params = [`fileName=${encodeURIComponent(fileName)}`];
+  if (bankCode) {
+    params.push(`bankCode=${encodeURIComponent(bankCode)}`);
+  }
+  if (password) {
+    params.push(`password=${encodeURIComponent(password)}`);
+  }
+  const res = await callContainerBinary(
+    `/bank-statements/import-binary?${params.join('&')}`,
+    buffer,
+    token
+  );
+  if (res.statusCode === 401) {
+    clearToken();
+    redirectToLogin();
+    throw finalError('[云通道上传] 登录已过期，请重新登录');
+  }
+  if (res.statusCode >= 400) {
+    throw finalError(`[云通道上传] ${res.data?.message || `服务端返回 ${res.statusCode}`}`);
+  }
+  const taskId = res.data?.taskId as string | undefined;
+  if (!taskId) {
+    throw new Error('服务端未返回任务编号');
+  }
+  console.info(`[Upload] 二进制直传完成 taskId=${taskId}`);
+  return pollImportTask(taskId, onProgress);
+}
+
+/**
+ * 分片 JSON 上传（体验版主通道）。
+ *
+ * <p>体验版里 callContainer 对 ArrayBuffer 请求体会在发请求前被 SDK 拒绝（错误对象为空），
+ * 但 JSON 文本请求体（≤100KiB）稳定可用。因此把文件切成 64KB 原始字节的片，
+ * base64 后放进 JSON body 逐片上传；每片独立 15 秒超时，大文件也不会整体超时。
+ */
+async function uploadViaChunkedJson(
+  fileName: string,
+  bankCode: string | undefined,
+  password: string | undefined,
+  token: string,
+  buffer: ArrayBuffer,
+  onProgress?: UploadProgressHandler
+): Promise<StatementImportResult> {
+  const totalChunks = Math.ceil(buffer.byteLength / CHUNK_RAW_BYTES);
+  const deadline = Date.now() + UPLOAD_TOTAL_TIMEOUT_MS;
+  console.info(`[Upload] 阶段=分片上传 size=${buffer.byteLength} chunks=${totalChunks}`);
+  onProgress?.({ stage: 'init', text: '正在创建上传任务' });
+  console.info(`[Upload] init 请求 chunks=${totalChunks}`);
+  const created = await request<{ uploadId?: string }>('/bank-statements/import-chunk/init', {
+    method: 'POST',
+    data: {
+      fileName,
+      totalChunks,
+      totalSize: buffer.byteLength,
+      bankCode: bankCode || undefined,
+      password: password || undefined
+    }
+  });
+  const uploadId = created?.uploadId;
+  if (!uploadId) {
+    throw new Error('服务端未返回 uploadId');
+  }
+  console.info(`[Upload] init 响应 uploadId=${uploadId} chunks=${totalChunks}`);
+  for (let index = 0; index < totalChunks; index++) {
+    if (Date.now() > deadline) {
+      throw finalError(
+        `[上传超时] 分片上传超过 ${UPLOAD_TOTAL_TIMEOUT_MS / 60000} 分钟（已传 ${index}/${totalChunks} 片），请检查网络后重新上传`
+      );
+    }
+    const start = index * CHUNK_RAW_BYTES;
+    const end = Math.min(start + CHUNK_RAW_BYTES, buffer.byteLength);
+    const data = toBase64(new Uint8Array(buffer, start, end - start));
+    onProgress?.({
+      stage: 'chunk',
+      index: index + 1,
+      total: totalChunks,
+      text: `正在上传第 ${index + 1}/${totalChunks} 片`
+    });
+    let lastError: unknown = null;
+    // 每片最多重试 1 次：同一片重复上传服务端会覆盖，不会产生重复数据
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await callContainer(
+          `/bank-statements/import-chunk/${uploadId}/${index}`,
+          'POST',
+          { data },
+          token
+        );
+        console.info(
+          `[Upload] 第 ${index + 1}/${totalChunks} 片 → HTTP ${res.statusCode}（base64 ${data.length}B）`
+        );
+        if (res.statusCode === 401) {
+          clearToken();
+          redirectToLogin();
+          throw finalError('[分片上传] 登录已过期，请重新登录');
+        }
+        if (res.statusCode >= 400) {
+          throw finalError(
+            `[分片上传] 第 ${index + 1}/${totalChunks} 片被拒绝：${
+              res.data?.message || res.statusCode
+            }`
+          );
+        }
+        lastError = null;
+        break;
+      } catch (err) {
+        if (isFinalUploadError(err)) throw err;
+        lastError = err;
+        console.warn(
+          `[Upload] 第 ${index + 1}/${totalChunks} 片失败（第 ${attempt + 1} 次）：${errorText(err)}`
+        );
+      }
+    }
+    if (lastError) {
+      throw new Error(
+        `第 ${index + 1}/${totalChunks} 片上传中断：${errorText(lastError)}`
+      );
+    }
+  }
+  onProgress?.({ stage: 'complete', text: '文件已上传，正在合并' });
+  console.info(`[Upload] complete 请求 uploadId=${uploadId}`);
+  const completed = await request<{ taskId?: string }>(
+    `/bank-statements/import-chunk/${uploadId}/complete`,
+    { method: 'POST' }
+  );
+  if (!completed?.taskId) {
+    throw new Error('服务端未返回任务编号');
+  }
+  console.info(`[Upload] complete 响应 taskId=${completed.taskId}，开始轮询`);
+  return pollImportTask(completed.taskId, onProgress);
+}
+
+/** 纯 JS base64 编码（避免依赖 wx.arrayBufferToBase64 的平台差异） */
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+const toBase64 = (bytes: Uint8Array): string => {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out += BASE64_CHARS[b0 >> 2];
+    out += BASE64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
+    out += i + 1 < bytes.length ? BASE64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += i + 2 < bytes.length ? BASE64_CHARS[b2 & 63] : '=';
+  }
+  return out;
+};
+
+/**
+ * 云存储中转：uploadFile 到微信云存储 → 取临时直链 → 后端下载解析。
+ *
+ * 用于真机/体验版上二进制上传受限或超时的兜底；文件仍在云内流转，体验版可用。
+ */
+async function uploadViaCloudStorage(
+  filePath: string,
+  fileName: string,
+  bankCode: string | undefined,
+  password: string | undefined,
+  onProgress?: UploadProgressHandler
+): Promise<StatementImportResult> {
+  const dot = fileName.lastIndexOf('.');
+  const ext = dot >= 0 ? fileName.slice(dot) : '';
+  const cloudPath = `statement-temp/${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+  console.info(`[Upload] 阶段=云存储中继 cloudPath=${cloudPath}`);
+  onProgress?.({ stage: 'init', text: '正在上传到云存储' });
+  const cloud = (Taro as any).cloud;
+  const uploaded = await cloud.uploadFile({ cloudPath, filePath });
+  if (!uploaded?.fileID) {
+    throw new Error('云存储未返回 fileID');
+  }
+  const urlResult = await cloud.getTempFileURL({ fileList: [uploaded.fileID] });
+  const tempUrl = urlResult?.fileList?.[0]?.tempFileURL as string | undefined;
+  if (!tempUrl) {
+    throw new Error('云存储未返回临时下载地址');
+  }
+  const created = await request<{ taskId?: string }>('/bank-statements/import-url', {
+    method: 'POST',
+    data: {
+      url: tempUrl,
+      fileName,
+      bankCode: bankCode || undefined,
+      password: password || undefined
+    }
+  });
+  if (!created?.taskId) {
+    throw new Error('服务端未返回任务编号');
+  }
+  console.info(`[Upload] 云存储中继完成 taskId=${created.taskId}，开始轮询`);
+  return pollImportTask(created.taskId, onProgress);
+}
+
+/**
+ * 轮询异步导入任务，直到 DONE / FAILED / 超时。
+ *
+ * <p>兜底规则：
+ * <ul>
+ *   <li>每次请求受 callContainer 20 秒超时保护，不会永久 pending；</li>
+ *   <li>404 视为任务已丢失（实例重启或内存任务被清理），立即失败并提示重新上传；</li>
+ *   <li>连续 3 次请求失败才判定失败，避免一次网络抖动就中断；</li>
+ *   <li>总时长超过 10 分钟后按「解析超时」失败。</li>
+ * </ul>
+ */
+async function pollImportTask(
+  taskId: string,
+  onProgress?: UploadProgressHandler
+): Promise<StatementImportResult> {
+  const deadline = Date.now() + IMPORT_POLL_TIMEOUT_MS;
+  let failures = 0;
+  let attempt = 0;
+  while (Date.now() < deadline) {
+    attempt += 1;
+    onProgress?.({
+      stage: 'poll',
+      attempt,
+      text: `解析中（第 ${attempt} 次轮询）`
+    });
+    if (attempt === 1 || attempt % 5 === 0) {
+      console.info(`[Upload] 轮询第 ${attempt} 次 taskId=${taskId}`);
+    }
+    try {
+      const view = await request<{
+        status: string;
+        code?: string;
+        result?: StatementImportResult;
+        message?: string;
+      }>(`/bank-statements/import-tasks/${taskId}`);
+      failures = 0;
+      if (view.status === 'DONE' && view.result) {
+        console.info(`[Upload] 解析完成 taskId=${taskId} 第 ${attempt} 次轮询`);
+        return view.result;
+      }
+      if (view.status === 'FAILED') {
+        // 诊断日志：完整打印失败响应体，用于区分「后端旧包没有 code」与「前端分支没命中」
+        console.warn(
+          `[Upload] 轮询收到 FAILED taskId=${taskId} 原始响应=${JSON.stringify(view)}`
+        );
+        const message = view.message || '导入失败，请重试';
+        // 加密 PDF：后端稳定错误码优先，关键字兜底（旧后端无 code 时也要弹密码层）
+        if (
+          view.code === 'PASSWORD_REQUIRED' ||
+          view.code === 'PASSWORD_INVALID' ||
+          isPasswordRequiredMessage(message)
+        ) {
+          throw new PdfPasswordError(
+            message,
+            view.code === 'PASSWORD_INVALID' || /错误|不正确/.test(message)
+          );
+        }
+        throw finalError(`[轮询解析] ${message}`);
+      }
+    } catch (err) {
+      if (isFinalUploadError(err)) throw err;
+      if (statusOf(err) === 404) {
+        // 内存任务不落库，实例重启/30 分钟清理后会 404，继续轮询毫无意义
+        throw finalError(
+          '[解析失败] 解析任务已丢失（服务可能重启或任务已清理），请重新上传'
+        );
+      }
+      failures += 1;
+      console.warn(
+        `[Upload] 轮询失败（连续 ${failures} 次）：${errorText(err)}`
+      );
+      if (failures >= 3) {
+        throw finalError(
+          `[轮询解析] 连续 3 次查询失败：${errorText(err)}（任务 ${taskId} 可能仍在处理，请稍后刷新列表确认，或重新上传）`
+        );
+      }
+    }
+    await delay(IMPORT_POLL_INTERVAL_MS);
+  }
+  throw finalError(
+    `[解析超时] 解析超过 ${IMPORT_POLL_TIMEOUT_MS / 60000} 分钟仍未完成，请稍后在流水列表确认结果，或重新上传`
+  );
+}
+
+/** 直连兜底：multipart 上传（需公网 HTTPS 域名，体验版不可用） */
+async function uploadDirect(
+  filePath: string,
+  fileName: string,
+  bankCode: string | undefined,
+  password: string | undefined,
+  token: string
+): Promise<StatementImportResult> {
+  const formData: Record<string, string> = {};
+  if (bankCode) formData.bankCode = bankCode;
+  if (password) formData.password = password;
+  console.info(`[API] 上传直连 base=${resolveApiBase()}`);
   const result = await Taro.uploadFile({
-    url: `${API_BASE}/bank-statements/import`,
+    url: `${resolveApiBase()}/bank-statements/import`,
     filePath,
     name: 'file',
     fileName,
     timeout: 600000,
-    formData: bankCode ? { bankCode } : {},
+    formData,
     header: token ? { Authorization: `Bearer ${token}` } : {}
   });
   if (result.statusCode === 401) {
     clearToken();
+    redirectToLogin();
     throw new Error('登录已过期，请重新登录');
   }
   if (result.statusCode >= 400) {

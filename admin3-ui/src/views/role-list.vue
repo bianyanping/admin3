@@ -116,26 +116,39 @@
                   </el-col>
                 </el-row>
                 <el-divider type="horizontal" :style="{margin: '5px'}"/>
-                <el-row :gutter="16" v-for="(checkbox, tab) in menu.children" :key="tab">
-                  <el-col :xl="4" :lg="4">
-                    {{ checkbox.name }}：
-                  </el-col>
-                  <el-col :xl="20" :lg="20">
-                    <el-checkbox
-                      :disabled="!menu.enabled"
-                      v-model="checkbox.checkedAll"
-                      :indeterminate="checkbox.indeterminate"
-                      @change="onChangeCheckAll($event,checkbox)"
-                    >全选
-                    </el-checkbox>
-                    <el-checkbox-group :disabled="!menu.enabled" v-model="checkbox.selected"
-                                       @change="onChangeCheck($event,checkbox)">
-                      <el-checkbox v-for="btn in checkbox?.actionsOptions" :key="btn.id" :label="btn.id">
-                        {{ btn.name }}
-                      </el-checkbox>
-                    </el-checkbox-group>
-                  </el-col>
-                </el-row>
+                <template v-for="(checkbox, tab) in menu.children" :key="tab">
+                  <!-- 有下级按钮的分组：分组名 + 全选 + 各按钮 -->
+                  <el-row v-if="checkbox.actionsOptions && checkbox.actionsOptions.length" :gutter="16">
+                    <el-col :xl="4" :lg="4">
+                      {{ checkbox.name }}：
+                    </el-col>
+                    <el-col :xl="20" :lg="20">
+                      <el-checkbox
+                        :disabled="!menu.enabled"
+                        v-model="checkbox.checkedAll"
+                        :indeterminate="checkbox.indeterminate"
+                        @change="onChangeCheckAll($event,checkbox)"
+                      >全选</el-checkbox>
+                      <el-checkbox-group :disabled="!menu.enabled" v-model="checkbox.selected"
+                                         @change="onChangeCheck($event,checkbox)">
+                        <el-checkbox v-for="btn in checkbox.actionsOptions" :key="btn.id" :label="btn.id">
+                          {{ btn.name }}
+                        </el-checkbox>
+                      </el-checkbox-group>
+                    </el-col>
+                  </el-row>
+                  <!-- 没有下级按钮的权限项（如流水单列表、流水单分析）：直接平铺为一个可勾选项 -->
+                  <el-row v-else>
+                    <el-col :span="24">
+                      <el-checkbox
+                        :disabled="!menu.enabled"
+                        v-model="checkbox.checkedAll"
+                        :indeterminate="checkbox.indeterminate"
+                        @change="onChangeCheckAll($event,checkbox)"
+                      >{{ checkbox.name }}</el-checkbox>
+                    </el-col>
+                  </el-row>
+                </template>
               </div>
 
             </el-tab-pane>
@@ -353,16 +366,30 @@ const getResourceTree = () => {
   });
 }
 
+/**
+ * 一个二级节点可授权的全部资源 id：节点自身 + 其下的操作按钮。
+ * 银行流水这类子节点没有下一级按钮，自身 id 就是可授权项。
+ */
+const collectNodeIds = (node: Permission['children'][number]): number[] => [
+  node.id,
+  ...(node.actionsOptions || []).map((action) => action.id)
+];
+
+/** 根据已选 id 同步「全选/授权」与半选状态 */
+const syncCheckAllState = (node: Permission['children'][number]) => {
+  const allIds = collectNodeIds(node);
+  node.checkedAll = allIds.length > 0 && node.selected.length === allIds.length;
+  node.indeterminate = node.selected.length > 0 && node.selected.length < allIds.length;
+};
+
 function handlePermission() {
   let role: any = roleList.value.find(r => r.id == activeRoleId.value);
-  const resourceIds: number[] = role.resourceIds || [];
+  const resourceIds: number[] = role?.resourceIds || [];
   rolePermission.value.forEach(p => {
     onChangeSwitch(resourceIds.includes(p.id), p);
     p.children.forEach(pp => {
-      const selected: any[] = pp.actionsOptions.filter(action => resourceIds.includes(action.id)).map(action => action.id);
-      onChangeCheckAll(selected.length === pp.actionsOptions.length, pp);
-      pp.selected = selected;
-      onChangeCheck(selected, pp);
+      pp.selected = collectNodeIds(pp).filter(id => resourceIds.includes(id));
+      syncCheckAllState(pp);
     });
   });
 }
@@ -372,16 +399,13 @@ const onChangeSwitch = (enabled: boolean, permission: any) => {
 }
 
 const onChangeCheckAll = (checked: boolean, permission: any) => {
-  Object.assign(permission, {
-    selected: checked ? permission.actionsOptions.map((obj: any) => obj.id) : [],
-    indeterminate: false,
-    checkedAll: checked
-  });
+  permission.selected = checked ? collectNodeIds(permission) : [];
+  syncCheckAllState(permission);
 }
 
 const onChangeCheck = (selected: number[], permission: any) => {
-  permission.indeterminate = !!permission.selected.length && (permission.selected.length < permission.actionsOptions.length);
-  permission.checkedAll = permission.selected.length === permission.actionsOptions.length;
+  permission.selected = selected;
+  syncCheckAllState(permission);
 }
 
 const handleChangeRoleUserClient = (tab: TabsPaneContext, event: Event) => {
@@ -415,19 +439,19 @@ const saveEdit = () => {
 };
 
 const savePermission = () => {
-  let resourceIds: number[] = [];
+  const resourceIds = new Set<number>();
   rolePermission.value.forEach(p => {
-    if (p.enabled) {
-      resourceIds.push(p.id);
-    }
+    // 模块开关关闭时不保存其父级与任何子权限
+    if (!p.enabled) return;
+    resourceIds.add(p.id);
     p.children.forEach(pp => {
-      if (pp.selected?.length) {
-        resourceIds.push(pp.id);
-      }
-      pp.selected.forEach(sel => resourceIds.push(sel));
+      if (!pp.selected.length) return;
+      // selected 可能只包含节点自身（无下级按钮的权限项），也需要落库
+      resourceIds.add(pp.id);
+      pp.selected.forEach(sel => resourceIds.add(sel));
     })
   });
-  changeResources(activeRoleId.value, resourceIds).then(res => {
+  changeResources(activeRoleId.value, Array.from(resourceIds)).then(res => {
     reqRoleList();
     ElMessage.success(`修改角色权限成功`);
     editVisible.value = false;

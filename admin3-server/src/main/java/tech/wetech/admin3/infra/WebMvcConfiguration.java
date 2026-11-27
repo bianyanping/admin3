@@ -32,6 +32,7 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
     InterceptorRegistration loginInterceptor = registry.addInterceptor(new AuthInterceptor(sessionService));
     loginInterceptor.addPathPatterns("/**");
     loginInterceptor.excludePathPatterns(
+      "/ping",
       "/storage/fetch/**",
       "/storage/download/**",
       "/login",

@@ -40,14 +40,30 @@ public class LocalStorage implements Storage {
   @Override
   public void store(InputStream inputStream, long contentLength, String contentType, String keyName) {
     try {
-      Files.copy(inputStream, rootLocation.resolve(keyName), StandardCopyOption.REPLACE_EXISTING);
+      Path target = resolve(keyName);
+      // 分类存储会带 yyyy/MM/dd 子目录，local 存储需要先建父目录
+      Files.createDirectories(target.getParent());
+      Files.copy(inputStream, target, StandardCopyOption.REPLACE_EXISTING);
     } catch (IOException e) {
       throw new RuntimeException("Failed to store file " + keyName, e);
     }
   }
 
+  /**
+   * 把 key 解析为根目录下的路径，并防止 ../ 越权。
+   * <p>兼容历史 key（{@code abcde_文件.pdf}）与新的分类 key（{@code statements/native-pdf/2026/11/25/...}）。
+   */
+  private Path resolve(String keyName) {
+    Path root = rootLocation.toAbsolutePath().normalize();
+    Path path = root.resolve(keyName).normalize();
+    if (!path.startsWith(root)) {
+      throw new IllegalArgumentException("非法文件路径: " + keyName);
+    }
+    return path;
+  }
+
   private Path get(String filename) {
-    return rootLocation.resolve(filename);
+    return resolve(filename);
   }
 
   public InputStream getFileContent(String filename) {

@@ -5,6 +5,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.rendering.ImageType;
@@ -24,6 +25,7 @@ import tech.wetech.admin3.DTO.TransactionDTO;
 import tech.wetech.admin3.common.BusinessException;
 import tech.wetech.admin3.common.CommonResultStatus;
 import tech.wetech.admin3.common.Constants;
+import tech.wetech.admin3.common.PasswordRequiredException;
 import tech.wetech.admin3.common.SessionItemHolder;
 import tech.wetech.admin3.ocrApi.BankStatementParserFacade;
 import tech.wetech.admin3.ocrApi.BaiduOcr;
@@ -31,13 +33,23 @@ import tech.wetech.admin3.ocrApi.DocParserOcrAdapter;
 import tech.wetech.admin3.ocrApi.DocParserOcrClient;
 import tech.wetech.admin3.ocrApi.model.BankStatement;
 import tech.wetech.admin3.ocrApi.parser.AbcHxNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.AbcPersonalNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.BeibuGulfNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.BocCorporateNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.BocNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.CcbLegacyNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CcbNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.CibNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.CmbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.ExcelStatementParser;
 import tech.wetech.admin3.ocrApi.parser.IcbcNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.IcbcOcrStatementParser;
 import tech.wetech.admin3.ocrApi.parser.GlBankNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.GxrcbNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.LzyhNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.MinshengNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.NativePdfStatementParser;
+import tech.wetech.admin3.ocrApi.parser.PsbcHistoryNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.PsbcNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.WechatNativePdfParser;
 import tech.wetech.admin3.sys.repository.UserRepository;
@@ -80,7 +92,8 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>文本层去空白后不足 60 字符 → 扫描件；</li>
  *   <li>平均每页不足 40 字符 → 扫描件（扫描件通常只有零星水印文字）；</li>
- *   <li>文本层中找不到任何日期 → 扫描件。</li>
+ *   <li>平均每页 300 字符以上 → 文本层（避免日期写法特殊时被误判）；</li>
+ *   <li>其余情况：文本层中找不到任何日期 → 扫描件。</li>
  * </ul>
  *
  * <p>原生 PDF：PDFBox 抽文本 → 银行识别 → 对应原生解析器；
@@ -107,25 +120,41 @@ public class StatementImportService {
   private static final int MIN_TEXT_CHARS = 60;
   /** 原生 PDF 每页平均字符数下限 */
   private static final int MIN_CHARS_PER_PAGE = 40;
+  /** 每页平均字符数达到该值即可判定为文本层（扫描件只会有零星水印文字） */
+  private static final int DENSE_TEXT_CHARS_PER_PAGE = 300;
   /** 扫描件渲染 DPI */
   private static final int OCR_DPI = 300;
+  /** 单个上传文件大小上限：20MB（与 spring.servlet.multipart.max-file-size 一致） */
+  private static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
 
-  private static final Pattern DATE = Pattern.compile("\\d{4}[-年]\\d{1,2}[-月]\\d{1,2}");
+  /**
+   * 日期形式：2026-10-27 / 2026/10/27 / 2026年10月27日 / 20261027（农行个人流水用紧凑日期）。
+   * 紧凑形式要求月份、日都合法，避免把账号里的数字误当日期。
+   */
+  private static final Pattern DATE = Pattern.compile(
+    "(?:19|20)\\d{2}\\s*[-/年.]\\s*\\d{1,2}\\s*[-/月.]\\s*\\d{1,2}"
+      + "|(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])");
 
   /** 支持的图片扩展名（JDK 自带 ImageIO 可解码的常见格式） */
   private static final List<String> IMAGE_EXTENSIONS =
     List.of(".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff");
 
   /** 银行编码 → 展示名称（Excel 表头未写银行全称时补全） */
-  private static final Map<String, String> BANK_NAMES = Map.of(
-    "ICBC", "中国工商银行",
-    "PSBC", "中国邮政储蓄银行",
-    "GXRCB", "广西农商联合银行",
-    "ABCHX", "中国农业银行",
-    "CCB", "中国建设银行",
-    "GLGMCZYH", "桂林国民村镇银行",
-    "GLYH", "桂林银行",
-    "WECHAT", "微信支付"
+  private static final Map<String, String> BANK_NAMES = Map.ofEntries(
+    Map.entry("ICBC", "中国工商银行"),
+    Map.entry("PSBC", "中国邮政储蓄银行"),
+    Map.entry("GXRCB", "广西农商联合银行"),
+    Map.entry("ABCHX", "中国农业银行"),
+    Map.entry("CCB", "中国建设银行"),
+    Map.entry("BOC", "中国银行"),
+    Map.entry("GLGMCZYH", "桂林国民村镇银行"),
+    Map.entry("GLYH", "桂林银行"),
+    Map.entry("GBB", "广西北部湾银行"),
+    Map.entry("LZYH", "柳州银行"),
+    Map.entry("CMBC", "中国民生银行"),
+    Map.entry("CIB", "兴业银行"),
+    Map.entry("CMB", "招商银行"),
+    Map.entry("WECHAT", "微信支付")
   );
 
   /** 银行关键字 → 银行编码（顺序敏感：先具体后泛指） */
@@ -142,6 +171,16 @@ public class StatementImportService {
     BANK_KEYWORDS.put("国民村镇银行", "GLGMCZYH");
     BANK_KEYWORDS.put("村镇银行", "GLGMCZYH");
     BANK_KEYWORDS.put("桂林银行", "GLYH");
+    BANK_KEYWORDS.put("广西北部湾银行", "GBB");
+    BANK_KEYWORDS.put("北部湾银行", "GBB");
+    BANK_KEYWORDS.put("北部湾", "GBB");
+    BANK_KEYWORDS.put("柳州银行", "LZYH");
+    BANK_KEYWORDS.put("中国民生银行", "CMBC");
+    BANK_KEYWORDS.put("民生银行", "CMBC");
+    BANK_KEYWORDS.put("兴业银行", "CIB");
+    BANK_KEYWORDS.put("兴业", "CIB");
+    BANK_KEYWORDS.put("招商银行", "CMB");
+    BANK_KEYWORDS.put("招行", "CMB");
     BANK_KEYWORDS.put("广西农商联合银行", "GXRCB");
     BANK_KEYWORDS.put("广西农村商业银行", "GXRCB");
     BANK_KEYWORDS.put("广西农商", "GXRCB");
@@ -154,6 +193,8 @@ public class StatementImportService {
     BANK_KEYWORDS.put("中国建设银行", "CCB");
     BANK_KEYWORDS.put("建设银行", "CCB");
     BANK_KEYWORDS.put("建行", "CCB");
+    BANK_KEYWORDS.put("中国银行", "BOC");
+    BANK_KEYWORDS.put("中行", "BOC");
     BANK_KEYWORDS.put("微信支付交易明细证明", "WECHAT");
     BANK_KEYWORDS.put("微信支付", "WECHAT");
     BANK_KEYWORDS.put("财付通", "WECHAT");
@@ -180,18 +221,25 @@ public class StatementImportService {
    * @param file       上传的 PDF、Excel(.xlsx) 或图片（jpg/jpeg/png/bmp/tif/tiff）
    * @param bankCode   银行编码（可选，传了就不再自动识别）
    * @param forceOcr   true=强制走 OCR（仅 PDF / 图片有效）
+   * @param password   加密 PDF 的打开密码（可选）；为空且文件加密时提示用户输入
    */
-  public ImportResult importStatement(MultipartFile file, String bankCode, boolean forceOcr) throws IOException {
+  public ImportResult importStatement(MultipartFile file, String bankCode, boolean forceOcr,
+                                      String password) throws IOException {
     if (file == null || file.isEmpty()) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR, "上传文件为空");
     }
+    // 与 multipart max-file-size=20MB 保持一致；配置被调大时这里仍能兜底
+    if (file.getSize() > MAX_FILE_BYTES) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR,
+        "单个文件不能超过 20MB，请压缩或拆分后再上传");
+    }
     String fileName = file.getOriginalFilename();
     String lowerName = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
-    boolean excel = lowerName.endsWith(".xlsx");
+    boolean excel = lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls");
     boolean image = IMAGE_EXTENSIONS.stream().anyMatch(lowerName::endsWith);
     if (!excel && !image && !lowerName.endsWith(".pdf")) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-        "仅支持 PDF、Excel(.xlsx) 或图片（jpg/jpeg/png/bmp/tif/tiff）文件，当前文件：" + fileName);
+        "仅支持 PDF、Excel(.xls/.xlsx) 或图片（jpg/jpeg/png/bmp/tif/tiff）文件，当前文件：" + fileName);
     }
     if (excel) {
       return importExcel(file, bankCode);
@@ -208,15 +256,30 @@ public class StatementImportService {
 
     String pdfText = "";
     int pageCount = 1;
+    // 下游 OCR / 原生解析都需重新打开 PDF：加密文件在此解密出一份明文副本，
+    // 原始上传文件仍按原样入库，便于用户日后凭密码下载查看
+    byte[] workingBytes = pdfBytes;
     if (!image) {
-      try (PDDocument doc = PDDocument.load(pdfBytes)) {
+      try (PDDocument doc = PDDocument.load(pdfBytes, password == null ? "" : password)) {
         pageCount = doc.getNumberOfPages();
         PDFTextStripper stripper = new PDFTextStripper();
         stripper.setSortByPosition(true);
         pdfText = stripper.getText(doc);
+        if (doc.isEncrypted()) {
+          doc.setAllSecurityToBeRemoved(true);
+          try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            doc.save(out);
+            workingBytes = out.toByteArray();
+          }
+        }
+      } catch (InvalidPasswordException e) {
+        boolean hasPassword = password != null && !password.isBlank();
+        // 专用异常：异步任务据此返回 PASSWORD_REQUIRED / PASSWORD_INVALID 稳定码
+        throw new PasswordRequiredException(hasPassword,
+          hasPassword ? "PDF 打开密码错误，请重新输入" : "该 PDF 已加密，请输入打开密码后重试");
       } catch (IOException e) {
         throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-          "PDF 读取失败（可能已加密或损坏）：" + e.getMessage());
+          "PDF 读取失败（文件可能已损坏）：" + e.getMessage());
       }
     }
 
@@ -230,7 +293,7 @@ public class StatementImportService {
     BankStatementDTO dto;
     String mode;
     if (needOcr) {
-      JSONArray pages = ocrPages(pdfBytes, ocrFileName, forceOcr, cacheKey);
+      JSONArray pages = ocrPages(workingBytes, ocrFileName, forceOcr, cacheKey);
       // OCR 词序更接近页面版式，用它重新识别一次银行，识别不到再沿用文本层结果
       String ocrCode = detectBankCode(null, joinOcrWords(pages), fileName);
       if (ocrCode != null) {
@@ -238,7 +301,7 @@ public class StatementImportService {
       }
       if (code == null) {
         throw new BusinessException(CommonResultStatus.FAIL,
-          "该文件未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/GLGMCZYH/WECHAT）");
+          "该文件未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/WECHAT）");
       }
       dto = parseOcrPages(code, pages, fileName);
       mode = "OCR";
@@ -246,9 +309,9 @@ public class StatementImportService {
     } else {
       if (code == null) {
         throw new BusinessException(CommonResultStatus.FAIL,
-          "该 PDF 未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/GLGMCZYH/WECHAT）");
+          "该 PDF 未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/WECHAT）");
       }
-      dto = parseNativePdf(code, pdfBytes);
+      dto = parseNativePdf(code, workingBytes);
       mode = "NATIVE";
       log.info("上传文件 {} 判定为原生 PDF，银行={}", fileName, code);
     }
@@ -258,13 +321,14 @@ public class StatementImportService {
   }
 
   /**
-   * 解析上传的 Excel(.xlsx) 流水并入库：
+   * 解析上传的 Excel(.xls/.xlsx) 流水并入库：
    * 自动识别表头，表头信息区的户名/账号/账期沿用与 PDF 相同的校验规则。
    */
   private ImportResult importExcel(MultipartFile file, String bankCode) throws IOException {
     String fileName = file.getOriginalFilename();
     byte[] bytes = file.getBytes();
-    File tmp = Files.createTempFile("statement-", ".xlsx").toFile();
+    String suffix = fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".xls") ? ".xls" : ".xlsx";
+    File tmp = Files.createTempFile("statement-", suffix).toFile();
     BankStatementDTO dto;
     try {
       Files.write(tmp.toPath(), bytes);
@@ -276,7 +340,7 @@ public class StatementImportService {
     String code = detectBankCode(bankCode, dto.getRawOcrText(), fileName);
     if (code == null) {
       throw new BusinessException(CommonResultStatus.FAIL,
-        "未能从 Excel 中识别银行名称，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/GLGMCZYH/GLYH/WECHAT）");
+        "未能从 Excel 中识别银行名称，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/WECHAT）");
     }
     StatementHeader header = dto.getHeader();
     if (header.getBankName() == null || header.getBankName().isBlank()) {
@@ -292,16 +356,25 @@ public class StatementImportService {
   private ImportResult persist(String mode, String code, BankStatementDTO dto,
                                byte[] fileBytes, MultipartFile file) {
     String fileName = file.getOriginalFilename();
-    // 户名、账号是流水单的必备标识，识别不到直接拒绝入库
+    // 户名是流水单的必备标识：缺失时直接拒绝，不做「仅按账号入库」的放宽。
+    // 校验发生在写库/存文件之前，因此不会留下半成品流水单。
     StatementHeader header = dto.getHeader();
     String accountNo = header == null ? null : header.getAccountNo();
     String accountHolder = header == null ? null : header.getAccountHolder();
     boolean lackAccountNo = isBlankField(accountNo, "账号", "卡号", "账号/户名", "账号／户名");
     boolean lackHolder = isBlankField(accountHolder, "户名", "户 名", "账号/户名", "账号／户名");
-    if (lackAccountNo || lackHolder) {
-      String missing = lackAccountNo && lackHolder ? "户名和账号" : (lackAccountNo ? "账号" : "户名");
+    if (lackHolder) {
+      String missing = lackAccountNo ? "户名和账号" : "户名";
       throw new BusinessException(CommonResultStatus.FAIL,
-        "未能识别到" + missing + "，请到后台维护户名账号信息后重新上传");
+        "文件中缺少" + missing + "，无法导入。请确认上传的是完整流水单（需包含户名）");
+    }
+    if (lackAccountNo) {
+      boolean noTransactions = dto.getTransactions() == null || dto.getTransactions().isEmpty();
+      // 区分「版式不支持」与「文件本身缺信息」：前者一条明细都没解析出来
+      String message = noTransactions
+        ? "已识别银行，但该文件版式暂不支持自动解析（未提取到账号），请把样本反馈给管理员补充解析规则"
+        : "文件中缺少账号，无法导入。请确认上传的是完整流水单";
+      throw new BusinessException(CommonResultStatus.FAIL, message);
     }
 
     List<TransactionDTO> transactions = dto.getTransactions();
@@ -321,8 +394,10 @@ public class StatementImportService {
       && bankStatementService.hasOverlappingStatement(code, dto.getHeader());
     String sourceKey = null;
     if (sameStatement.isEmpty() && !overlapping) {
+      // 分类 + 上传日期目录：原生 PDF / OCR / Excel 分开，文件名带银行与账号尾号便于回溯
       StorageFileDTO stored = storageService.store(
-        null, new java.io.ByteArrayInputStream(fileBytes), file.getSize(), file.getContentType(), fileName);
+        null, storageCategory(mode), code + "_" + accountTail(header.getAccountNo()),
+        new java.io.ByteArrayInputStream(fileBytes), file.getSize(), file.getContentType(), fileName);
       sourceKey = stored.getKey();
     }
     Long orgId = null;
@@ -360,6 +435,33 @@ public class StatementImportService {
       merged,
       warnings
     );
+  }
+
+  /**
+   * 原始文件的存储分类：原生 PDF / 扫描件 OCR / Excel 分目录存放。
+   */
+  private String storageCategory(String mode) {
+    if ("OCR".equals(mode)) {
+      return StorageService.CATEGORY_STATEMENT_OCR;
+    }
+    if ("EXCEL".equals(mode)) {
+      return StorageService.CATEGORY_STATEMENT_EXCEL;
+    }
+    return StorageService.CATEGORY_STATEMENT_NATIVE;
+  }
+
+  /**
+   * 文件名前缀用的账号尾号（保留字母数字，取后 4 位），便于按账号回溯文件。
+   */
+  private String accountTail(String accountNo) {
+    if (accountNo == null) {
+      return "unknown";
+    }
+    String cleaned = accountNo.replaceAll("[^0-9A-Za-z]", "");
+    if (cleaned.isEmpty()) {
+      return "unknown";
+    }
+    return cleaned.length() <= 4 ? cleaned : cleaned.substring(cleaned.length() - 4);
   }
 
   /**
@@ -513,6 +615,10 @@ public class StatementImportService {
 
   /**
    * 是否为扫描件（无有效文本层）。
+   *
+   * <p>文本密度足够（每页 300 字符以上）时直接判定为文本层：扫描件的文本层只有
+   * 零星水印文字，而文本层 PDF 即使日期写法特殊（如农行个人流水的 20250712），
+   * 也不应因为正则不匹配就被送去 OCR。
    */
   boolean looksScanned(String text, int pageCount) {
     String compact = text == null ? "" : text.replaceAll("\\s+", "");
@@ -520,8 +626,12 @@ public class StatementImportService {
       return true;
     }
     int pages = Math.max(pageCount, 1);
-    if (compact.length() / (double) pages < MIN_CHARS_PER_PAGE) {
+    double charsPerPage = compact.length() / (double) pages;
+    if (charsPerPage < MIN_CHARS_PER_PAGE) {
       return true;
+    }
+    if (charsPerPage >= DENSE_TEXT_CHARS_PER_PAGE) {
+      return false;
     }
     return !DATE.matcher(compact).find();
   }
@@ -598,13 +708,36 @@ public class StatementImportService {
       Files.write(tmp.toPath(), pdfBytes);
       BankStatementDTO dto = switch (bankCode) {
         case "ICBC" -> IcbcNativePdfParser.parse(tmp);
-        case "ABCHX" -> AbcHxNativePdfParser.parse(tmp);
-        case "CCB" -> CcbNativePdfParser.parse(tmp);
-        case "PSBC" -> PsbcNativePdfParser.parse(tmp);
+        // 农行有两套版式：对公「交易明细清单」用 AbcHxNativePdfParser，
+        // 个人「账户活期交易明细清单」是带符号单金额列，走专用解析
+        case "ABCHX" -> AbcPersonalNativePdfParser.supports(tmp)
+          ? AbcPersonalNativePdfParser.parse(tmp)
+          : AbcHxNativePdfParser.parse(tmp);
+        // 建行有两套版式：新版对账单用 CcbNativePdfParser，老版「账户明细信息」走专用解析
+        case "CCB" -> CcbLegacyNativePdfParser.supports(tmp)
+          ? CcbLegacyNativePdfParser.parse(tmp)
+          : CcbNativePdfParser.parse(tmp);
+        // 中国银行有两套版式：对公「账户交易明细」是等宽竖线表格（借贷分列），
+        // 个人「交易流水明细清单」是单金额列，走各自专用解析
+        case "BOC" -> BocCorporateNativePdfParser.supports(tmp)
+          ? BocCorporateNativePdfParser.parse(tmp)
+          : BocNativePdfParser.parse(tmp);
+        case "PSBC" -> PsbcHistoryNativePdfParser.supports(tmp)
+          ? PsbcHistoryNativePdfParser.parse(tmp)
+          : PsbcNativePdfParser.parse(tmp);
         // 广西农商联合银行
         case "GXRCB" -> GxrcbNativePdfParser.parse(tmp);
         case "GLGMCZYH" -> NativePdfStatementParser.parse(tmp, "GLGMCZYH");
         case "GLYH" -> GlBankNativePdfParser.parse(tmp);
+        // 广西北部湾银行
+        case "GBB" -> BeibuGulfNativePdfParser.parse(tmp);
+        // 柳州银行
+        case "LZYH" -> LzyhNativePdfParser.parse(tmp);
+        case "CMBC" -> MinshengNativePdfParser.parse(tmp);
+        // 兴业银行
+        case "CIB" -> CibNativePdfParser.parse(tmp);
+        // 招商银行个人流水（对公/其他版式仍走原 OCR 策略）
+        case "CMB" -> CmbNativePdfParser.parse(tmp);
         case "WECHAT" -> WechatNativePdfParser.parse(tmp);
         default -> throw new BusinessException(CommonResultStatus.FAIL,
           "暂不支持该银行的原生 PDF 解析：" + bankCode + "，可尝试 forceOcr=true");

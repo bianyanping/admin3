@@ -139,6 +139,18 @@ public class BankStatement extends BaseEntity {
   @Column(length = 64)
   private String createUser;
 
+  /**
+   * 列表接口按当前登录人计算的标记：是否为本人上传（不入库）
+   */
+  @Transient
+  private Boolean isMine;
+
+  /**
+   * 上传人显示名（当前取导入时记录的用户名，不入库）
+   */
+  @Transient
+  private String uploaderName;
+
   @Comment("创建时间（入库时间）")
   private LocalDateTime createTime;
 

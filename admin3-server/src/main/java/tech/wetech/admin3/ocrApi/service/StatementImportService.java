@@ -32,6 +32,7 @@ import tech.wetech.admin3.ocrApi.BaiduOcr;
 import tech.wetech.admin3.ocrApi.DocParserOcrAdapter;
 import tech.wetech.admin3.ocrApi.DocParserOcrClient;
 import tech.wetech.admin3.ocrApi.model.BankStatement;
+import tech.wetech.admin3.ocrApi.parser.AbcCardNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.AbcHxNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.AbcPersonalNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.BeibuGulfNativePdfParser;
@@ -49,6 +50,7 @@ import tech.wetech.admin3.ocrApi.parser.GxrcbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.LzyhNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.MinshengNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.NativePdfStatementParser;
+import tech.wetech.admin3.ocrApi.parser.PabNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.PsbcHistoryNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.PsbcNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.WechatNativePdfParser;
@@ -154,6 +156,7 @@ public class StatementImportService {
     Map.entry("CMBC", "中国民生银行"),
     Map.entry("CIB", "兴业银行"),
     Map.entry("CMB", "招商银行"),
+    Map.entry("PAB", "平安银行"),
     Map.entry("WECHAT", "微信支付")
   );
 
@@ -164,6 +167,7 @@ public class StatementImportService {
     BANK_KEYWORDS.put("中国工商银行", "ICBC");
     BANK_KEYWORDS.put("工商银行", "ICBC");
     BANK_KEYWORDS.put("工行", "ICBC");
+    BANK_KEYWORDS.put("平安银行", "PAB");
     BANK_KEYWORDS.put("中国邮政储蓄银行", "PSBC");
     BANK_KEYWORDS.put("邮政储蓄", "PSBC");
     BANK_KEYWORDS.put("邮储", "PSBC");
@@ -288,6 +292,10 @@ public class StatementImportService {
     }
 
     String code = detectBankCode(bankCode, headerTextOf(pdfText), fileName);
+    // 农行超级柜台流水正文不带银行名称，仅靠标题版式识别（见 isAbcCardStatement）
+    if (code == null && isAbcCardStatement(pdfText)) {
+      code = "ABCHX";
+    }
     boolean needOcr = image || forceOcr || looksScanned(pdfText, pageCount);
 
     BankStatementDTO dto;
@@ -301,7 +309,7 @@ public class StatementImportService {
       }
       if (code == null) {
         throw new BusinessException(CommonResultStatus.FAIL,
-          "该文件未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/WECHAT）");
+          "该文件未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）");
       }
       dto = parseOcrPages(code, pages, fileName);
       mode = "OCR";
@@ -665,6 +673,19 @@ public class StatementImportService {
     return sb.toString();
   }
 
+  /**
+   * 农行超级柜台（NISP）打印的「银行卡/活期存折交易明细清单」：整份文件只有支行名，
+   * 不含「中国农业银行/农行」等字样，关键字匹配不到，只能按版式识别。
+   * 该标题配合「本次余额」列是农行独有版式，其他银行不会出现，因此可以安全兜底。
+   */
+  private boolean isAbcCardStatement(String text) {
+    if (text == null) {
+      return false;
+    }
+    String compact = text.replaceAll("[\\s\\u00A0\\u3000]", "");
+    return compact.contains("银行卡/活期存折交易明细清单") && compact.contains("本次余额");
+  }
+
   private String detectBankCode(String hint, String text, String fileName) {
     if (hint != null && !hint.isBlank()) {
       return hint.trim().toUpperCase(Locale.ROOT);
@@ -709,11 +730,13 @@ public class StatementImportService {
       Files.write(tmp.toPath(), pdfBytes);
       BankStatementDTO dto = switch (bankCode) {
         case "ICBC" -> IcbcNativePdfParser.parse(tmp);
-        // 农行有两套版式：对公「交易明细清单」用 AbcHxNativePdfParser，
-        // 个人「账户活期交易明细清单」是带符号单金额列，走专用解析
-        case "ABCHX" -> AbcPersonalNativePdfParser.supports(tmp)
-          ? AbcPersonalNativePdfParser.parse(tmp)
-          : AbcHxNativePdfParser.parse(tmp);
+        // 农行有三套版式：超级柜台「银行卡/活期存折交易明细清单」、柜面个人
+        // 「账户活期交易明细清单」（带符号单金额列）、对公「交易明细清单」
+        case "ABCHX" -> AbcCardNativePdfParser.supports(tmp)
+          ? AbcCardNativePdfParser.parse(tmp)
+          : AbcPersonalNativePdfParser.supports(tmp)
+            ? AbcPersonalNativePdfParser.parse(tmp)
+            : AbcHxNativePdfParser.parse(tmp);
         // 建行有两套版式：新版对账单用 CcbNativePdfParser，老版「账户明细信息」走专用解析
         case "CCB" -> CcbLegacyNativePdfParser.supports(tmp)
           ? CcbLegacyNativePdfParser.parse(tmp)
@@ -739,6 +762,8 @@ public class StatementImportService {
         case "CIB" -> CibNativePdfParser.parse(tmp);
         // 招商银行个人流水（对公/其他版式仍走原 OCR 策略）
         case "CMB" -> CmbNativePdfParser.parse(tmp);
+        // 平安银行个人账户交易明细（PAB 水印 + 折行对手信息）
+        case "PAB" -> PabNativePdfParser.parse(tmp, "PAB");
         case "WECHAT" -> WechatNativePdfParser.parse(tmp);
         default -> throw new BusinessException(CommonResultStatus.FAIL,
           "暂不支持该银行的原生 PDF 解析：" + bankCode + "，可尝试 forceOcr=true");

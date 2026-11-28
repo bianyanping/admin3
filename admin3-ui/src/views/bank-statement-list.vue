@@ -286,6 +286,7 @@ const bankOptions = [
   {value: 'CMBC', label: '民生银行'},
   {value: 'CIB', label: '兴业银行'},
   {value: 'CMB', label: '招商银行'},
+  {value: 'PAB', label: '平安银行'},
   {value: 'WECHAT', label: '微信支付'},
 ];
 

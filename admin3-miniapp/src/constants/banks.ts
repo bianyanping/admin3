@@ -20,6 +20,7 @@ export const BANK_OPTIONS: BankOption[] = [
   { label: '民生银行', value: 'CMBC', aliases: ['民生', 'cmbc'] },
   { label: '兴业银行', value: 'CIB', aliases: ['兴业', 'cib'] },
   { label: '招商银行', value: 'CMB', aliases: ['招行', 'cmb'] },
+  { label: '平安银行', value: 'PAB', aliases: ['平安', 'pingan', 'pab'] },
   { label: '微信支付账单', value: 'WECHAT', aliases: ['微信', '财付通', 'wechat'] }
 ];
 

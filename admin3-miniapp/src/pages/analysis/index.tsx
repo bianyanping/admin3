@@ -890,10 +890,10 @@ const AnalysisPage: React.FC = () => {
                       </Text>
                       <View className={styles.accountFlow}>
                         <Text className={styles.cellIncome}>
-                          入 {formatShortMoney(account.totalIncome)}
+                          收入 {formatShortMoney(account.totalIncome)}
                         </Text>
                         <Text className={styles.cellExpense}>
-                          出 {formatShortMoney(account.totalExpense)}
+                          支出 {formatShortMoney(account.totalExpense)}
                         </Text>
                       </View>
 

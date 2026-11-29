@@ -126,7 +126,7 @@ const StatementsPage: React.FC = () => {
         Taro.showToast({ title: '已删除', icon: 'success' });
         await fetchList(1, true);
       } catch (err) {
-        console.error('[Statements] 删除流水单失败', err);
+        console.error('[Statements] 删除账单失败', err);
         Taro.showToast({ title: (err as Error).message || '删除失败', icon: 'none' });
       }
     },
@@ -255,7 +255,7 @@ const StatementsPage: React.FC = () => {
 
       {/* 上传前可选指定银行，默认自动识别 */}
       <View className={styles.uploadBankBar} onClick={() => setBankPickerMode('pre')}>
-        <Text className={styles.uploadBankLabel}>上传银行</Text>
+        <Text className={styles.uploadBankLabel}>账单所属银行</Text>
         <Text className={styles.uploadBankValue}>
           {selectedBank ? selectedBank.label : '自动识别'}
         </Text>

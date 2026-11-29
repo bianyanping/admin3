@@ -80,7 +80,7 @@ const HomePage: React.FC = () => {
         Taro.showToast({ title: '已删除', icon: 'success' });
         await loadRecords();
       } catch (err) {
-        console.error('[Home] 删除流水单失败', err);
+        console.error('[Home] 删除账单失败', err);
         Taro.showToast({ title: (err as Error).message || '删除失败', icon: 'none' });
       }
     },
@@ -245,7 +245,7 @@ const HomePage: React.FC = () => {
             loading ? (
               <Text className={styles.loading}>加载中...</Text>
             ) : (
-              <EmptyState text="还没有上传记录，先上传一份对账单" />
+              <EmptyState text="还没有上传记录，先上传一份账单" />
             )
           ) : (
             records.map((item) => (

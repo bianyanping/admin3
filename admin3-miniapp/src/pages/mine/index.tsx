@@ -215,7 +215,7 @@ const MinePage: React.FC = () => {
                     ? overview.transactionCount.toLocaleString('zh-CN')
                     : '--'}
                 </Text>
-                <Text className={styles.metricLabel}>交易明细</Text>
+                <Text className={styles.metricLabel}>收支明细</Text>
               </View>
             </View>
           </>

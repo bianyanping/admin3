@@ -62,18 +62,25 @@
 }
 
 .uploadBankLabel {
-  font-size: $font-size-xs;
+  flex: none;
+  width: 156rpx;
+  font-size: $font-size-sm;
+  line-height: 1.4;
   color: $color-text-tertiary;
 }
 
 .uploadBankValue {
   flex: 1;
+  min-width: 0;
   font-size: $font-size-sm;
+  line-height: 1.4;
   color: #1d2129;
 }
 
 .uploadBankHint {
+  flex: none;
   font-size: $font-size-xs;
+  line-height: 1.4;
   color: #165dff;
 }
 

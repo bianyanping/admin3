@@ -35,7 +35,8 @@ const BANK_FILTERS = [
   { label: '兴业银行', value: 'CIB' },
   { label: '招商银行', value: 'CMB' },
   { label: '平安银行', value: 'PAB' },
-  { label: '微信支付', value: 'WECHAT' }
+  { label: '微信支付', value: 'WECHAT' },
+  { label: '其他银行', value: 'GENERIC' }
 ];
 
 interface FilterOverride {

@@ -288,6 +288,7 @@ const bankOptions = [
   {value: 'CMB', label: '招商银行'},
   {value: 'PAB', label: '平安银行'},
   {value: 'WECHAT', label: '微信支付'},
+  {value: 'GENERIC', label: '其他银行'},
 ];
 
 const query = reactive({

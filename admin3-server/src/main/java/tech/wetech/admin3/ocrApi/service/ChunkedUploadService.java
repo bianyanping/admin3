@@ -41,7 +41,8 @@ public class ChunkedUploadService {
   private static final int MAX_SESSIONS = 50;
   private static final long KEEP_MINUTES = 30;
 
-  public record Completed(byte[] bytes, String fileName, String bankCode, boolean forceOcr, String password) {
+  public record Completed(byte[] bytes, String fileName, String bankCode, boolean forceOcr,
+                          String password) {
   }
 
   private static final class Session {
@@ -98,7 +99,8 @@ public class ChunkedUploadService {
     try {
       Path dir = Files.createTempDirectory("stmt-chunk-");
       String uploadId = UUID.randomUUID().toString().replace("-", "");
-      sessions.put(uploadId, new Session(dir, fileName, bankCode, forceOcr, password, totalChunks, totalSize));
+      sessions.put(uploadId, new Session(dir, fileName, bankCode, forceOcr, password,
+        totalChunks, totalSize));
       // 请求是否到达后端，直接看这条日志即可（客户端卡住时优先确认它）
       log.info("分片上传初始化 uploadId={} fileName={} totalChunks={} totalSize={}",
         uploadId, fileName, totalChunks, totalSize);
@@ -166,7 +168,8 @@ public class ChunkedUploadService {
       sessions.remove(uploadId);
       cleanup(session);
       log.info("分片合并完成 uploadId={} chunks={} size={}", uploadId, session.totalChunks, bytes.length);
-      return new Completed(bytes, session.fileName, session.bankCode, session.forceOcr, session.password);
+      return new Completed(bytes, session.fileName, session.bankCode, session.forceOcr,
+        session.password);
     } catch (IOException e) {
       throw new BusinessException(CommonResultStatus.FAIL, "合并分片失败：" + e.getMessage());
     }

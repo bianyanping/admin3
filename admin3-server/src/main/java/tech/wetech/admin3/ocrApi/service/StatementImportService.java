@@ -43,6 +43,7 @@ import tech.wetech.admin3.ocrApi.parser.CcbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CibNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CmbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.ExcelStatementParser;
+import tech.wetech.admin3.ocrApi.parser.GenericStatementParser;
 import tech.wetech.admin3.ocrApi.parser.IcbcNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.IcbcOcrStatementParser;
 import tech.wetech.admin3.ocrApi.parser.GlBankNativePdfParser;
@@ -157,7 +158,8 @@ public class StatementImportService {
     Map.entry("CIB", "兴业银行"),
     Map.entry("CMB", "招商银行"),
     Map.entry("PAB", "平安银行"),
-    Map.entry("WECHAT", "微信支付")
+    Map.entry("WECHAT", "微信支付"),
+    Map.entry("GENERIC", "其他银行")
   );
 
   /** 银行关键字 → 银行编码（顺序敏感：先具体后泛指） */
@@ -224,7 +226,7 @@ public class StatementImportService {
    *
    * @param file       上传的 PDF、Excel(.xlsx) 或图片（jpg/jpeg/png/bmp/tif/tiff）
    * @param bankCode   银行编码（可选，传了就不再自动识别）
-   * @param forceOcr   true=强制走 OCR（仅 PDF / 图片有效）
+   * @param forceOcr   仅对扫描件/图片有效（绕过 OCR 结果缓存重跑）；原生文本 PDF 永不调用 OCR
    * @param password   加密 PDF 的打开密码（可选）；为空且文件加密时提示用户输入
    */
   public ImportResult importStatement(MultipartFile file, String bankCode, boolean forceOcr,
@@ -296,10 +298,16 @@ public class StatementImportService {
     if (code == null && isAbcCardStatement(pdfText)) {
       code = "ABCHX";
     }
-    boolean needOcr = image || forceOcr || looksScanned(pdfText, pageCount);
+    // 约束：原生文本 PDF 永不调用 OCR。只有图片/无文本层扫描件才走 OCR；
+    // forceOcr 仅用于扫描件重跑（绕过 OCR 结果缓存），对原生文本 PDF 直接忽略
+    boolean needOcr = image || looksScanned(pdfText, pageCount);
+    if (forceOcr && !needOcr) {
+      log.info("文件 {} 有完整文本层，忽略 forceOcr，按原生文本解析", fileName);
+    }
 
     BankStatementDTO dto;
     String mode;
+    List<String> genericWarnings = new ArrayList<>();
     if (needOcr) {
       JSONArray pages = ocrPages(workingBytes, ocrFileName, forceOcr, cacheKey);
       // OCR 词序更接近页面版式，用它重新识别一次银行，识别不到再沿用文本层结果
@@ -307,25 +315,200 @@ public class StatementImportService {
       if (ocrCode != null) {
         code = ocrCode;
       }
-      if (code == null) {
-        throw new BusinessException(CommonResultStatus.FAIL,
-          "该文件未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）");
+      BankStatementDTO specific = null;
+      if (code != null) {
+        try {
+          specific = parseOcrPages(code, pages, fileName);
+        } catch (RuntimeException e) {
+          log.warn("银行 {} 的扫描件专用解析失败，回退通用解析：{}", code, e.getMessage());
+        }
       }
-      dto = parseOcrPages(code, pages, fileName);
+      Quality specificQuality = specific == null ? null : qualityOf(specific);
+      if (specificQuality != null && specificQuality.usable()) {
+        dto = specific;
+      } else {
+        // 专用解析不匹配/字段缺失/余额勾稽不通过：回退通用解析
+        GenericStatementParser.Result generic = GenericStatementParser.parseOcr(pages);
+        dto = adoptGeneric(generic, specificQuality, genericWarnings,
+          "该文件未包含可识别的银行名称或版式，无法自动识别，请在上传时手动选择银行"
+            + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）。");
+        if (code == null) {
+          code = GenericStatementParser.BANK_CODE;
+        }
+      }
       mode = "OCR";
       log.info("上传文件 {} 判定为扫描件或图片，OCR 解析，银行={}", fileName, code);
     } else {
-      if (code == null) {
-        throw new BusinessException(CommonResultStatus.FAIL,
-          "该 PDF 未包含银行名称，无法自动识别，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/WECHAT）");
+      BankStatementDTO specific = null;
+      if (code != null) {
+        try {
+          specific = parseNativePdf(code, workingBytes);
+        } catch (RuntimeException | IOException e) {
+          log.warn("银行 {} 的专用原生解析失败，回退通用解析：{}", code, e.getMessage());
+        }
       }
-      dto = parseNativePdf(code, workingBytes);
+      Quality specificQuality = specific == null ? null : qualityOf(specific);
+      if (specificQuality != null && specificQuality.usable()) {
+        dto = specific;
+      } else {
+        // 本次不调用 OCR：文本层解析失败只走通用文本解析，失败则直接提示
+        GenericStatementParser.Result generic = parseGenericNative(workingBytes);
+        String failure = code == null
+          ? "该 PDF 未包含银行名称，无法自动识别，请在上传时手动选择银行"
+            + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）。"
+          : "暂不支持该银行的原生 PDF 解析：" + code + "。";
+        dto = adoptGeneric(generic, specificQuality, genericWarnings, failure);
+        if (code == null) {
+          code = GenericStatementParser.BANK_CODE;
+        }
+      }
       mode = "NATIVE";
       log.info("上传文件 {} 判定为原生 PDF，银行={}", fileName, code);
     }
+    fillBankNameFallback(dto, code);
 
     // 入库保存用户上传的原始文件（图片存图片，PDF 存 PDF）
-    return persist(mode, code, dto, fileBytes, file);
+    return persist(mode, code, dto, fileBytes, file, genericWarnings);
+  }
+
+  /** 通用解析的固定提示：说明这不是该银行的专用解析结果 */
+  private static final String GENERIC_NOTICE =
+    "已使用通用兜底解析（未命中该银行专用解析器），请重点核对银行、账号、金额方向与对方信息";
+
+  /** 解析结果质量：字段完整度 + 余额勾稽，是「专用转通用」和「是否允许入库」的判断依据 */
+  private record Quality(boolean empty, boolean missingAccount, boolean missingHolder,
+                         boolean dateAndAmountOk, int breaks, int total, List<String> details) {
+
+    boolean headerMissing() {
+      return missingAccount || missingHolder;
+    }
+
+    /** 专用解析结果是否可直接采用：有明细、账号户名齐全、日期金额齐全、余额勾稽全通过 */
+    boolean usable() {
+      return !empty && !headerMissing() && dateAndAmountOk && breaks == 0;
+    }
+  }
+
+  private Quality qualityOf(BankStatementDTO dto) {
+    if (dto == null || dto.getTransactions() == null || dto.getTransactions().isEmpty()) {
+      return new Quality(true, true, true, false, 0, 0, List.of());
+    }
+    List<TransactionDTO> txs = dto.getTransactions();
+    StatementHeader header = dto.getHeader();
+    boolean missingAccount = header == null || header.getAccountNo() == null
+      || header.getAccountNo().isBlank();
+    boolean missingHolder = header == null || header.getAccountHolder() == null
+      || header.getAccountHolder().isBlank();
+    long withDate = txs.stream().filter(t -> t.getTransDate() != null).count();
+    long withAmount = txs.stream().filter(t -> t.getAmount() != null).count();
+    int total = txs.size();
+    boolean dateAndAmountOk = withDate * 10 >= total * 9 && withAmount * 10 >= total * 9;
+
+    BigDecimal tolerance = new BigDecimal("0.01");
+    List<String> details = new ArrayList<>();
+    int breaks = 0;
+    // 倒序流水（最新在前）用「上一笔余额 - 上一笔金额」推算
+    boolean descending = txs.get(0).getTransDate() != null
+      && txs.get(total - 1).getTransDate() != null
+      && txs.get(0).getTransDate().isAfter(txs.get(total - 1).getTransDate());
+    for (int i = 1; i < total; i++) {
+      TransactionDTO prev = txs.get(i - 1);
+      TransactionDTO current = txs.get(i);
+      if (prev.getBalance() == null || current.getBalance() == null
+        || prev.getAmount() == null || current.getAmount() == null) {
+        continue;
+      }
+      BigDecimal forward = prev.getBalance().add(current.getAmount());
+      BigDecimal backward = prev.getBalance().subtract(prev.getAmount());
+      boolean forwardOk = forward.subtract(current.getBalance()).abs().compareTo(tolerance) <= 0;
+      boolean backwardOk = backward.subtract(current.getBalance()).abs().compareTo(tolerance) <= 0;
+      if (forwardOk || backwardOk) {
+        continue;
+      }
+      breaks++;
+      if (details.size() < 5) {
+        BigDecimal expected = descending ? backward : forward;
+        details.add(String.format("第 %s 笔（%s，金额 %s）按上一笔推算余额应为 %s，实际 %s",
+          current.getSeqNo() == null ? String.valueOf(i + 1) : current.getSeqNo(),
+          current.getTransDate() == null ? "日期未知" : current.getTransDate(),
+          current.getAmount().setScale(2, java.math.RoundingMode.HALF_UP),
+          expected.setScale(2, java.math.RoundingMode.HALF_UP),
+          current.getBalance().setScale(2, java.math.RoundingMode.HALF_UP)));
+      }
+    }
+    return new Quality(false, missingAccount, missingHolder, dateAndAmountOk, breaks, total, details);
+  }
+
+  /**
+   * 采用通用解析结果。核心字段不足直接拒绝；余额勾稽不通过一律阻断入库（不提供忽略入口）。
+   */
+  private BankStatementDTO adoptGeneric(GenericStatementParser.Result generic, Quality specificQuality,
+                                        List<String> warnings, String failurePrefix) {
+    BankStatementDTO parsed = generic.getDto();
+    Quality quality = qualityOf(parsed);
+    if (quality.empty() || !quality.dateAndAmountOk()) {
+      // 专用解析已取到明细但余额不通，优先把专用解析的断裂明细告诉用户
+      if (specificQuality != null && !specificQuality.empty() && specificQuality.breaks() > 0) {
+        throw balanceBlocked(specificQuality, true);
+      }
+      throw new BusinessException(CommonResultStatus.FAIL,
+        failurePrefix + "通用解析未成功："
+          + (generic.getReason() == null ? "字段识别完整度不足" : generic.getReason()));
+    }
+    if (quality.headerMissing()) {
+      throw new BusinessException(CommonResultStatus.FAIL,
+        "通用解析已识别到 " + quality.total() + " 笔明细，但未能识别"
+          + (quality.missingAccount() && quality.missingHolder() ? "账号与户名"
+          : quality.missingAccount() ? "账号" : "户名")
+          + "，无法入库；请手动选择银行或补充信息后重试");
+    }
+    if (quality.breaks() > 0) {
+      BusinessException blocked = balanceBlocked(quality, false);
+      // 文件自身声明的合计/字段完整度也可能对不上，一并告知
+      if (generic.getReason() != null && !generic.getReason().contains("余额勾稽")) {
+        throw new BusinessException(CommonResultStatus.FAIL,
+          blocked.getMessage() + "另外：" + generic.getReason() + "。");
+      }
+      throw blocked;
+    }
+    warnings.add(GENERIC_NOTICE);
+    warnings.addAll(generic.getWarnings());
+    return parsed;
+  }
+
+  /** 余额校验未通过的阻断错误：列出断裂位置，提示核对后重新上传 */
+  private BusinessException balanceBlocked(Quality quality, boolean fromSpecificParser) {
+    String source = fromSpecificParser ? "该银行专用解析" : "通用解析";
+    return new BusinessException(CommonResultStatus.FAIL,
+      "余额校验未通过，" + source + "结果已停止入库：共 " + quality.breaks() + " 处余额不连续（明细 "
+        + quality.total() + " 笔）。" + String.join("；", quality.details())
+        + (quality.breaks() > quality.details().size() ? "；…" : "")
+        + "。请核对原始流水后重新上传。");
+  }
+
+  /** 通用解析取不到银行名称时，按用户选择或通用编码补一个展示名 */
+  private void fillBankNameFallback(BankStatementDTO dto, String code) {
+    if (dto == null || dto.getHeader() == null) {
+      return;
+    }
+    if (dto.getHeader().getBankName() != null && !dto.getHeader().getBankName().isBlank()) {
+      return;
+    }
+    String name = code == null ? null : BANK_NAMES.get(code);
+    if (name == null && GenericStatementParser.BANK_CODE.equals(code)) {
+      name = "其他银行";
+    }
+    dto.getHeader().setBankName(name == null ? "其他银行" : name);
+  }
+
+  private GenericStatementParser.Result parseGenericNative(byte[] pdfBytes) throws IOException {
+    File tmp = Files.createTempFile("statement-generic-", ".pdf").toFile();
+    try {
+      Files.write(tmp.toPath(), pdfBytes);
+      return GenericStatementParser.parseNative(tmp);
+    } finally {
+      Files.deleteIfExists(tmp.toPath());
+    }
   }
 
   /**
@@ -355,14 +538,17 @@ public class StatementImportService {
       header.setBankName(BANK_NAMES.getOrDefault(code, code));
     }
     log.info("上传文件 {} 为 Excel，银行={}", fileName, code);
-    return persist("EXCEL", code, dto, bytes, file);
+    return persist("EXCEL", code, dto, bytes, file, List.of());
   }
 
   /**
    * 校验并入库，PDF 与 Excel 共用，保证两条链路的判重、合并、校验口径一致。
+   *
+   * @param extraWarnings 通用兜底解析等上游产生的提示，与字段校验提示一起返回给用户
    */
   private ImportResult persist(String mode, String code, BankStatementDTO dto,
-                               byte[] fileBytes, MultipartFile file) {
+                               byte[] fileBytes, MultipartFile file,
+                               List<String> extraWarnings) {
     String fileName = StatementFieldGuard.limitFileName(file.getOriginalFilename());
     // 户名是流水单的必备标识：缺失时直接拒绝，不做「仅按账号入库」的放宽。
     // 校验发生在写库/存文件之前，因此不会留下半成品流水单。
@@ -392,7 +578,11 @@ public class StatementImportService {
     }
 
     // 入库前先做列长度保护（截断提示排在前面，避免被其它校验提示挤掉），再做一致性校验
-    List<String> warnings = new ArrayList<>(StatementFieldGuard.sanitize(dto));
+    List<String> warnings = new ArrayList<>();
+    if (extraWarnings != null && !extraWarnings.isEmpty()) {
+      warnings.addAll(extraWarnings);
+    }
+    warnings.addAll(StatementFieldGuard.sanitize(dto));
     warnings.addAll(validateStatement(dto));
 
     // 同账号同账期可能是同一份流水的另一页：按交易指纹合并，而不是判重跳过

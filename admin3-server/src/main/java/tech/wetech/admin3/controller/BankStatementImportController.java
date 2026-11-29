@@ -64,7 +64,7 @@ public class BankStatementImportController {
    *
    * @param file     银行流水 PDF、Excel(.xlsx) 或图片（jpg/jpeg/png/bmp/tif/tiff）
    * @param bankCode 可选，银行编码（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/WECHAT），不传则自动识别
-   * @param forceOcr 可选，true 时强制走 OCR（PDF / 图片有效，默认 false 自动判断）
+   * @param forceOcr 可选，仅对扫描件/图片有效（绕过 OCR 结果缓存重跑）；原生文本 PDF 永不调用 OCR
    * @param password 可选，加密 PDF 的打开密码；不传且文件已加密时返回「请输入打开密码」，密码错误时返回「密码错误」
    */
   @PostMapping(path = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

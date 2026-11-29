@@ -21,15 +21,15 @@ const OPTIONS: Record<RiskSubjectType, TagOption[]> = {
   COUNTERPARTY: [
     {
       code: 'BLACKLIST_CP',
-      name: '黑名单对手',
-      desc: '高风险交易对手，分析页会按风险往来提示',
+      name: '重点关注对象',
+      desc: '需要重点留意的往来对象，分析页会按关注往来提示',
       tone: 'danger',
       permission: 'risk:counterparty:manage'
     },
     {
       code: 'FUNDER',
-      name: '民间资方',
-      desc: '出资人/资方，分析页会按资方来源提示',
+      name: '外部出资方',
+      desc: '出资人 / 资金来源方，分析页会按资金来源提示',
       tone: 'warning',
       permission: 'risk:funder:manage'
     }
@@ -37,8 +37,8 @@ const OPTIONS: Record<RiskSubjectType, TagOption[]> = {
   CUSTOMER: [
     {
       code: 'BLACKLIST_CUSTOMER',
-      name: '黑名单客户',
-      desc: '客户/户主自身列入黑名单',
+      name: '重点关注户名',
+      desc: '户名自身被列为重点关注',
       tone: 'danger',
       permission: 'risk:blacklist:manage'
     }
@@ -138,9 +138,9 @@ const RiskTagSheet: React.FC<RiskTagSheetProps> = ({
       <View className={styles.panel} onClick={(e) => e.stopPropagation()}>
         <View className={styles.head}>
           <View className={styles.headText}>
-            <Text className={styles.title}>风险标记</Text>
+            <Text className={styles.title}>个人标记</Text>
             <Text className={styles.subject}>
-              {subjectType === 'CUSTOMER' ? '客户' : '交易对手'}：{subjectKey}
+              {subjectType === 'CUSTOMER' ? '户名' : '往来对象'}：{subjectKey}
             </Text>
           </View>
           <Text className={styles.cancel} onClick={onClose}>
@@ -150,7 +150,7 @@ const RiskTagSheet: React.FC<RiskTagSheetProps> = ({
 
         {options.length === 0 ? (
           <View className={styles.empty}>
-            <Text>没有可用的标记权限，请联系管理员配置风险库维护权限</Text>
+            <Text>没有可用的标记权限，请联系管理员配置个人标记库维护权限</Text>
           </View>
         ) : (
           <View className={styles.list}>
@@ -189,7 +189,7 @@ const RiskTagSheet: React.FC<RiskTagSheetProps> = ({
             })}
           </View>
         )}
-        <Text className={styles.tip}>标记后立即生效，Web 端风险库与分析页同步展示</Text>
+        <Text className={styles.tip}>标记后立即生效，Web 端个人标记库与分析页同步展示</Text>
       </View>
     </View>
   );

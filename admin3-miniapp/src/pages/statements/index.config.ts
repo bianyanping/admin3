@@ -1,5 +1,5 @@
 export default definePageConfig({
-  navigationBarTitleText: '流水单',
+  navigationBarTitleText: '账单',
   navigationBarBackgroundColor: '#165dff',
   navigationBarTextStyle: 'white',
   enablePullDownRefresh: true,

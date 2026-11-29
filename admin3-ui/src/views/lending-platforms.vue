@@ -1,16 +1,16 @@
 <template>
   <div class="page">
     <div class="handle-box">
-      <el-input v-model="query.keyword" placeholder="平台名称/关键词" class="handle-input" clearable
+      <el-input v-model="query.keyword" placeholder="借款平台名称/关键词" class="handle-input" clearable
                 @keyup.enter="handleSearch"></el-input>
       <el-select v-model="query.enabled" placeholder="状态" class="handle-select" clearable>
         <el-option label="启用" :value="true"></el-option>
         <el-option label="停用" :value="false"></el-option>
       </el-select>
       <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
-      <el-button type="success" :icon="Plus" @click="openCreate">新增平台</el-button>
+      <el-button type="success" :icon="Plus" @click="openCreate">新增借款平台</el-button>
       <el-button type="warning" :icon="RefreshRight" :loading="refreshing" @click="handleRefresh">一键初始化</el-button>
-      <el-button :icon="Connection" :loading="matching" @click="handleMatch">重新匹配流水</el-button>
+      <el-button :icon="Connection" :loading="matching" @click="handleMatch">重新匹配收支记录</el-button>
     </div>
 
     <div class="page-tip">
@@ -19,7 +19,7 @@
 
     <el-table :data="tableData" border class="table" header-cell-class-name="table-header">
       <el-table-column prop="id" label="ID" width="60" align="center"></el-table-column>
-      <el-table-column label="平台名称" width="180">
+      <el-table-column label="借款平台" width="180">
         <template #default="{ row }">
           <span>{{ row.name }}</span>
           <el-tag v-if="row.builtin" size="small" type="warning" class="builtin-tag" disable-transitions>系统内置</el-tag>
@@ -50,7 +50,7 @@
         </template>
       </el-table-column>
     </el-table>
-    <el-empty v-if="tableData.length === 0" description="暂无平台，可点击「一键初始化」导入常见网贷平台"></el-empty>
+    <el-empty v-if="tableData.length === 0" description="暂无借款平台，可点击「一键初始化」导入常见借款平台"></el-empty>
 
     <div class="pagination">
       <el-pagination
@@ -63,9 +63,9 @@
       ></el-pagination>
     </div>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑网贷平台' : '新增网贷平台'" width="520px">
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑借款平台' : '新增借款平台'" width="520px">
       <el-form :model="form" label-width="90px">
-        <el-form-item label="平台名称" required>
+        <el-form-item label="借款平台名称" required>
           <el-input v-model="form.name" placeholder="如：借呗、微粒贷" maxlength="128"
                     :disabled="editingBuiltin"></el-input>
           <div v-if="editingBuiltin" class="form-tip">系统内置兜底项名称固定，关键词可修改，平台不可删除。</div>
@@ -78,7 +78,7 @@
             placeholder="多个关键词用英文逗号分隔，如：借呗,蚂蚁借呗"
             maxlength="512"
           ></el-input>
-          <div class="form-tip">交易对手户名或摘要命中任一关键词即判为网贷相关；多个关键词命中时取最长的一条。</div>
+          <div class="form-tip">户名或摘要匹配任一关键词即判为借款相关；多个关键词匹配时取最长的一条。</div>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="form.enabled"></el-switch>
@@ -188,7 +188,7 @@ const openEdit = (row: LendingPlatform) => {
 
 const handleSave = () => {
   if (!form.value.name.trim()) {
-    ElMessage.warning('请填写平台名称');
+    ElMessage.warning('请填写借款平台名称');
     return;
   }
   if (!form.value.keywords.trim()) {
@@ -200,7 +200,7 @@ const handleSave = () => {
     ? updatePlatform(editingId.value, form.value)
     : createPlatform(form.value);
   request.then(() => {
-    ElMessage.success('保存成功，如需更新统计请点击「重新匹配流水」');
+    ElMessage.success('保存成功，如需更新统计请点击「重新匹配收支记录」');
     dialogVisible.value = false;
     loadData();
   }).finally(() => {
@@ -213,7 +213,7 @@ const handleDelete = (row: LendingPlatform) => {
     ElMessage.warning('「其他平台」是系统内置兜底项，不能删除；可停用或修改关键词');
     return;
   }
-  ElMessageBox.confirm(`确定删除平台「${row.name}」吗？历史命中记录会在下次重新匹配后清除。`, '提示', {
+  ElMessageBox.confirm(`确定删除借款平台「${row.name}」吗？历史匹配记录会在下次重新匹配后清除。`, '提示', {
     type: 'warning',
   }).then(() => {
     deletePlatform(row.id).then(() => {
@@ -237,7 +237,7 @@ const handleRefresh = () => {
   refreshing.value = true;
   initPlatforms().then((res) => {
     const r = res.data;
-    ElMessage.success(`初始化完成：新增 ${r.inserted} 个，跳过已存在 ${r.skipped} 个，当前共 ${r.total} 个平台`);
+    ElMessage.success(`初始化完成：新增 ${r.inserted} 个，跳过已存在 ${r.skipped} 个，当前共 ${r.total} 个借款平台`);
     loadData();
   }).finally(() => {
     refreshing.value = false;
@@ -249,7 +249,7 @@ const handleMatch = () => {
   refreshMatches().then((res) => {
     const r = res.data;
     ElMessage.success(
-      `匹配完成：扫描 ${r.scannedCount} 笔，命中 ${r.matchedCount} 笔，命中率 ${r.hitRate}%，耗时 ${r.elapsedMs} ms`
+      `匹配完成：扫描 ${r.scannedCount} 笔，匹配 ${r.matchedCount} 笔，匹配率 ${r.hitRate}%，耗时 ${r.elapsedMs} ms`
     );
   }).finally(() => {
     matching.value = false;

@@ -40,7 +40,7 @@ const moneyOrDash = (value?: number | null): string =>
   value === null || value === undefined ? '--' : formatMoney(value);
 
 const directionLabel = (direction: string): string =>
-  direction === 'IN' ? '仅入账' : direction === 'OUT' ? '仅出账' : '全部';
+  direction === 'IN' ? '仅收入' : direction === 'OUT' ? '仅支出' : '全部';
 
 const fieldsLabel = (fields: string): string =>
   (fields || '')
@@ -338,7 +338,7 @@ const AnalysisPage: React.FC = () => {
               {overview.maxBalanceTxn.counterpartyName || '--'}
             </Text>
             <Text className={styles.expandText}>
-              {overview.maxBalanceTxn.direction === '入' ? '入账 ' : '出款 '}
+              {overview.maxBalanceTxn.direction === '入' ? '收入 ' : '支出 '}
               {formatMoney(overview.maxBalanceTxn.amount)}
             </Text>
             <Text className={styles.expandText}>{overview.maxBalanceTxn.summary || '--'}</Text>
@@ -349,7 +349,7 @@ const AnalysisPage: React.FC = () => {
         ) : null}
 
         <View className={styles.expandBlock}>
-          <Text className={styles.expandTitle}>结息明细</Text>
+          <Text className={styles.expandTitle}>利息明细</Text>
           {overview ? (
             <Text className={styles.expandText}>
               收入 {overview.interestCount} 笔 / {formatMoney(overview.interestTotal)}
@@ -361,7 +361,7 @@ const AnalysisPage: React.FC = () => {
             </Text>
           ) : null}
           {interestTotal === 0 ? (
-            <Text className={styles.expandText}>无结息</Text>
+            <Text className={styles.expandText}>无利息记录</Text>
           ) : (
             <>
               {(overview?.interests || []).map((item) => (
@@ -395,24 +395,24 @@ const AnalysisPage: React.FC = () => {
     if (!currentHolder) return null;
 
     const holderTagNames = (risk?.holderTags || []).map((tag) => tag.name).join(' / ');
-    // 客户自身被列入黑名单：独立提示，不计入对手命中
+    // 户名自身被标记：独立提示，不计入往来对象匹配
     const holderBar = holderTagNames ? (
       <View className={classnames(styles.riskBar, styles.riskBarHolder)}>
         <Text className={classnames(styles.riskIcon, styles.riskIconDanger)}>!</Text>
         <Text className={styles.riskText}>
-          当前客户已列入黑名单客户：{holderTagNames}（客户自身标记，不计入对手命中）
+          当前户名已被标记为重点关注对象：{holderTagNames}（户名自身标记，不计入往来对象匹配）
         </Text>
       </View>
     ) : null;
 
-    // 请求失败：明确提示，不能当作 0 命中
+    // 请求失败：明确提示，不能当作 0 匹配
     if (riskError) {
       return (
         <View className={styles.riskCard}>
           {holderBar}
           <View className={classnames(styles.riskBar, styles.riskBarError)}>
             <Text className={classnames(styles.riskIcon, styles.riskIconWarn)}>!</Text>
-            <Text className={styles.riskText}>风险警示加载失败，请检查网络或查看权限</Text>
+            <Text className={styles.riskText}>关注提醒加载失败，请检查网络或查看权限</Text>
             <Text className={styles.riskToggle} onClick={() => loadRiskAlerts(currentHolder)}>
               重试
             </Text>
@@ -427,13 +427,13 @@ const AnalysisPage: React.FC = () => {
         <View className={styles.riskCard}>
           {holderBar}
           <View className={classnames(styles.riskBar, styles.riskBarLoading)}>
-            <Text className={styles.riskText}>风险警示加载中…</Text>
+            <Text className={styles.riskText}>关注提醒加载中…</Text>
           </View>
         </View>
       );
     }
 
-    // 真实 0 命中：区块保留并明确提示
+    // 真实 0 匹配：区块保留并明确提示
     if (!risk || risk.totalCount === 0) {
       return (
         <View className={styles.riskCard}>
@@ -441,7 +441,7 @@ const AnalysisPage: React.FC = () => {
           <View className={classnames(styles.riskBar, styles.riskBarEmpty)}>
             <Text className={classnames(styles.riskIcon, styles.riskIconOk)}>✓</Text>
             <Text className={styles.riskText}>
-              未命中风险库 · 命中 0 笔 / 0 个对手 / 0 元
+              未匹配标记名单 · 匹配 0 笔 / 0 个往来对象 / 0 元
             </Text>
           </View>
         </View>
@@ -454,7 +454,7 @@ const AnalysisPage: React.FC = () => {
         <View className={styles.riskBar} onClick={() => setRiskExpanded((prev) => !prev)}>
           <Text className={styles.riskIcon}>!</Text>
           <Text className={styles.riskText}>
-            风险往来 {risk.totalCount} 笔，涉及 {risk.targetCount} 个对手，合计{' '}
+            关注往来 {risk.totalCount} 笔，涉及 {risk.targetCount} 个往来对象，合计{' '}
             {formatMoney(risk.totalAmount)} 元
           </Text>
           <Text className={styles.riskToggle}>{riskExpanded ? '收起' : '展开'}</Text>
@@ -494,11 +494,11 @@ const AnalysisPage: React.FC = () => {
                       <Text
                         className={row.direction === '入' ? styles.cellIncome : styles.cellExpense}
                       >
-                        {row.direction === '入' ? '入账' : row.direction === '出' ? '出账' : '--'}{' '}
+                        {row.direction === '入' ? '收入' : row.direction === '出' ? '支出' : '--'}{' '}
                         {formatMoney(row.amount)}
                       </Text>
                     </View>
-                    <Text className={styles.riskRowSub}>{row.hint || '命中风险库'}</Text>
+                    <Text className={styles.riskRowSub}>{row.hint || '匹配标记名单'}</Text>
                   </View>
                 ))}
                 {group.rowsTruncated ? (
@@ -517,7 +517,7 @@ const AnalysisPage: React.FC = () => {
   const renderCounterparties = () => {
     if (!counterparties) {
       return (
-        <Text className={styles.cpEmpty}>{cpLoading ? '加载中...' : '暂无往来对手数据'}</Text>
+        <Text className={styles.cpEmpty}>{cpLoading ? '加载中...' : '暂无往来对象数据'}</Text>
       );
     }
     const items = showAllCp
@@ -527,15 +527,15 @@ const AnalysisPage: React.FC = () => {
       <>
         <View className={styles.cpStats}>
           <View className={styles.cpStat}>
-            <Text className={styles.cellLabel}>转入</Text>
+            <Text className={styles.cellLabel}>收入</Text>
             <Text className={styles.cellIncome}>{formatMoney(counterparties.totalIncome)}</Text>
           </View>
           <View className={styles.cpStat}>
-            <Text className={styles.cellLabel}>转出</Text>
+            <Text className={styles.cellLabel}>支出</Text>
             <Text className={styles.cellExpense}>{formatMoney(counterparties.totalExpense)}</Text>
           </View>
           <View className={styles.cpStat}>
-            <Text className={styles.cellLabel}>自有账户互转</Text>
+            <Text className={styles.cellLabel}>本人账户互转</Text>
             <Text className={styles.cpValue}>
               {counterparties.selfTransferCount} 笔 /{' '}
               {formatShortMoney(counterparties.selfTransferAmount)}
@@ -543,11 +543,11 @@ const AnalysisPage: React.FC = () => {
           </View>
         </View>
         <Text className={styles.cpMeta}>
-          空户名排除 {counterparties.excludedBlankCount} 笔 · 仅列出同时有转入和转出的对手
+          空户名排除 {counterparties.excludedBlankCount} 笔 · 仅列出同时有收入和支出的往来对象
         </Text>
 
         {counterparties.items.length === 0 ? (
-          <EmptyState text="暂无同时存在转入与转出的对手" />
+          <EmptyState text="暂无同时存在收入与支出的往来对象" />
         ) : (
           <>
             {items.map((row) => {
@@ -573,17 +573,17 @@ const AnalysisPage: React.FC = () => {
                       </Text>
                     ) : null}
                     {row.selfTransferCount > 0 ? (
-                      <Text className={styles.cpTag}>自有互转</Text>
+                      <Text className={styles.cpTag}>本人互转</Text>
                     ) : null}
                   </View>
                   <View className={styles.cpFlow}>
                     <View className={styles.cpCell}>
-                      <Text className={styles.cellLabel}>转入</Text>
+                      <Text className={styles.cellLabel}>收入</Text>
                       <Text className={styles.cellIncome}>{formatMoney(row.incomeTotal)}</Text>
                       <Text className={styles.cpCount}>{row.incomeCount} 笔</Text>
                     </View>
                     <View className={styles.cpCell}>
-                      <Text className={styles.cellLabel}>转出</Text>
+                      <Text className={styles.cellLabel}>支出</Text>
                       <Text className={styles.cellExpense}>{formatMoney(row.expenseTotal)}</Text>
                       <Text className={styles.cpCount}>{row.expenseCount} 笔</Text>
                     </View>
@@ -627,13 +627,13 @@ const AnalysisPage: React.FC = () => {
                                     item.direction === '入' ? styles.cellIncome : styles.cellExpense
                                   }
                                 >
-                                  {item.direction === '入' ? '转入' : '转出'}{' '}
+                                  {item.direction === '入' ? '收入' : '支出'}{' '}
                                   {formatSignedMoney(item.amount)}
                                 </Text>
                               </View>
                               <Text className={styles.cpDetailSub}>
                                 {item.summary || '--'}
-                                {item.selfTransfer ? ' · 自有互转' : ''}
+                                {item.selfTransfer ? ' · 本人互转' : ''}
                               </Text>
                               <Text className={styles.cpDetailSub}>
                                 {item.bankName || '未知银行'} {maskAccount(item.accountNo)} ·{' '}
@@ -674,19 +674,19 @@ const AnalysisPage: React.FC = () => {
         <Text className={styles.kwTag}>字段：{fieldsLabel(group.fields)}</Text>
       </View>
       <Text className={styles.kwSummary}>
-        命中 {group.hitCount} 笔 · 命中率 {group.hitRate}% · 合计{' '}
+        匹配 {group.hitCount} 笔 · 匹配率 {group.hitRate}% · 合计{' '}
         {formatMoney(group.hitAmount)}
       </Text>
 
       {group.direction === 'IN' ? (
         group.months.length === 0 ? (
-          <Text className={styles.kwEmpty}>该范围内无入账命中</Text>
+          <Text className={styles.kwEmpty}>该范围内无收入匹配</Text>
         ) : (
           <ScrollView scrollX className={styles.kwScroll}>
             <View className={styles.kwTable}>
               <View className={classnames(styles.kwTr, styles.kwTrHead)}>
                 <Text className={styles.kwMonthCell}>月份</Text>
-                <Text className={styles.kwNumCell}>入账合计</Text>
+                <Text className={styles.kwNumCell}>收入合计</Text>
                 <Text className={styles.kwSmallCell}>笔数</Text>
                 {group.keywordList.map((word) => (
                   <Text key={word} className={styles.kwKeywordCell}>
@@ -719,7 +719,7 @@ const AnalysisPage: React.FC = () => {
       ) : (
         <>
           {group.details.length === 0 ? (
-            <Text className={styles.kwEmpty}>该范围内无命中</Text>
+            <Text className={styles.kwEmpty}>该范围内无匹配</Text>
           ) : (
             <>
               {kwPageRows(group).map((row) => (
@@ -747,7 +747,7 @@ const AnalysisPage: React.FC = () => {
                   </Text>
                   {row.matchedKeywords.length > 0 ? (
                     <Text className={styles.kwRowTags}>
-                      命中：{row.matchedKeywords.join('、')}
+                      匹配：{row.matchedKeywords.join('、')}
                     </Text>
                   ) : null}
                 </View>
@@ -771,7 +771,7 @@ const AnalysisPage: React.FC = () => {
           )}
           {group.detailsTruncated ? (
             <Text className={styles.kwTruncated}>
-              命中 {group.hitCount} 笔，仅展示前 {group.details.length} 笔；汇总、命中率与月度统计仍按全部命中计算
+              匹配 {group.hitCount} 笔，仅展示前 {group.details.length} 笔；汇总、匹配率与月度统计仍按全部匹配计算
             </Text>
           ) : null}
         </>
@@ -782,8 +782,8 @@ const AnalysisPage: React.FC = () => {
   return (
     <View className={styles.page}>
       <View className={styles.header}>
-        <Text className={styles.headerTitle}>流水单分析</Text>
-        <Text className={styles.headerSub}>选择客户，查看其名下所有账户的总入账、总出款与每月收支</Text>
+        <Text className={styles.headerTitle}>收支分析</Text>
+        <Text className={styles.headerSub}>选择户名，查看其名下所有账户的总收入、总支出与每月收支</Text>
         <Picker
           mode="selector"
           range={holders.map((item) => item.accountHolder)}
@@ -792,9 +792,9 @@ const AnalysisPage: React.FC = () => {
         >
           <View className={styles.holderPicker}>
             <Text className={styles.holderName}>
-              {currentHolder ? `当前客户：${currentHolder}` : '暂无可选客户'}
+              {currentHolder ? `当前户名：${currentHolder}` : '暂无可选户名'}
             </Text>
-            <Text className={styles.holderArrow}>选择客户 ›</Text>
+            <Text className={styles.holderArrow}>选择户名 ›</Text>
           </View>
         </Picker>
         {currentHolder && (canTagCustomer || customerTags.tagsFor(currentHolder).length > 0) ? (
@@ -811,7 +811,7 @@ const AnalysisPage: React.FC = () => {
                   })
                 }
               >
-                {customerTags.tagsFor(currentHolder).length > 0 ? '改标' : '标记客户'}
+                {customerTags.tagsFor(currentHolder).length > 0 ? '改标' : '标记户名'}
               </Text>
             ) : null}
           </View>
@@ -823,7 +823,7 @@ const AnalysisPage: React.FC = () => {
           <>
             <View className={styles.meta}>
               <Text className={styles.metaText}>
-                {analysis.accountCount} 个账户 · {analysis.statementCount} 份流水单 ·{' '}
+                {analysis.accountCount} 个账户 · {analysis.statementCount} 份账单 ·{' '}
                 {analysis.transactionCount} 笔
               </Text>
               <Text className={styles.metaText}>
@@ -836,12 +836,12 @@ const AnalysisPage: React.FC = () => {
             {/* 核心指标：与 Web 端一致的 4 项 */}
             <View className={styles.statGrid}>
               <View className={styles.statCard}>
-                <Text className={styles.statLabel}>总入账</Text>
+                <Text className={styles.statLabel}>总收入</Text>
                 <Text className={styles.statIncome}>{formatMoney(analysis.totalIncome)}</Text>
                 <Text className={styles.statSub}>共 {analysis.incomeCount} 笔</Text>
               </View>
               <View className={styles.statCard}>
-                <Text className={styles.statLabel}>总出款</Text>
+                <Text className={styles.statLabel}>总支出</Text>
                 <Text className={styles.statExpense}>{formatMoney(analysis.totalExpense)}</Text>
                 <Text className={styles.statSub}>共 {analysis.expenseCount} 笔</Text>
               </View>
@@ -852,13 +852,13 @@ const AnalysisPage: React.FC = () => {
                 >
                   {formatSignedMoney(analysis.netAmount)}
                 </Text>
-                <Text className={styles.statSub}>入账 - 出款</Text>
+                <Text className={styles.statSub}>收入 - 支出</Text>
               </View>
               <View className={styles.statCard}>
                 <Text className={styles.statLabel}>交易笔数</Text>
                 <Text className={styles.statValue}>{analysis.transactionCount}</Text>
                 <Text className={styles.statSub}>
-                  {analysis.accountCount} 个账户 · {analysis.statementCount} 份流水单
+                  {analysis.accountCount} 个账户 · {analysis.statementCount} 份账单
                 </Text>
               </View>
             </View>
@@ -942,13 +942,13 @@ const AnalysisPage: React.FC = () => {
               )}
             </View>
 
-            {/* 往来对手 */}
+            {/* 往来对象 */}
             <View className={styles.card}>
               <View className={styles.cardHead}>
-                <Text className={styles.cardTitle}>往来对手</Text>
+                <Text className={styles.cardTitle}>往来对象</Text>
                 <Text className={styles.cardSub}>
                   {counterparties
-                    ? `对手 ${counterparties.counterpartyCount} 个 · 双向 ${counterparties.dualCount} 个`
+                    ? `往来对象 ${counterparties.counterpartyCount} 个 · 双向 ${counterparties.dualCount} 个`
                     : cpLoading
                       ? '统计中...'
                       : '--'}
@@ -962,7 +962,7 @@ const AnalysisPage: React.FC = () => {
               <View className={styles.cardHead}>
                 <Text className={styles.cardTitle}>关键词分析</Text>
                 <Text className={styles.cardSub}>
-                  {currentHolder ? `当前客户：${currentHolder}` : '全部客户'}
+                  {currentHolder ? `当前户名：${currentHolder}` : '全部户名'}
                   {keyword ? ` · 匹配范围 ${keyword.totalScanned} 笔` : ''}
                 </Text>
               </View>
@@ -1006,11 +1006,11 @@ const AnalysisPage: React.FC = () => {
                   <View className={styles.legend}>
                     <View className={styles.legendItem}>
                       <View className={classnames(styles.dot, styles.dotIncome)} />
-                      <Text className={styles.legendText}>入账</Text>
+                      <Text className={styles.legendText}>收入</Text>
                     </View>
                     <View className={styles.legendItem}>
                       <View className={classnames(styles.dot, styles.dotExpense)} />
-                      <Text className={styles.legendText}>出款</Text>
+                      <Text className={styles.legendText}>支出</Text>
                     </View>
                   </View>
 
@@ -1022,11 +1022,11 @@ const AnalysisPage: React.FC = () => {
                       </View>
                       <View className={styles.monthGrid}>
                         <View className={styles.monthCell}>
-                          <Text className={styles.cellLabel}>入账</Text>
+                          <Text className={styles.cellLabel}>收入</Text>
                           <Text className={styles.cellIncome}>{formatMoney(item.income)}</Text>
                         </View>
                         <View className={styles.monthCell}>
-                          <Text className={styles.cellLabel}>出款</Text>
+                          <Text className={styles.cellLabel}>支出</Text>
                           <Text className={styles.cellExpense}>{formatMoney(item.expense)}</Text>
                         </View>
                       </View>
@@ -1050,7 +1050,7 @@ const AnalysisPage: React.FC = () => {
               <Text className={styles.loading}>加载中...</Text>
             ) : (
               <EmptyState
-                text={holders.length > 0 ? '该客户暂无分析数据' : '暂无可分析的流水单'}
+                text={holders.length > 0 ? '该户名暂无分析数据' : '暂无可分析的账单'}
               />
             )}
           </View>

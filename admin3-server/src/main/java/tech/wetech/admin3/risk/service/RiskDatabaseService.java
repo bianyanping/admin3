@@ -138,14 +138,14 @@ public class RiskDatabaseService {
    */
   @Transactional
   public void ensurePresets() {
-    ensureTag("FUNDER", "民间资方", RiskTag.SUBJECT_COUNTERPARTY, "warning",
-      "手工标记的民间资方/出资人", 10);
-    ensureTag("BLACKLIST_CP", "黑名单对手", RiskTag.SUBJECT_COUNTERPARTY, "danger",
-      "手工标记的高风险交易对手", 20);
-    ensureTag("CONSUMER", "消费型大众对手", RiskTag.SUBJECT_COUNTERPARTY, "info",
-      "系统规则自动标记：抖音、美团、淘宝、京东等消费平台", 90);
-    ensureTag("BLACKLIST_CUSTOMER", "黑名单客户", RiskTag.SUBJECT_CUSTOMER, "danger",
-      "手工标记的黑名单客户/户主", 10);
+    ensureTag("FUNDER", "外部出资方", RiskTag.SUBJECT_COUNTERPARTY, "warning",
+      "手工标记的外部出资方 / 资金来源方", 10);
+    ensureTag("BLACKLIST_CP", "重点关注对象", RiskTag.SUBJECT_COUNTERPARTY, "danger",
+      "手工标记的重点关注往来对象", 20);
+    ensureTag("CONSUMER", "日常消费类", RiskTag.SUBJECT_COUNTERPARTY, "info",
+      "系统规则自动标记：抖音、美团、淘宝、京东等日常消费平台", 90);
+    ensureTag("BLACKLIST_CUSTOMER", "重点关注户名", RiskTag.SUBJECT_CUSTOMER, "danger",
+      "手工标记的重点关注户名", 10);
 
     // 支付类中性名称收窄为完全匹配，避免「支付宝支付科技有限公司」「财付通支付科技有限公司」被包含规则误剔
     alignBuiltinRule("支付宝", RiskExclusionRule.MATCH_EXACT, "支付");
@@ -269,7 +269,7 @@ public class RiskDatabaseService {
       try {
         SyncResult result = transactionTemplate.execute(status -> {
           if (!acquireDbLock(lockName, 60)) {
-            throw new BusinessException(CommonResultStatus.FAIL, "交易对手数据正在重建，请稍后重试");
+            throw new BusinessException(CommonResultStatus.FAIL, "往来对象数据正在重建，请稍后重试");
           }
           TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -294,7 +294,7 @@ public class RiskDatabaseService {
     if (last != null) {
       throw last;
     }
-    throw new BusinessException(CommonResultStatus.FAIL, "交易对手数据重建失败，请稍后重试");
+    throw new BusinessException(CommonResultStatus.FAIL, "往来对象数据重建失败，请稍后重试");
   }
 
   private boolean acquireDbLock(String lockName, int timeoutSeconds) {
@@ -776,7 +776,7 @@ public class RiskDatabaseService {
   @Transactional
   public RuleView updateRule(Long id, RiskExclusionRule source) {
     RiskExclusionRule rule = exclusionRuleRepository.findById(id)
-      .orElseThrow(() -> new IllegalArgumentException("剔除规则不存在"));
+      .orElseThrow(() -> new IllegalArgumentException("过滤规则不存在"));
     String keyword = source.getKeyword() == null ? "" : source.getKeyword().trim();
     if (keyword.isEmpty()) {
       throw new IllegalArgumentException("关键词不能为空");
@@ -805,7 +805,7 @@ public class RiskDatabaseService {
   @Transactional
   public RuleView setRuleEnabled(Long id, boolean enabled) {
     RiskExclusionRule rule = exclusionRuleRepository.findById(id)
-      .orElseThrow(() -> new IllegalArgumentException("剔除规则不存在"));
+      .orElseThrow(() -> new IllegalArgumentException("过滤规则不存在"));
     rule.setEnabled(enabled);
     RiskExclusionRule saved = exclusionRuleRepository.save(rule);
     lastSyncByOrg.clear();
@@ -815,7 +815,7 @@ public class RiskDatabaseService {
   @Transactional
   public void deleteRule(Long id) {
     RiskExclusionRule rule = exclusionRuleRepository.findById(id)
-      .orElseThrow(() -> new IllegalArgumentException("剔除规则不存在"));
+      .orElseThrow(() -> new IllegalArgumentException("过滤规则不存在"));
     if (Boolean.TRUE.equals(rule.getBuiltin())) {
       throw new IllegalArgumentException("预置规则不可删除，可停用");
     }

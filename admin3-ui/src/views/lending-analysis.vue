@@ -11,7 +11,7 @@
         class="range-picker"
         clearable
       ></el-date-picker>
-      <el-select v-model="customer" placeholder="客户（户名）" class="customer-select" clearable filterable
+      <el-select v-model="customer" placeholder="户名" class="customer-select" clearable filterable
                  @change="handleCustomerChange">
         <el-option v-for="c in customerOptions" :key="c.value" :label="c.label" :value="c.value">
           <span>{{ c.label }}</span>
@@ -25,51 +25,51 @@
         :loading="refreshing"
         v-action:lending:manage
         @click="handleRefresh"
-      >重新匹配流水</el-button>
+      >重新匹配收支记录</el-button>
       <span class="match-tip" v-if="stats">
-        已扫描 {{ stats.totalTransactionCount }} 笔流水，命中 {{ stats.matchedCount }} 笔，命中率 {{ stats.hitRate }}%
+        已扫描 {{ stats.totalTransactionCount }} 笔收支记录，匹配 {{ stats.matchedCount }} 笔，匹配率 {{ stats.hitRate }}%
       </span>
     </div>
 
     <el-row :gutter="16" class="stat-row">
       <el-col :xs="12" :sm="12" :md="6">
         <div class="stat-card">
-          <div class="stat-label">收到网贷合计</div>
+          <div class="stat-label">借款到账合计</div>
           <div class="stat-value income">{{ formatMoney(stats?.totalReceived?.amount) }}</div>
           <div class="stat-sub">{{ stats?.totalReceived?.count || 0 }} 笔 · 涉及 {{ stats?.totalReceived?.platformCount || 0 }} 家</div>
         </div>
       </el-col>
       <el-col :xs="12" :sm="12" :md="6">
         <div class="stat-card">
-          <div class="stat-label">扣款网贷合计</div>
+          <div class="stat-label">还款扣款合计</div>
           <div class="stat-value expense">{{ formatMoney(stats?.totalDeducted?.amount) }}</div>
           <div class="stat-sub">{{ stats?.totalDeducted?.count || 0 }} 笔 · 涉及 {{ stats?.totalDeducted?.platformCount || 0 }} 家</div>
         </div>
       </el-col>
       <el-col :xs="12" :sm="12" :md="6">
         <div class="stat-card">
-          <div class="stat-label">命中笔数</div>
+          <div class="stat-label">匹配笔数</div>
           <div class="stat-value">{{ stats?.matchedCount || 0 }}</div>
-          <div class="stat-sub">不含不计收支的其他流水 {{ stats?.otherCount || 0 }} 笔</div>
+          <div class="stat-sub">不含不计收支的其他记录 {{ stats?.otherCount || 0 }} 笔</div>
         </div>
       </el-col>
       <el-col :xs="12" :sm="12" :md="6">
         <div class="stat-card">
-          <div class="stat-label">命中率</div>
+          <div class="stat-label">匹配率</div>
           <div class="stat-value">{{ stats?.hitRate || 0 }}%</div>
-          <div class="stat-sub">命中笔数 / 全部入库流水</div>
+          <div class="stat-sub">匹配笔数 / 全部入库记录</div>
         </div>
       </el-col>
     </el-row>
 
     <div class="card">
       <div class="card-head">
-        <span class="card-title">按客户汇总</span>
-        <span class="card-sub">点击行可按该客户筛选；未命名户主表示流水单本身没有户名</span>
+        <span class="card-title">按户名汇总</span>
+        <span class="card-sub">点击行可按该户名筛选；未命名户主表示账单本身没有户名</span>
       </div>
       <el-table :data="stats?.customers || []" border size="small" class="table"
                 row-class-name="clickable-row" @row-click="handleCustomerRowClick">
-        <el-table-column label="客户" min-width="180">
+        <el-table-column label="户名" min-width="180">
           <template #default="{ row }">
             <div>
               {{ row.accountHolder }}
@@ -78,34 +78,34 @@
             <div class="sub">{{ row.accountCount }} 个账户</div>
           </template>
         </el-table-column>
-        <el-table-column prop="matchCount" label="命中笔数" width="100" align="center"></el-table-column>
-        <el-table-column label="收到网贷" align="right" min-width="160">
+        <el-table-column prop="matchCount" label="匹配笔数" width="100" align="center"></el-table-column>
+        <el-table-column label="借款到账" align="right" min-width="160">
           <template #default="{ row }">
             <span class="income">{{ formatMoney(row.received.amount) }}</span>
             <span class="sub">（{{ row.received.count }} 笔 / {{ row.received.platformCount }} 家）</span>
           </template>
         </el-table-column>
-        <el-table-column label="扣款网贷" align="right" min-width="160">
+        <el-table-column label="还款扣款" align="right" min-width="160">
           <template #default="{ row }">
             <span class="expense">{{ formatMoney(row.deducted.amount) }}</span>
             <span class="sub">（{{ row.deducted.count }} 笔 / {{ row.deducted.platformCount }} 家）</span>
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-if="stats && stats.customers.length === 0" description="暂无命中客户"></el-empty>
+      <el-empty v-if="stats && stats.customers.length === 0" description="暂无匹配户名"></el-empty>
     </div>
 
     <div class="card">
       <div class="card-head">
-        <span class="card-title">月度网贷统计</span>
-        <span class="card-sub">收到 = 入账方向，扣款 = 出账方向；同一笔命中多个关键词时只计一次</span>
+        <span class="card-title">月度借款统计</span>
+        <span class="card-sub">借款到账 = 收入方向，还款扣款 = 支出方向；同一笔匹配多个关键词时只计一次</span>
       </div>
       <el-table :data="stats?.months || []" border size="small" class="table">
         <el-table-column type="expand">
           <template #default="{ row }">
             <div class="expand-wrap">
               <div class="expand-col">
-                <div class="expand-title income">收到网贷 · {{ row.received.platformCount }} 家</div>
+                <div class="expand-title income">借款到账 · {{ row.received.platformCount }} 家</div>
                 <div v-for="p in row.received.platforms" :key="'r' + p.platformId" class="expand-row">
                   <span>{{ p.platformName }}</span>
                   <span>{{ formatMoney(p.amount) }}（{{ p.count }} 笔）</span>
@@ -113,7 +113,7 @@
                 <div v-if="!row.received.platforms.length" class="muted">无</div>
               </div>
               <div class="expand-col">
-                <div class="expand-title expense">扣款网贷 · {{ row.deducted.platformCount }} 家</div>
+                <div class="expand-title expense">还款扣款 · {{ row.deducted.platformCount }} 家</div>
                 <div v-for="p in row.deducted.platforms" :key="'d' + p.platformId" class="expand-row">
                   <span>{{ p.platformName }}</span>
                   <span>{{ formatMoney(p.amount) }}（{{ p.count }} 笔）</span>
@@ -124,35 +124,35 @@
           </template>
         </el-table-column>
         <el-table-column prop="month" label="月份" width="110"></el-table-column>
-        <el-table-column label="收到网贷" align="right" min-width="150">
+        <el-table-column label="借款到账" align="right" min-width="150">
           <template #default="{ row }">
             <span class="income">{{ formatMoney(row.received.amount) }}</span>
             <span class="sub">（{{ row.received.count }} 笔）</span>
           </template>
         </el-table-column>
-        <el-table-column label="收到涉及平台" width="120" align="center">
+        <el-table-column label="到账涉及平台" width="120" align="center">
           <template #default="{ row }">{{ row.received.platformCount }} 家</template>
         </el-table-column>
-        <el-table-column label="扣款网贷" align="right" min-width="150">
+        <el-table-column label="还款扣款" align="right" min-width="150">
           <template #default="{ row }">
             <span class="expense">{{ formatMoney(row.deducted.amount) }}</span>
             <span class="sub">（{{ row.deducted.count }} 笔）</span>
           </template>
         </el-table-column>
-        <el-table-column label="扣款涉及平台" width="120" align="center">
+        <el-table-column label="还款涉及平台" width="120" align="center">
           <template #default="{ row }">{{ row.deducted.platformCount }} 家</template>
         </el-table-column>
         <el-table-column label="其他" width="80" align="center">
           <template #default="{ row }">{{ row.otherCount }}</template>
         </el-table-column>
       </el-table>
-      <el-empty v-if="stats && stats.months.length === 0" description="暂无命中数据，请先初始化关键词库并重新匹配"></el-empty>
+      <el-empty v-if="stats && stats.months.length === 0" description="暂无匹配数据，请先初始化关键词库并重新匹配"></el-empty>
     </div>
 
     <div class="card">
       <div class="card-head">
-        <span class="card-title">网贷命中明细</span>
-        <span class="card-sub">客户筛选见页面顶部；点击「原流水」可跳转到对应流水单明细</span>
+        <span class="card-title">借款匹配明细</span>
+        <span class="card-sub">户名筛选见页面顶部；点击「查看账单」可跳转到对应账单明细</span>
       </div>
       <div class="handle-box detail-filter">
         <el-date-picker
@@ -170,8 +170,8 @@
           </el-option>
         </el-select>
         <el-select v-model="detail.direction" placeholder="方向" class="direction-select" clearable>
-          <el-option label="收到（入账）" value="入"></el-option>
-          <el-option label="扣款（出账）" value="出"></el-option>
+          <el-option label="借款到账（收入）" value="入"></el-option>
+          <el-option label="还款扣款（支出）" value="出"></el-option>
           <el-option label="其他" value="其他"></el-option>
         </el-select>
         <el-button type="primary" :icon="Search" @click="handleSearchDetail">搜索</el-button>
@@ -179,7 +179,7 @@
 
       <el-table :data="detailRows" border size="small" class="table">
         <el-table-column prop="transDate" label="交易日期" width="110"></el-table-column>
-        <el-table-column label="客户" min-width="170">
+        <el-table-column label="户名" min-width="170">
           <template #default="{ row }">
             <div>
               {{ row.accountHolder || '未命名户主' }}
@@ -209,18 +209,18 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column prop="platformName" label="命中平台" width="120"></el-table-column>
-        <el-table-column prop="keyword" label="命中关键词" width="110"></el-table-column>
-        <el-table-column label="命中字段" width="90" align="center">
+        <el-table-column prop="platformName" label="匹配平台" width="120"></el-table-column>
+        <el-table-column prop="keyword" label="匹配关键词" width="110"></el-table-column>
+        <el-table-column label="匹配字段" width="90" align="center">
           <template #default="{ row }">{{ fieldLabel(row.matchedField) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="90" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button text type="primary" size="small" @click="goStatement(row)">原流水</el-button>
+            <el-button text type="primary" size="small" @click="goStatement(row)">查看账单</el-button>
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-if="detailRows.length === 0" description="暂无命中明细"></el-empty>
+      <el-empty v-if="detailRows.length === 0" description="暂无匹配明细"></el-empty>
 
       <div class="pagination">
         <el-pagination
@@ -407,7 +407,7 @@ const handlePageChange = (page: number) => {
 
 const handleRefresh = () => {
   ElMessageBox.confirm(
-    '将按当前启用的关键词库重新扫描全部流水，只重建命中记录，不会修改流水数据。是否继续？',
+    '将按当前启用的关键词库重新扫描全部收支记录，只重建匹配记录，不会修改账单数据。是否继续？',
     '重新匹配',
     {type: 'warning'}
   ).then(() => {
@@ -416,7 +416,7 @@ const handleRefresh = () => {
       .then((res) => {
         const r = res.data;
         ElMessage.success(
-          `匹配完成：扫描 ${r.scannedCount} 笔，命中 ${r.matchedCount} 笔（收 ${r.incomeCount} / 支 ${r.expenseCount} / 其他 ${r.otherCount}），耗时 ${r.elapsedMs} ms`
+          `匹配完成：扫描 ${r.scannedCount} 笔，匹配 ${r.matchedCount} 笔（收入 ${r.incomeCount} / 支出 ${r.expenseCount} / 其他 ${r.otherCount}），耗时 ${r.elapsedMs} ms`
         );
         loadStats();
         loadDetail();

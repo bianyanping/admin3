@@ -2,34 +2,34 @@
   <div class="page">
     <div class="risk-head">
       <div class="risk-head-main">
-        <span class="risk-title">风险数据库</span>
+        <span class="risk-title">个人标记库</span>
         <span class="card-sub" v-if="summary && canViewCounterparty">
-          交易对手主数据由 {{ summary.counterpartyTotal }} 条对手沉淀 · 消费型剔除
-          {{ summary.consumerCount }} 条 · 客户 {{ summary.customerCount }} 户
-          <template v-if="summary.syncTime"> · 沉淀时间 {{ summary.syncTime }}</template>
+          往来对象由 {{ summary.counterpartyTotal }} 条记录收录 · 日常消费类过滤
+          {{ summary.consumerCount }} 条 · 户名 {{ summary.customerCount }} 个
+          <template v-if="summary.syncTime"> · 收录时间 {{ summary.syncTime }}</template>
         </span>
       </div>
-      <el-button v-if="canManageCounterparty" :icon="RefreshRight" :loading="syncing" @click="handleSync">重建对手库</el-button>
+      <el-button v-if="canManageCounterparty" :icon="RefreshRight" :loading="syncing" @click="handleSync">重建对象名录</el-button>
     </div>
 
     <el-tabs v-model="activeTab" class="risk-tabs" @tab-change="onTabChange">
-      <!-- ==================== ① 资方数据库 ==================== -->
-      <el-tab-pane v-if="canViewFunder" label="资方数据库" name="funder">
+      <!-- ==================== ① 出资方名录 ==================== -->
+      <el-tab-pane v-if="canViewFunder" label="出资方名录" name="funder">
         <div class="handle-box">
           <el-input
             v-model="funderQuery.keyword"
-            placeholder="对手名称 / 卡号"
+            placeholder="往来对象名称 / 卡号"
             class="handle-input"
             clearable
             @keyup.enter="searchFunders"
           ></el-input>
           <el-button type="primary" :icon="Search" @click="searchFunders">搜索</el-button>
-          <el-button v-if="canViewCounterparty" type="warning" :icon="Pointer" @click="goCounterparty">去交易对手库标记</el-button>
-          <span class="card-sub">共 {{ funderTotal }} 个民间资方（手工标记）</span>
+          <el-button v-if="canViewCounterparty" type="warning" :icon="Pointer" @click="goCounterparty">去往来对象名录标记</el-button>
+          <span class="card-sub">共 {{ funderTotal }} 个外部出资方（手工标记）</span>
         </div>
 
         <el-table :data="funderRows" border size="small" class="table" v-loading="funderLoading">
-          <el-table-column label="对手名称" min-width="200">
+          <el-table-column label="往来对象名称" min-width="200">
             <template #default="{ row }">
               <span class="name-line">{{ row.displayName }}</span>
               <RiskTags :tags="row.tags" />
@@ -41,7 +41,7 @@
             </template>
           </el-table-column>
           <el-table-column prop="txnCount" label="笔数" width="80" align="right"></el-table-column>
-          <el-table-column label="转入 / 转出" min-width="150" align="right">
+          <el-table-column label="收入 / 支出" min-width="150" align="right">
             <template #default="{ row }">
               <div class="income">{{ formatMoney(row.incomeTotal) }}（{{ row.incomeCount }} 笔）</div>
               <div class="expense">{{ formatMoney(row.expenseTotal) }}（{{ row.expenseCount }} 笔）</div>
@@ -52,14 +52,14 @@
           </el-table-column>
           <el-table-column label="操作" width="100" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button v-if="canManageFunder" text type="danger" size="small" @click="handleUnmarkFunder(row)">解除资方</el-button>
+              <el-button v-if="canManageFunder" text type="danger" size="small" @click="handleUnmarkFunder(row)">解除出资方</el-button>
               <span v-else class="muted">--</span>
             </template>
           </el-table-column>
         </el-table>
         <el-empty
           v-if="!funderLoading && funderRows.length === 0"
-          description="暂无民间资方；可在「交易对手数据库」页对任意对手打「民间资方」标签"
+          description="暂无外部出资方；可在「往来对象名录」页对任意往来对象打「外部出资方」标记"
         ></el-empty>
 
         <div class="pagination">
@@ -74,33 +74,33 @@
         </div>
       </el-tab-pane>
 
-      <!-- ==================== ② 黑名单数据库 ==================== -->
-      <el-tab-pane v-if="canViewBlacklist" label="黑名单数据库" name="blacklist">
+      <!-- ==================== ② 重点关注名单 ==================== -->
+      <el-tab-pane v-if="canViewBlacklist" label="重点关注名单" name="blacklist">
         <div class="handle-box">
           <el-input
             v-model="customerKeyword"
-            placeholder="客户 / 户主名称"
+            placeholder="户名"
             class="handle-input"
             clearable
             @keyup.enter="loadCustomers"
           ></el-input>
           <el-button type="primary" :icon="Search" @click="loadCustomers">搜索</el-button>
           <span class="card-sub">
-            共 {{ customers.length }} 个客户 · 黑名单 {{ blacklistCount }} 个 ·
-            主体是客户/户主，不是交易对手
+            共 {{ customers.length }} 个户名 · 重点关注 {{ blacklistCount }} 个 ·
+            标记对象是户名，不是往来对象
           </span>
         </div>
 
         <el-table :data="customers" border size="small" class="table" v-loading="customerLoading">
-          <el-table-column label="客户名" min-width="200">
+          <el-table-column label="户名" min-width="200">
             <template #default="{ row }">
               <span class="name-line">{{ row.name }}</span>
               <RiskTags :tags="row.tags" />
             </template>
           </el-table-column>
           <el-table-column prop="accountCount" label="账户数" width="90" align="right"></el-table-column>
-          <el-table-column prop="statementCount" label="流水单数" width="100" align="right"></el-table-column>
-          <el-table-column prop="transactionCount" label="流水笔数" width="100" align="right"></el-table-column>
+          <el-table-column prop="statementCount" label="账单数" width="100" align="right"></el-table-column>
+          <el-table-column prop="transactionCount" label="明细笔数" width="100" align="right"></el-table-column>
           <el-table-column label="账期" min-width="190">
             <template #default="{ row }">{{ row.firstDate || '--' }} ~ {{ row.lastDate || '--' }}</template>
           </el-table-column>
@@ -113,43 +113,43 @@
                   type="danger"
                   size="small"
                   @click="markCustomer(row)"
-                >标记黑名单</el-button>
+                >标记重点关注</el-button>
                 <el-button v-else text type="primary" size="small" @click="unmarkCustomer(row)">解除</el-button>
               </template>
               <span v-else class="muted">--</span>
             </template>
           </el-table-column>
         </el-table>
-        <el-empty v-if="!customerLoading && customers.length === 0" description="暂无客户数据"></el-empty>
+        <el-empty v-if="!customerLoading && customers.length === 0" description="暂无户名数据"></el-empty>
       </el-tab-pane>
 
-      <!-- ==================== ③ 交易对手数据库 ==================== -->
-      <el-tab-pane v-if="canViewCounterparty" label="交易对手数据库" name="counterparty">
+      <!-- ==================== ③ 往来对象名录 ==================== -->
+      <el-tab-pane v-if="canViewCounterparty" label="往来对象名录" name="counterparty">
         <el-row :gutter="12" class="risk-stats" v-if="summary">
           <el-col :xs="12" :sm="12" :md="6">
             <div class="stat-card">
-              <div class="stat-label">沉淀对手</div>
+              <div class="stat-label">收录对象</div>
               <div class="stat-value">{{ summary.counterpartyTotal }}</div>
               <div class="stat-sub">名称 + 卡号/账号，按名称归并</div>
             </div>
           </el-col>
           <el-col :xs="12" :sm="12" :md="6">
             <div class="stat-card">
-              <div class="stat-label">保留对手</div>
+              <div class="stat-label">保留对象</div>
               <div class="stat-value income">{{ summary.keptCount }}</div>
               <div class="stat-sub">个人 / 公司类名称</div>
             </div>
           </el-col>
           <el-col :xs="12" :sm="12" :md="6">
             <div class="stat-card">
-              <div class="stat-label">消费型已剔除</div>
+              <div class="stat-label">日常消费类已过滤</div>
               <div class="stat-value expense">{{ summary.consumerCount }}</div>
-              <div class="stat-sub">涉及 {{ summary.consumerTxnCount }} 笔流水</div>
+              <div class="stat-sub">涉及 {{ summary.consumerTxnCount }} 笔记录</div>
             </div>
           </el-col>
           <el-col :xs="12" :sm="12" :md="6">
             <div class="stat-card">
-              <div class="stat-label">剔除规则</div>
+              <div class="stat-label">过滤规则</div>
               <div class="stat-value">{{ summary.ruleCount }}</div>
               <div class="stat-sub">关键词 / 名单，可增删启停</div>
             </div>
@@ -158,7 +158,7 @@
 
         <div class="exclude-bar" v-if="summary">
           <div class="exclude-line">
-            <span class="exclude-label">剔除规则</span>
+            <span class="exclude-label">过滤规则</span>
             <el-tag
               v-for="rule in summary.rules.slice(0, 8)"
               :key="rule.keyword + rule.matchType"
@@ -167,10 +167,10 @@
               class="rule-chip"
               disable-transitions
             >{{ rule.keyword }}<span class="chip-count">{{ rule.count }}</span></el-tag>
-            <span class="muted" v-if="summary.rules.length === 0">未配置剔除规则</span>
+            <span class="muted" v-if="summary.rules.length === 0">未配置过滤规则</span>
           </div>
           <div class="exclude-line">
-            <span class="exclude-label">剔除示例</span>
+            <span class="exclude-label">过滤示例</span>
             <span class="card-sub">{{ summary.consumerSamples.join('、') || '--' }}</span>
             <el-button
               v-if="canManageCounterparty"
@@ -180,7 +180,7 @@
               class="rule-config-btn"
               @click="openRuleDrawer"
             >
-              剔除规则配置
+              过滤规则配置
             </el-button>
           </div>
         </div>
@@ -188,13 +188,13 @@
         <div class="handle-box">
           <el-input
             v-model="cpQuery.keyword"
-            placeholder="对手名称 / 卡号"
+            placeholder="往来对象名称 / 卡号"
             class="handle-input"
             clearable
             @keyup.enter="searchCounterparties"
           ></el-input>
           <el-select v-model="cpQuery.consumer" class="handle-select" @change="searchCounterparties">
-            <el-option label="仅看保留对手" value="EXCLUDE"></el-option>
+            <el-option label="仅看保留对象" value="EXCLUDE"></el-option>
             <el-option label="全部（含消费型）" value="INCLUDE"></el-option>
             <el-option label="仅看消费型" value="ONLY"></el-option>
           </el-select>
@@ -210,7 +210,7 @@
           v-loading="cpLoading"
           @sort-change="onSortChange"
         >
-          <el-table-column label="对手名称" min-width="210">
+          <el-table-column label="往来对象名称" min-width="210">
             <template #default="{ row }">
               <span class="name-line">{{ row.displayName }}</span>
               <RiskTags :tags="row.tags" />
@@ -226,13 +226,13 @@
             </template>
           </el-table-column>
           <el-table-column prop="txnCount" label="笔数" width="82" align="right" sortable="custom"></el-table-column>
-          <el-table-column prop="incomeTotal" label="转入" width="130" align="right" sortable="custom">
+          <el-table-column prop="incomeTotal" label="收入" width="130" align="right" sortable="custom">
             <template #default="{ row }">
               <div class="income">{{ formatMoney(row.incomeTotal) }}</div>
               <div class="sub">{{ row.incomeCount }} 笔</div>
             </template>
           </el-table-column>
-          <el-table-column prop="expenseTotal" label="转出" width="130" align="right" sortable="custom">
+          <el-table-column prop="expenseTotal" label="支出" width="130" align="right" sortable="custom">
             <template #default="{ row }">
               <div class="expense">{{ formatMoney(row.expenseTotal) }}</div>
               <div class="sub">{{ row.expenseCount }} 笔</div>
@@ -241,7 +241,7 @@
           <el-table-column prop="lastDate" label="最近往来" width="110" sortable="custom">
             <template #default="{ row }">{{ row.lastDate || '--' }}</template>
           </el-table-column>
-          <el-table-column label="标签操作" min-width="190" align="center" fixed="right">
+          <el-table-column label="标记操作" min-width="190" align="center" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="canManageFunder"
@@ -249,19 +249,19 @@
                 size="small"
                 :type="hasTag(row.tags, 'FUNDER') ? 'warning' : 'primary'"
                 @click="toggleCpTag(row, 'FUNDER')"
-              >{{ hasTag(row.tags, 'FUNDER') ? '取消资方' : '标记资方' }}</el-button>
+              >{{ hasTag(row.tags, 'FUNDER') ? '取消出资方' : '标记出资方' }}</el-button>
               <el-button
                 v-if="canManageCounterparty"
                 text
                 size="small"
                 :type="hasTag(row.tags, 'BLACKLIST_CP') ? 'danger' : 'primary'"
                 @click="toggleCpTag(row, 'BLACKLIST_CP')"
-              >{{ hasTag(row.tags, 'BLACKLIST_CP') ? '取消黑名单' : '黑名单' }}</el-button>
+              >{{ hasTag(row.tags, 'BLACKLIST_CP') ? '取消关注' : '重点关注' }}</el-button>
               <span v-if="!canManageFunder && !canManageCounterparty" class="muted">--</span>
             </template>
           </el-table-column>
         </el-table>
-        <el-empty v-if="!cpLoading && cpRows.length === 0" description="暂无匹配的交易对手"></el-empty>
+        <el-empty v-if="!cpLoading && cpRows.length === 0" description="暂无匹配的往来对象"></el-empty>
 
         <div class="pagination">
           <el-pagination
@@ -276,13 +276,13 @@
       </el-tab-pane>
     </el-tabs>
 
-    <!-- 剔除规则配置 -->
-    <el-drawer v-model="ruleDrawer" title="消费型对手剔除规则" size="680px">
+    <!-- 过滤规则配置 -->
+    <el-drawer v-model="ruleDrawer" title="日常消费类对象过滤规则" size="680px">
       <div class="rule-drawer">
         <div class="handle-box">
           <el-button type="primary" size="small" :icon="Plus" @click="openRuleForm(null)">新增规则</el-button>
           <span class="card-sub">
-            包含=名称含关键词即剔除；完全一致=仅剔除同名对手（如「京东」保留「京东物流运输有限公司」）
+            包含=名称含关键词即过滤；完全一致=仅过滤同名对象（如「京东」保留「京东物流运输有限公司」）
           </span>
         </div>
         <el-table :data="rules" border size="small" class="table">
@@ -310,7 +310,7 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="ruleDialog" :title="ruleForm.id ? '编辑剔除规则' : '新增剔除规则'" width="480px">
+    <el-dialog v-model="ruleDialog" :title="ruleForm.id ? '编辑过滤规则' : '新增过滤规则'" width="480px">
       <el-form :model="ruleForm" label-width="90px">
         <el-form-item label="关键词" required>
           <el-input v-model="ruleForm.keyword" maxlength="128" placeholder="如：抖音、美团、京东"></el-input>
@@ -620,7 +620,7 @@ const handleSync = () => {
   syncing.value = true;
   syncRiskCounterparties()
     .then(() => {
-      ElMessage.success('交易对手库已重建');
+      ElMessage.success('对象名录已重建');
       loadTab(activeTab.value);
     })
     .finally(() => {
@@ -629,10 +629,10 @@ const handleSync = () => {
 };
 
 const handleUnmarkFunder = (row: CounterpartyRow) => {
-  ElMessageBox.confirm(`确认取消「${row.displayName}」的民间资方标记？`, '取消标记', {type: 'warning'})
+  ElMessageBox.confirm(`确认取消「${row.displayName}」的外部出资方标记？`, '取消标记', {type: 'warning'})
     .then(() => unlinkRiskTag('COUNTERPARTY', row.displayName, 'FUNDER'))
     .then(() => {
-      ElMessage.success('已取消资方标记');
+      ElMessage.success('已取消出资方标记');
       loadFunders();
       loadSummary();
     })
@@ -663,7 +663,7 @@ const markCustomer = (row: CustomerRow) => {
   linkRiskTag('CUSTOMER', row.name, 'BLACKLIST_CUSTOMER')
     .then((res: any) => {
       row.tags = res.data || row.tags;
-      ElMessage.success('已标记黑名单客户');
+      ElMessage.success('已标记重点关注户名');
       loadSummary();
     })
     .catch(() => {
@@ -671,11 +671,11 @@ const markCustomer = (row: CustomerRow) => {
 };
 
 const unmarkCustomer = (row: CustomerRow) => {
-  ElMessageBox.confirm(`确认解除「${row.name}」的黑名单标记？`, '解除黑名单', {type: 'warning'})
+  ElMessageBox.confirm(`确认解除「${row.name}」的重点关注标记？`, '解除重点关注', {type: 'warning'})
     .then(() => unlinkRiskTag('CUSTOMER', row.name, 'BLACKLIST_CUSTOMER'))
     .then(() => {
       row.tags = (row.tags || []).filter((tag) => tag.code !== 'BLACKLIST_CUSTOMER');
-      ElMessage.success('已解除黑名单');
+      ElMessage.success('已解除重点关注');
       loadSummary();
     })
     .catch(() => {
@@ -714,7 +714,7 @@ const saveRule = () => {
     : createExclusionRule(payload);
   request
     .then(() => {
-      ElMessage.success('已保存，对手库将按新规则重建');
+      ElMessage.success('已保存，对象名录将按新规则重建');
       ruleDialog.value = false;
       loadRules();
       loadSummary();
@@ -729,7 +729,7 @@ const toggleRule = (row: ExclusionRule, enabled: boolean) => {
   setExclusionRuleEnabled(row.id, enabled)
     .then(() => {
       row.enabled = enabled;
-      ElMessage.success(enabled ? '已启用' : '已停用，对手库将按新规则重建');
+      ElMessage.success(enabled ? '已启用' : '已停用，对象名录将按新规则重建');
       loadSummary();
       loadCounterparties();
     })
@@ -738,7 +738,7 @@ const toggleRule = (row: ExclusionRule, enabled: boolean) => {
 };
 
 const removeRule = (row: ExclusionRule) => {
-  ElMessageBox.confirm(`确认删除剔除规则「${row.keyword}」？`, '删除规则', {type: 'warning'})
+  ElMessageBox.confirm(`确认删除过滤规则「${row.keyword}」？`, '删除规则', {type: 'warning'})
     .then(() => deleteExclusionRule(row.id))
     .then(() => {
       ElMessage.success('已删除');

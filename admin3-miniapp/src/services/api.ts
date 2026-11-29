@@ -1350,7 +1350,7 @@ async function pollImportTask(
     await delay(IMPORT_POLL_INTERVAL_MS);
   }
   throw finalError(
-    `[解析超时] 解析超过 ${IMPORT_POLL_TIMEOUT_MS / 60000} 分钟仍未完成，请稍后在流水列表确认结果，或重新上传`
+    `[解析超时] 解析超过 ${IMPORT_POLL_TIMEOUT_MS / 60000} 分钟仍未完成，请稍后在账单列表确认结果，或重新上传`
   );
 }
 

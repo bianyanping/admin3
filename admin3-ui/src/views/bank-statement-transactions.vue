@@ -19,7 +19,7 @@
     <RiskAlertPanel :summary="riskSummary" />
 
     <div class="handle-box">
-      <el-select v-model="query.direction" placeholder="借贷方向" class="handle-select" clearable>
+      <el-select v-model="query.direction" placeholder="收支方向" class="handle-select" clearable>
         <el-option label="收入" value="入"></el-option>
         <el-option label="支出" value="出"></el-option>
       </el-select>
@@ -64,7 +64,7 @@
             <template #content>
               <div class="risk-tip">
                 <div class="risk-tip-title">{{ riskMarks[row.id].hint }}</div>
-                <div class="risk-tip-sub">命中库：{{ riskMarks[row.id].libraryLabel }}</div>
+                <div class="risk-tip-sub">匹配名单：{{ riskMarks[row.id].libraryLabel }}</div>
                 <div class="risk-tip-sub">
                   对方名称：{{ riskMarks[row.id].targetName }}（{{ riskMarks[row.id].nameMatched ? '一致' : '不一致' }}）
                 </div>
@@ -96,7 +96,7 @@
              :class="riskMarks[row.id].matchType === 'NAME_ACCOUNT' ? 'card-risk--both' : 'card-risk--name'">
           <b>{{ riskBadge(riskMarks[row.id]) }}</b> · {{ riskMarks[row.id].hint }}
           <div class="risk-tip-sub">
-            命中库：{{ riskMarks[row.id].libraryLabel }} · 名称{{ riskMarks[row.id].nameMatched ? '一致' : '不一致' }} ·
+            匹配名单：{{ riskMarks[row.id].libraryLabel }} · 名称{{ riskMarks[row.id].nameMatched ? '一致' : '不一致' }} ·
             卡号{{ riskMarks[row.id].accountMatched ? '一致' : '未匹配' }}
           </div>
         </div>
@@ -113,7 +113,7 @@
         <div class="card-row" v-if="row.remark"><span class="k">备注</span><span class="v">{{ row.remark }}</span></div>
         <div class="card-row" v-if="row.channel"><span class="k">渠道</span><span class="v">{{ row.channel }}</span></div>
       </div>
-      <el-empty v-if="tableData.length === 0" description="暂无交易明细"></el-empty>
+      <el-empty v-if="tableData.length === 0" description="暂无收支明细"></el-empty>
     </div>
 
     <div class="pagination">
@@ -257,7 +257,7 @@ const riskCardClass = (row: any) => {
 };
 
 const riskBadge = (mark: RiskAlertMark) =>
-  mark.library === 'FUNDER' ? '资方' : '黑名单';
+  mark.library === 'FUNDER' ? '出资方' : '重点关注';
 
 const handleSearch = () => {
   query.pageIndex = 1;
@@ -270,7 +270,7 @@ const handlePageChange = (val: number) => {
 
 const handleExport = () => {
   exportTransactions(id).then((res: any) => {
-    saveBlob(res, `${statement.value?.bankName || '流水'}_明细.csv`);
+    saveBlob(res, `${statement.value?.bankName || '账单'}_收支明细.csv`);
     ElMessage.success('导出成功');
   }).catch(() => {
     // 错误提示已由请求拦截器统一弹出

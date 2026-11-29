@@ -155,7 +155,7 @@ const MinePage: React.FC = () => {
   const handleAbout = () => {
     Taro.showModal({
       title: '关于',
-      content: '账单流水分析系统小程序\n版本 1.0.0\n支持流水单查询、收支分析与大额流水监控。',
+      content: '个人收支记账工具小程序\n版本 1.0.0\n支持账单查询、收支分析与大额收支提醒。',
       showCancel: false,
       confirmColor: '#165dff'
     });
@@ -184,7 +184,7 @@ const MinePage: React.FC = () => {
         <View className={styles.overviewHead}>
           <Text className={styles.overviewTitle}>数据概览</Text>
           {overview && overview.statementCount > 0 ? (
-            <Text className={styles.overviewHint}>共 {overview.statementCount} 份流水单</Text>
+            <Text className={styles.overviewHint}>共 {overview.statementCount} 份账单</Text>
           ) : null}
         </View>
 
@@ -195,13 +195,13 @@ const MinePage: React.FC = () => {
             <Text className={styles.retryText}>汇总加载失败，点击重试</Text>
           </View>
         ) : !hasData ? (
-          <Text className={styles.overviewStatus}>暂无流水数据，上传对账单后这里会自动汇总</Text>
+          <Text className={styles.overviewStatus}>暂无收支数据，上传账单后这里会自动汇总</Text>
         ) : overview ? (
           <>
             <View className={styles.metricRow}>
               <View className={styles.metricItem}>
                 <Text className={styles.metricValue}>{overview.statementCount}</Text>
-                <Text className={styles.metricLabel}>流水单</Text>
+                <Text className={styles.metricLabel}>账单</Text>
               </View>
               <View className={styles.metricItem}>
                 <Text className={styles.metricValue}>
@@ -249,12 +249,12 @@ const MinePage: React.FC = () => {
           <Text className={styles.infoValue}>{profile?.lastLoginTime || '--'}</Text>
         </View>
         <Text className={styles.tipText}>
-          仅统计你当前可查看的流水单。
+          仅统计你当前可查看的账单。
         </Text>
         {overview && overview.statementCount > 0 && overview.partial ? (
           <Text className={styles.tipText}>
             当前已汇总前 {overview.fetchedCount} 份（共 {overview.statementCount} 份），
-            除流水单数外的指标仅代表已汇总部分。
+            除账单数外的指标仅代表已汇总部分。
           </Text>
         ) : null}
       </View>

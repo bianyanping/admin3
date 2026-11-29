@@ -115,8 +115,8 @@ const StatementsPage: React.FC = () => {
   const handleDelete = useCallback(
     async (statement: Statement) => {
       const res = await Taro.showModal({
-        title: '删除流水单',
-        content: `确定删除「${statement.accountHolder}」${statement.bankName} ${statement.startDate} ~ ${statement.endDate} 的流水单吗？关联交易明细会一并删除，且不可恢复。`,
+        title: '删除账单',
+        content: `确定删除「${statement.accountHolder}」${statement.bankName} ${statement.startDate} ~ ${statement.endDate} 的账单吗？关联收支明细会一并删除，且不可恢复。`,
         confirmText: '删除',
         confirmColor: '#f53f3f'
       });
@@ -244,9 +244,9 @@ const StatementsPage: React.FC = () => {
           onClick={() => Taro.navigateTo({ url: '/pages/analysis/index' })}
         >
           <View className={styles.analysisEntryLeft}>
-            <Text className={styles.analysisEntryTitle}>流水单分析</Text>
+            <Text className={styles.analysisEntryTitle}>收支分析</Text>
             <Text className={styles.analysisEntryDesc}>
-              按客户汇总总入账/出款、账户概览、往来对手与关键词命中
+              按户名汇总总收入/支出、账户概览、往来对象与关键词匹配
             </Text>
           </View>
           <Text className={styles.analysisEntryArrow}>›</Text>
@@ -315,7 +315,7 @@ const StatementsPage: React.FC = () => {
       </View>
 
       <View className={styles.summary}>
-        <Text className={styles.summaryText}>共 {total} 份流水单</Text>
+        <Text className={styles.summaryText}>共 {total} 份账单</Text>
       </View>
 
       <View className={styles.list}>
@@ -330,7 +330,7 @@ const StatementsPage: React.FC = () => {
         ))}
       </View>
 
-      {!loading && list.length === 0 ? <EmptyState text="没有找到匹配的流水单" /> : null}
+      {!loading && list.length === 0 ? <EmptyState text="没有找到匹配的账单" /> : null}
       {loading ? <Text className={styles.loadingText}>加载中...</Text> : null}
       {!loading && list.length > 0 && finishedRef.current ? (
         <Text className={styles.loadingText}>没有更多了</Text>

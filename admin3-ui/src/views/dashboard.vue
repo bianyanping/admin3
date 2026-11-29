@@ -3,8 +3,8 @@
     <!-- 筛选栏 -->
     <el-card shadow="never" class="filter-card">
       <div class="filter-bar">
-        <span class="filter-label">客户</span>
-        <el-select v-model="accountHolder" clearable placeholder="全部客户" class="filter-select" @change="load">
+        <span class="filter-label">户名</span>
+        <el-select v-model="accountHolder" clearable placeholder="全部户名" class="filter-select" @change="load">
           <el-option v-for="h in holders" :key="h" :label="h" :value="h"></el-option>
         </el-select>
         <span class="filter-label">时间范围</span>
@@ -23,7 +23,7 @@
     <el-row :gutter="16">
       <el-col :xs="24" :sm="24" :md="8">
         <el-card shadow="hover" class="panel">
-          <template #header><span class="panel-title">核心业务指标</span></template>
+          <template #header><span class="panel-title">收支概览</span></template>
           <div class="kpi-grid">
             <div class="kpi">
               <div class="kpi-num">{{ stats.totalCount }}</div>
@@ -39,7 +39,7 @@
             </div>
             <div class="kpi">
               <div class="kpi-num warn">{{ stats.anomalyCount }}</div>
-              <div class="kpi-label">异常笔数（≥{{ shortMoney(stats.anomalyThreshold) }}）</div>
+              <div class="kpi-label">大额笔数（≥{{ shortMoney(stats.anomalyThreshold) }}）</div>
             </div>
           </div>
           <div class="kpi-extra">
@@ -52,11 +52,11 @@
         <el-card shadow="hover" class="panel">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">资金收支趋势分析</span>
+              <span class="panel-title">收支趋势分析</span>
               <span class="panel-sub">近 {{ days }} 天 · 单位：元</span>
             </div>
           </template>
-          <div v-if="daily.length === 0" class="empty-tip">当前范围内暂无流水数据</div>
+          <div v-if="daily.length === 0" class="empty-tip">当前范围内暂无收支记录</div>
           <schart v-else :key="'trend-' + trendKey" canvasId="trendChart" :options="trendOptions" class="chart"></schart>
         </el-card>
       </el-col>
@@ -66,7 +66,7 @@
     <el-row :gutter="16">
       <el-col :xs="24" :sm="24" :md="8">
         <el-card shadow="hover" class="panel">
-          <template #header><span class="panel-title">流水构成占比</span></template>
+          <template #header><span class="panel-title">收支构成占比</span></template>
           <div v-if="categories.length === 0" class="empty-tip">暂无数据</div>
           <div v-for="c in categories" :key="c.name" class="cat-item">
             <div class="cat-line">
@@ -86,7 +86,7 @@
         <el-card shadow="hover" class="panel">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">最近大额流水动态</span>
+              <span class="panel-title">最近大额收支</span>
               <span class="panel-sub">金额 ≥ {{ shortMoney(stats.anomalyThreshold) }}，点击可查看明细</span>
             </div>
           </template>
@@ -104,7 +104,7 @@
               </template>
             </el-table-column>
             <el-table-column prop="summary" label="摘要" min-width="120" show-overflow-tooltip></el-table-column>
-            <template #empty>当前范围内没有大额流水</template>
+            <template #empty>当前范围内没有大额收支</template>
           </el-table>
         </el-card>
       </el-col>
@@ -127,7 +127,7 @@
         <el-card shadow="hover" class="panel">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">交易对手金额 TOP 10</span>
+              <span class="panel-title">往来对象金额 TOP 10</span>
               <span class="panel-sub">按累计交易金额排序</span>
             </div>
           </template>

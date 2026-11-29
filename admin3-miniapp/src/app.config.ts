@@ -19,7 +19,7 @@ export default defineAppConfig({
   window: {
     backgroundTextStyle: 'light',
     navigationBarBackgroundColor: '#165dff',
-    navigationBarTitleText: '账单流水分析',
+    navigationBarTitleText: '个人收支记账',
     navigationBarTextStyle: 'white',
     backgroundColor: '#f5f6f7'
   },
@@ -37,7 +37,7 @@ export default defineAppConfig({
       },
       {
         pagePath: 'pages/statements/index',
-        text: '流水',
+        text: '账单',
         iconPath: 'assets/tabbar/receipt.png',
         selectedIconPath: 'assets/tabbar/receipt-selected.png'
       },

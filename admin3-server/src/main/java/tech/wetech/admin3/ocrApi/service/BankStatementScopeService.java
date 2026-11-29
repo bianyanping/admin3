@@ -111,7 +111,7 @@ public class BankStatementScopeService {
    */
   public void requireVisible(Long userId, BankStatement statement) {
     if (!visible(userId, statement)) {
-      throw new BusinessException(CommonResultStatus.FAIL, "无权访问该流水单");
+      throw new BusinessException(CommonResultStatus.FAIL, "无权访问该账单");
     }
   }
 

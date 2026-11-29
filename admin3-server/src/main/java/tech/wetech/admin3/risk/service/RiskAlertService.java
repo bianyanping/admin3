@@ -147,10 +147,10 @@ public class RiskAlertService {
   private List<BankStatement> resolveScope(Long userId, String scope, Long statementId, String accountHolder) {
     if ("STATEMENT".equals(scope)) {
       if (statementId == null) {
-        throw new BusinessException(CommonResultStatus.PARAM_ERROR, "缺少流水单 id");
+        throw new BusinessException(CommonResultStatus.PARAM_ERROR, "缺少账单 id");
       }
       BankStatement statement = statementRepository.findById(statementId)
-        .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+        .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
       scopeService.requireVisible(userId, statement);
       return List.of(statement);
     }
@@ -271,17 +271,17 @@ public class RiskAlertService {
     List<Target> targets = new ArrayList<>();
     for (String key : blacklistCpKeys) {
       CpInfo info = counterparties.get(key);
-      targets.add(new Target(LIB_BLACKLIST_CP, "黑名单对手", displayOf(info, key),
+      targets.add(new Target(LIB_BLACKLIST_CP, "重点关注对象", displayOf(info, key),
         key, info == null ? Set.of() : Set.copyOf(info.accounts)));
     }
     for (String key : blacklistCustomerKeys) {
       CustomerAgg agg = customers.get(key);
-      targets.add(new Target(LIB_BLACKLIST_CUSTOMER, "黑名单客户", displayOf(agg, key),
+      targets.add(new Target(LIB_BLACKLIST_CUSTOMER, "重点关注户名", displayOf(agg, key),
         key, agg == null ? Set.of() : Set.copyOf(agg.accounts)));
     }
     for (String key : funderKeys) {
       CpInfo info = counterparties.get(key);
-      targets.add(new Target(LIB_FUNDER, "民间资方", displayOf(info, key),
+      targets.add(new Target(LIB_FUNDER, "外部出资方", displayOf(info, key),
         key, info == null ? Set.of() : Set.copyOf(info.accounts)));
     }
     return new Index(targets);
@@ -453,7 +453,7 @@ public class RiskAlertService {
       sb.append("，").append(date);
     }
     if (direction != null && !direction.isBlank()) {
-      sb.append(" ").append("入".equals(direction) ? "入账" : "出".equals(direction) ? "出账" : direction);
+      sb.append(" ").append("入".equals(direction) ? "收入" : "出".equals(direction) ? "支出" : direction);
     }
     if (amount != null) {
       sb.append(" ").append(String.format(Locale.CHINA, "%,.2f", amount.abs())).append(" 元");
@@ -463,8 +463,8 @@ public class RiskAlertService {
 
   private String shortLabel(String library) {
     return switch (library) {
-      case LIB_FUNDER -> "资方";
-      case LIB_BLACKLIST_CP, LIB_BLACKLIST_CUSTOMER -> "黑名单";
+      case LIB_FUNDER -> "出资方";
+      case LIB_BLACKLIST_CP, LIB_BLACKLIST_CUSTOMER -> "重点关注";
       default -> "";
     };
   }

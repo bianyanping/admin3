@@ -218,7 +218,7 @@ public class BankStatementController {
   @RequiresPermissions("bankStatement:upload")
   public ResponseEntity<BankStatement> update(@PathVariable Long id, @RequestBody @Valid StatementRequest request) {
     BankStatement statement = bankStatementRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
     applyRequest(statement, request);
     return ResponseEntity.ok(bankStatementRepository.save(statement));
@@ -232,7 +232,7 @@ public class BankStatementController {
   @Transactional
   public ResponseEntity<Void> delete(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
     shareRepository.deleteByStatementId(id);
     lendingMatchRepository.deleteByStatementId(id);
@@ -412,7 +412,7 @@ public class BankStatementController {
     }
     List<Long> visibleIds = visibleStatementIds(currentUserId());
     if (visibleIds.isEmpty()) {
-      throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "暂无可见的流水数据");
+      throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "暂无可见的收支数据");
     }
 
     Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
@@ -420,7 +420,7 @@ public class BankStatementController {
       .filter(s -> s.getAccountHolder() != null && s.getAccountHolder().trim().equals(holder))
       .toList();
     if (statements.isEmpty()) {
-      throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "未找到该户名的流水单");
+      throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "未找到该户名的账单");
     }
 
     List<Long> ids = statements.stream().map(BankStatement::getId).toList();
@@ -660,7 +660,7 @@ public class BankStatementController {
 
     String key = normalizeCounterpartyName(name);
     if (key.isEmpty()) {
-      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "请指定对手名称");
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "请指定往来对象名称");
     }
     List<Long> visibleIds = visibleStatementIds(currentUserId());
     if (visibleIds.isEmpty()) {
@@ -951,7 +951,7 @@ public class BankStatementController {
       return new AccountBalanceOverview(false,
         null, null, null, 0, null, null, null, null, null, null,
         null,
-        "该流水单无余额列，无法计算日均余额和最高余额；结息仍按摘要/对方识别",
+        "该账单无余额列，无法计算日均余额和最高余额；利息仍按摘要/对方识别",
         interests.size(), interestTotal, interests,
         interestExpenses.size(), interestExpenseTotal, interestExpenses);
     }
@@ -1008,7 +1008,7 @@ public class BankStatementController {
     StringBuilder note = new StringBuilder();
     if (carryIn != null) {
       long gap = ChronoUnit.DAYS.between(statStart, firstTxnDate);
-      note.append("期初余额承接上一份流水单（").append(carryIn.prevEndDate()).append(" 期末 ")
+      note.append("期初余额承接上一份账单（").append(carryIn.prevEndDate()).append(" 期末 ")
         .append(carryIn.openingBalance().toPlainString()).append("）");
       if (gap > 0) {
         note.append("，账期起始至首笔交易日 ").append(gap).append(" 天按该余额计入");
@@ -1025,11 +1025,11 @@ public class BankStatementController {
       note.append("有 ").append(sorted.size() - withBalance.size())
         .append(" 笔交易缺少余额或日期，未参与日末余额计算；");
     }
-    note.append(carryIn == null ? "期初余额 = 首笔交易后余额 - 首笔金额" : "期初余额取上一份流水单期末余额");
+    note.append(carryIn == null ? "期初余额 = 首笔交易后余额 - 首笔金额" : "期初余额取上一份账单期末余额");
 
     String rangeBasis = carryIn == null
       ? "首笔有余额交易日至账期结束（末日无交易按最后余额延续）"
-      : "账期起始至账期结束（期初余额承接上一份流水单，末日无交易按最后余额延续）";
+      : "账期起始至账期结束（期初余额承接上一份账单，末日无交易按最后余额延续）";
     return new AccountBalanceOverview(true, rangeBasis,
       statStart, statEnd, statDays, openingBalance, closingBalance, avgDailyBalance,
       maxBalance, maxDate, maxSource, maxBalanceTxn, note.toString(),
@@ -1271,7 +1271,7 @@ public class BankStatementController {
   @RequiresPermissions("bankStatement:view")
   public ResponseEntity<BankStatement> detail(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
     return ResponseEntity.ok(statement);
   }
@@ -1293,7 +1293,7 @@ public class BankStatementController {
     @RequestParam(value = "size", defaultValue = "50") int size) {
 
     if (!bankStatementRepository.existsById(id)) {
-      throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在");
+      throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在");
     }
     scopeService.requireVisible(currentUserId(),
       bankStatementRepository.getReferenceById(id));
@@ -1341,7 +1341,7 @@ public class BankStatementController {
   @RequiresPermissions("bankStatement:transaction:export")
   public ResponseEntity<byte[]> exportTransactions(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
 
     Specification<BankStatementTransaction> spec = (root, query, cb) ->
@@ -1352,7 +1352,7 @@ public class BankStatementController {
     StringBuilder sb = new StringBuilder();
     // UTF-8 BOM，避免 Excel 打开乱码
     sb.append('\uFEFF');
-    sb.append("序号,交易日期,交易时间,金额,余额,借贷标志,原始方向,对方账号,对方户名,对方户名标签,风险标记,渠道,摘要,用途,附言,备注\n");
+    sb.append("序号,交易日期,交易时间,金额,余额,收支方向,原始方向,对方账号,对方户名,对方户名标记,关注标记,渠道,摘要,用途,附言,备注\n");
     // 对手标签按名称批量取一次，导出不逐行查库
     java.util.Set<String> counterpartyNames = new java.util.LinkedHashSet<>();
     for (BankStatementTransaction t : list) {
@@ -1389,7 +1389,7 @@ public class BankStatementController {
     }
 
     String fileName = URLEncoder.encode(
-      statement.getBankName() + "_" + statement.getAccountNo() + "_明细.csv",
+      statement.getBankName() + "_" + statement.getAccountNo() + "_收支明细.csv",
       StandardCharsets.UTF_8).replace("+", "%20");
     return ResponseEntity.ok()
       .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
@@ -1406,7 +1406,7 @@ public class BankStatementController {
     if (!resource.exists()) {
       throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "导入模板不存在");
     }
-    String fileName = URLEncoder.encode("银行流水导入模板.xlsx", StandardCharsets.UTF_8)
+    String fileName = URLEncoder.encode("收支账单导入模板.xlsx", StandardCharsets.UTF_8)
       .replace("+", "%20");
     return ResponseEntity.ok()
       .contentType(MediaType.parseMediaType(
@@ -1422,11 +1422,11 @@ public class BankStatementController {
   @RequiresPermissions("bankStatement:download")
   public ResponseEntity<Resource> downloadSourceFile(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
     String key = statement.getSourceFileKey();
     if (key == null || key.isBlank()) {
-      throw new BusinessException(CommonResultStatus.FAIL, "该流水单未保存原始文件");
+      throw new BusinessException(CommonResultStatus.FAIL, "该账单未保存原始文件");
     }
     StorageFile storageFile = storageService.getByKey(key);
     if (storageFile == null) {
@@ -1474,7 +1474,7 @@ public class BankStatementController {
   @RequiresPermissions("bankStatement:share")
   public ResponseEntity<List<BankStatementShare>> shares(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
     return ResponseEntity.ok(shareRepository.findByStatementId(id));
   }
@@ -1492,7 +1492,7 @@ public class BankStatementController {
       throw new BusinessException(CommonResultStatus.FAIL, "请选择要分享给的用户");
     }
     BankStatement statement = bankStatementRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "流水单不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
 
     User grantee = userRepository.findById(request.userId())
@@ -1522,3 +1522,4 @@ public class BankStatementController {
     return ResponseEntity.ok().build();
   }
 }
+

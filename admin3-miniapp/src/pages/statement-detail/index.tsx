@@ -131,7 +131,7 @@ const StatementDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!statementId) {
-      Taro.showToast({ title: '缺少流水单参数', icon: 'none' });
+      Taro.showToast({ title: '缺少账单参数', icon: 'none' });
       return;
     }
     getStatementDetail(statementId)
@@ -194,7 +194,7 @@ const StatementDetailPage: React.FC = () => {
           <Text className={styles.bank}>{statement?.bankName || '--'}</Text>
           {canAnalysis ? (
             <View className={styles.analysisLink} onClick={handleAnalysis}>
-              <Text className={styles.analysisLinkText}>流水分析</Text>
+              <Text className={styles.analysisLinkText}>收支分析</Text>
             </View>
           ) : null}
         </View>
@@ -334,7 +334,7 @@ const StatementDetailPage: React.FC = () => {
       </View>
 
       <View className={styles.listHead}>
-        <Text className={styles.listTitle}>交易明细</Text>
+        <Text className={styles.listTitle}>收支明细</Text>
         <Text className={styles.listCount}>
           已加载 {list.length} / 共 {total} 笔
         </Text>
@@ -342,7 +342,7 @@ const StatementDetailPage: React.FC = () => {
 
       <View className={styles.listCard}>
         {list.length === 0 && !loading ? (
-          <EmptyState text="没有符合条件的交易" />
+          <EmptyState text="没有符合条件的收支记录" />
         ) : (
           list.map((item) => (
             <TransactionItem

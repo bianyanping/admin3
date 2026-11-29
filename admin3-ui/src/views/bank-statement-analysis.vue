@@ -34,14 +34,14 @@
       <el-row :gutter="16" class="stat-row">
         <el-col :xs="12" :sm="12" :md="6">
           <div class="stat-card">
-            <div class="stat-label">总入账</div>
+            <div class="stat-label">总收入</div>
             <div class="stat-value income">{{ formatMoney(analysis.totalIncome) }}</div>
             <div class="stat-sub">共 {{ analysis.incomeCount }} 笔 · 全部账户收入合计</div>
           </div>
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
           <div class="stat-card">
-            <div class="stat-label">总出款</div>
+            <div class="stat-label">总支出</div>
             <div class="stat-value expense">{{ formatMoney(analysis.totalExpense) }}</div>
             <div class="stat-sub">共 {{ analysis.expenseCount }} 笔 · 全部账户支出合计</div>
           </div>
@@ -52,7 +52,7 @@
             <div class="stat-value" :class="analysis.netAmount >= 0 ? 'income' : 'expense'">
               {{ formatMoney(analysis.netAmount) }}
             </div>
-            <div class="stat-sub">入账 - 出款</div>
+            <div class="stat-sub">收入 - 支出</div>
           </div>
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
@@ -60,7 +60,7 @@
             <div class="stat-label">交易笔数</div>
             <div class="stat-value">{{ analysis.transactionCount }}</div>
             <div class="stat-sub">
-              {{ analysis.accountCount }} 个账户 · {{ analysis.statementCount }} 份流水单
+              {{ analysis.accountCount }} 个账户 · {{ analysis.statementCount }} 份账单
             </div>
           </div>
         </el-col>
@@ -71,7 +71,7 @@
           <span class="card-title">账户概览</span>
           <span class="card-sub">
             <template v-if="holder">
-              <span>当前客户：{{ holder }}</span>
+              <span>当前户名：{{ holder }}</span>
               <RiskTags :tags="customerTags.tagsFor(holder)" />
               <span> · </span>
             </template>
@@ -95,7 +95,7 @@
                 </div>
                 <div class="expand-block">
                   <div class="expand-title">
-                    结息明细
+                    利息明细
                     <span v-if="row.overview && row.overview.interestCount > 0">
                       （收入 {{ row.overview.interestCount }} 笔 / {{ formatMoney(row.overview.interestTotal) }}<template
                         v-if="row.overview.interestExpenseCount > 0">，支出 {{ row.overview.interestExpenseCount }} 笔 / {{ formatMoney(row.overview.interestExpenseTotal) }}</template>）
@@ -151,7 +151,7 @@
                       </tbody>
                     </table>
                   </template>
-                  <div v-else class="expand-text">无结息</div>
+                  <div v-else class="expand-text">无利息记录</div>
                 </div>
               </div>
             </template>
@@ -179,7 +179,7 @@
               <div class="sub">{{ moneyOrDash(row.overview?.closingBalance) }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="入账 / 出款合计" min-width="118" align="right">
+          <el-table-column label="收入 / 支出合计" min-width="118" align="right">
             <template #default="{ row }">
               <div class="income">{{ formatMoney(row.totalIncome) }}</div>
               <div class="expense">{{ formatMoney(row.totalExpense) }}</div>
@@ -213,7 +213,7 @@
                     >{{ tagText(counterpartyTags.tagsFor(row.overview.maxBalanceTxn.counterpartyName)) }}</span>
                     <span class="sub"
                           :class="row.overview.maxBalanceTxn.direction === '入' ? 'income' : 'expense'">
-                      {{ row.overview.maxBalanceTxn.direction === '入' ? '入账' : (row.overview.maxBalanceTxn.direction || '') }}
+                      {{ row.overview.maxBalanceTxn.direction === '入' ? '收入' : (row.overview.maxBalanceTxn.direction || '') }}
                       {{ formatMoney(row.overview.maxBalanceTxn.amount) }}
                     </span>
                   </div>
@@ -227,7 +227,7 @@
               <span v-else class="muted">--</span>
             </template>
           </el-table-column>
-          <el-table-column label="结息" min-width="110">
+          <el-table-column label="利息" min-width="110">
             <template #default="{ row }">
               <template v-if="row.overview && (row.overview.interestCount > 0 || row.overview.interestExpenseCount > 0)">
                 <div v-if="row.overview.interestCount > 0">
@@ -238,7 +238,7 @@
                   支出 {{ row.overview.interestExpenseCount }} 笔 {{ formatMoney(row.overview.interestExpenseTotal) }}
                 </div>
               </template>
-              <span v-else>无结息</span>
+              <span v-else>无利息记录</span>
             </template>
           </el-table-column>
         </el-table>
@@ -266,11 +266,11 @@
                 <span class="v">{{ moneyOrDash(row.overview?.openingBalance) }} / {{ moneyOrDash(row.overview?.closingBalance) }}</span>
               </div>
               <div class="kv">
-                <span class="k">入账</span>
+                <span class="k">收入</span>
                 <span class="v income">{{ formatMoney(row.totalIncome) }}</span>
               </div>
               <div class="kv">
-                <span class="k">出款</span>
+                <span class="k">支出</span>
                 <span class="v expense">{{ formatMoney(row.totalExpense) }}</span>
               </div>
               <div class="kv kv-strong">
@@ -299,7 +299,7 @@
               </div>
             </div>
             <div class="ic-interest">
-              <span class="k">结息</span>
+              <span class="k">利息</span>
               <span class="v">
                 <template v-if="row.overview && (row.overview.interestCount > 0 || row.overview.interestExpenseCount > 0)">
                   <template v-if="row.overview.interestCount > 0">
@@ -309,7 +309,7 @@
                     <span class="expense">　支出 {{ row.overview.interestExpenseCount }} 笔 / {{ formatMoney(row.overview.interestExpenseTotal) }}</span>
                   </template>
                 </template>
-                <template v-else>无结息</template>
+                <template v-else>无利息记录</template>
               </span>
               <el-button
                 v-if="row.overview && (row.overview.interests.length || row.overview.interestExpenses.length)"
@@ -361,24 +361,24 @@
 
     <el-empty
       v-else-if="!loading"
-      description="请选择户名查看账户概览；往来对手默认统计全部客户"
+      description="请选择户名查看账户概览；往来分析默认统计全部户名"
     ></el-empty>
 
     <div class="card">
         <div class="card-head">
-          <span class="card-title">往来对手</span>
+          <span class="card-title">往来对象</span>
           <span class="card-sub" v-if="counterparties">
-            {{ holder ? '当前客户：' + holder : '全部客户（未选择户名）' }} · 对手
-            {{ counterparties.counterpartyCount }} 个 · 既有转入又有转出 {{ counterparties.dualCount }} 个 ·
+            {{ holder ? '当前户名：' + holder : '全部户名（未选择户名）' }} · 往来对象
+            {{ counterparties.counterpartyCount }} 个 · 既有收入又有支出 {{ counterparties.dualCount }} 个 ·
             空户名排除 {{ counterparties.excludedBlankCount }} 笔
           </span>
         </div>
 
         <div class="cp-stats" v-if="counterparties">
-          <span class="cp-stat">转入 <b class="income">{{ formatMoney(counterparties.totalIncome) }}</b></span>
-          <span class="cp-stat">转出 <b class="expense">{{ formatMoney(counterparties.totalExpense) }}</b></span>
+          <span class="cp-stat">收入 <b class="income">{{ formatMoney(counterparties.totalIncome) }}</b></span>
+          <span class="cp-stat">支出 <b class="expense">{{ formatMoney(counterparties.totalExpense) }}</b></span>
           <span class="cp-stat" :class="{ 'cp-warn': selfSharePercent >= 10 }">
-            自有账户互转 {{ counterparties.selfTransferCount }} 笔 /
+            本人账户互转 {{ counterparties.selfTransferCount }} 笔 /
             {{ formatMoney(counterparties.selfTransferAmount) }}
             <template v-if="selfSharePercent > 0">（占往来总额 {{ selfSharePercent }}%）</template>
           </span>
@@ -401,7 +401,7 @@
                 <div class="cp-filters">
                   <el-select
                     v-model="cpDetail[row.name].holder"
-                    placeholder="全部客户"
+                    placeholder="全部户名"
                     clearable
                     size="small"
                     class="cp-filter"
@@ -438,9 +438,9 @@
                     @change="reloadCpDetail(row)"
                   />
                   <span class="card-sub" v-if="cpDetail[row.name].summary">
-                    共 {{ cpDetail[row.name].rows.length }} 笔 · 转入
+                    共 {{ cpDetail[row.name].rows.length }} 笔 · 收入
                     {{ cpDetail[row.name].summary?.incomeCount }} 笔 / {{ formatMoney(cpDetail[row.name].summary?.incomeTotal) }}
-                    · 转出 {{ cpDetail[row.name].summary?.expenseCount }} 笔 /
+                    · 支出 {{ cpDetail[row.name].summary?.expenseCount }} 笔 /
                     {{ formatMoney(cpDetail[row.name].summary?.expenseTotal) }}
                   </span>
                 </div>
@@ -464,7 +464,7 @@
                         <th class="ta-r">金额</th>
                         <th>摘要</th>
                         <th>账户</th>
-                        <th>客户</th>
+                        <th>户名</th>
                         <th></th>
                       </tr>
                     </thead>
@@ -472,14 +472,14 @@
                       <tr v-for="item in cpDetail[row.name].rows" :key="item.id">
                         <td>{{ item.transDate }}</td>
                         <td :class="item.direction === '入' ? 'income' : 'expense'">
-                          {{ item.direction === '入' ? '转入' : '转出' }}
+                          {{ item.direction === '入' ? '收入' : '支出' }}
                         </td>
                         <td class="ta-r" :class="item.direction === '入' ? 'income' : 'expense'">
                           {{ item.amount >= 0 ? '+' : '' }}{{ formatMoney(item.amount) }}
                         </td>
                         <td>
                           {{ item.summary || '--' }}
-                          <span v-if="item.selfTransfer" class="cp-tag">自有互转</span>
+                          <span v-if="item.selfTransfer" class="cp-tag">本人互转</span>
                         </td>
                         <td>{{ item.bankName || '未知银行' }} {{ item.accountNo }}</td>
                         <td>
@@ -492,7 +492,7 @@
                         </td>
                         <td>
                           <el-button text type="primary" size="small" @click="goStatementById(item.statementId, row.displayName)">
-                            原流水
+                            查看账单
                           </el-button>
                         </td>
                       </tr>
@@ -503,18 +503,18 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="对手" min-width="185">
+          <el-table-column label="往来对象" min-width="185">
             <template #default="{ row }">
               <div class="cp-name">
                 {{ row.displayName }}
                 <RiskTags :tags="counterpartyTags.tagsFor(row.displayName)" />
-                <span v-if="row.selfTransferCount > 0" class="cp-tag">自有互转</span>
+                <span v-if="row.selfTransferCount > 0" class="cp-tag">本人互转</span>
               </div>
-              <div class="sub" v-if="row.holderCount > 1">{{ row.holderCount }} 个客户</div>
+              <div class="sub" v-if="row.holderCount > 1">{{ row.holderCount }} 个户名</div>
               <div class="cp-quick-tags" v-if="canQuickTag">
                 <el-popconfirm
                   v-if="canTagFunder"
-                  :title="isTagged(row, 'FUNDER') ? '解除「民间资方」标记？' : '标记为民间资方？'"
+                  :title="isTagged(row, 'FUNDER') ? '解除「外部出资方」标记？' : '标记为外部出资方？'"
                   confirm-button-text="确定"
                   cancel-button-text="取消"
                   width="210"
@@ -524,12 +524,12 @@
                     <span
                       class="cp-quick"
                       :class="{'cp-quick--on-funder': isTagged(row, 'FUNDER'), 'cp-quick--busy': isTagBusy(row, 'FUNDER')}"
-                    >资方</span>
+                    >出资方</span>
                   </template>
                 </el-popconfirm>
                 <el-popconfirm
                   v-if="canTagBlacklist"
-                  :title="isTagged(row, 'BLACKLIST_CP') ? '解除「黑名单对手」标记？' : '标记为黑名单对手？'"
+                  :title="isTagged(row, 'BLACKLIST_CP') ? '解除「重点关注对象」标记？' : '标记为重点关注对象？'"
                   confirm-button-text="确定"
                   cancel-button-text="取消"
                   width="210"
@@ -539,19 +539,19 @@
                     <span
                       class="cp-quick"
                       :class="{'cp-quick--on-black': isTagged(row, 'BLACKLIST_CP'), 'cp-quick--busy': isTagBusy(row, 'BLACKLIST_CP')}"
-                    >黑名单</span>
+                    >重点关注</span>
                   </template>
                 </el-popconfirm>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="转入" min-width="118" align="right">
+          <el-table-column label="收入" min-width="118" align="right">
             <template #default="{ row }">
               <div class="income">{{ formatMoney(row.incomeTotal) }}</div>
               <div class="sub">{{ row.incomeCount }} 笔</div>
             </template>
           </el-table-column>
-          <el-table-column label="转出" min-width="118" align="right">
+          <el-table-column label="支出" min-width="118" align="right">
             <template #default="{ row }">
               <div class="expense">{{ formatMoney(row.expenseTotal) }}</div>
               <div class="sub">{{ row.expenseCount }} 笔</div>
@@ -571,15 +571,15 @@
             <template #default="{ row }">{{ row.accountCount }}</template>
           </el-table-column>
         </el-table>
-        <el-empty v-else-if="!cpLoading" description="暂无同时存在转入与转出的对手"></el-empty>
+        <el-empty v-else-if="!cpLoading" description="暂无同时存在收入与支出的往来对象"></el-empty>
       </div>
 
       <div class="card" v-loading="kwLoading">
         <div class="card-head">
           <span class="card-title">关键词分析</span>
           <span class="card-sub">
-            {{ holder ? '当前客户：' + holder : '全部客户（未选择户名）' }}
-            <template v-if="keywordAnalysis">· 匹配范围 {{ keywordAnalysis.totalScanned }} 笔（转入/转出）</template>
+            {{ holder ? '当前户名：' + holder : '全部户名（未选择户名）' }}
+            <template v-if="keywordAnalysis">· 匹配范围 {{ keywordAnalysis.totalScanned }} 笔（收入/支出）</template>
           </span>
           <el-button text type="primary" size="small" class="kw-config-btn" @click="openKeywordConfig">
             关键词配置
@@ -593,7 +593,7 @@
               <el-tag size="small" type="info">{{ directionLabel(g.direction) }}</el-tag>
               <el-tag size="small" type="info">字段：{{ fieldsLabel(g.fields) }}</el-tag>
               <span class="kw-summary">
-                命中 <b>{{ g.hitCount }}</b> 笔 · 命中率 <b>{{ g.hitRate }}%</b> ·
+                匹配 <b>{{ g.hitCount }}</b> 笔 · 匹配率 <b>{{ g.hitRate }}%</b> ·
                 合计 <b>{{ formatMoney(g.hitAmount) }}</b>
               </span>
             </div>
@@ -601,7 +601,7 @@
             <template v-if="g.direction === 'IN'">
               <el-table :data="g.months" border size="small" class="table kw-month-table">
                 <el-table-column prop="month" label="月份" width="96"></el-table-column>
-                <el-table-column label="入账合计" min-width="120" align="right">
+                <el-table-column label="收入合计" min-width="120" align="right">
                   <template #default="{ row }">
                     <span class="income">{{ formatMoney(row.incomeAmount) }}</span>
                   </template>
@@ -614,7 +614,7 @@
                   </template>
                 </el-table-column>
               </el-table>
-              <div v-if="!g.months.length" class="kw-empty">该范围内无入账命中</div>
+              <div v-if="!g.months.length" class="kw-empty">该范围内无收入匹配</div>
             </template>
 
             <template v-else>
@@ -632,12 +632,12 @@
                 <thead>
                   <tr>
                     <th>日期</th>
-                    <th>对手</th>
+                    <th>往来对象</th>
                     <th>方向</th>
                     <th class="ta-r">金额</th>
                     <th>摘要 / 备注</th>
                     <th>账户</th>
-                    <th>客户</th>
+                    <th>户名</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -649,7 +649,7 @@
                       <RiskTags :tags="counterpartyTags.tagsFor(row.counterpartyName)" />
                     </td>
                     <td :class="row.direction === '入' ? 'income' : 'expense'">
-                      {{ row.direction === '入' ? '转入' : '转出' }}
+                      {{ row.direction === '入' ? '收入' : '支出' }}
                     </td>
                     <td class="ta-r" :class="row.direction === '入' ? 'income' : 'expense'">
                       {{ row.amount >= 0 ? '+' : '' }}{{ formatMoney(row.amount) }}
@@ -667,15 +667,15 @@
                         size="small"
                         @click="goStatementById(row.statementId, row.counterpartyName || '')"
                       >
-                        原流水
+                        查看账单
                       </el-button>
                     </td>
                   </tr>
                 </tbody>
               </table>
-              <div v-if="!g.details.length" class="kw-empty">该范围内无命中</div>
+              <div v-if="!g.details.length" class="kw-empty">该范围内无匹配</div>
               <div v-if="g.detailsTruncated" class="kw-truncated">
-                命中 {{ g.hitCount }} 笔，仅展示前 {{ g.details.length }} 笔；汇总、命中率与月度统计仍按全部命中计算
+                匹配 {{ g.hitCount }} 笔，仅展示前 {{ g.details.length }} 笔；汇总、匹配率与月度统计仍按全部匹配计算
               </div>
               <div v-if="g.details.length > KW_PAGE_SIZE" class="kw-pager">
                 <el-pagination
@@ -685,7 +685,7 @@
                   :total="g.details.length"
                   v-model:current-page="kwPage[g.groupId]"
                 />
-                <span class="card-sub">共 {{ g.detailsTruncated ? g.hitCount : g.details.length }} 笔，按对手名称 + 日期排序</span>
+                <span class="card-sub">共 {{ g.detailsTruncated ? g.hitCount : g.details.length }} 笔，按往来对象名称 + 日期排序</span>
               </div>
             </template>
           </div>
@@ -768,8 +768,8 @@
           <el-form-item label="方向范围">
             <el-select v-model="kwForm.direction" style="width: 100%">
               <el-option label="全部" value="ALL" />
-              <el-option label="仅入账" value="IN" />
-              <el-option label="仅出账" value="OUT" />
+              <el-option label="仅收入" value="IN" />
+              <el-option label="仅支出" value="OUT" />
             </el-select>
           </el-form-item>
           <el-form-item label="启用">
@@ -793,10 +793,10 @@
           </div>
           <el-table v-if="!isMobile" :data="analysis.monthly" border size="small" class="table">
             <el-table-column prop="month" label="月份" width="110"></el-table-column>
-            <el-table-column label="入账" align="right">
+            <el-table-column label="收入" align="right">
               <template #default="{ row }"><span class="income">{{ formatMoney(row.income) }}</span></template>
             </el-table-column>
-            <el-table-column label="出款" align="right">
+            <el-table-column label="支出" align="right">
               <template #default="{ row }"><span class="expense">{{ formatMoney(row.expense) }}</span></template>
             </el-table-column>
             <el-table-column label="净额" align="right">
@@ -812,8 +812,8 @@
                 <span class="ic-title">{{ row.month }}</span>
                 <span class="ic-sub">{{ row.count }} 笔</span>
               </div>
-              <div class="ic-row"><span class="k">入账</span><span class="v income">{{ formatMoney(row.income) }}</span></div>
-              <div class="ic-row"><span class="k">出款</span><span class="v expense">{{ formatMoney(row.expense) }}</span></div>
+              <div class="ic-row"><span class="k">收入</span><span class="v income">{{ formatMoney(row.income) }}</span></div>
+              <div class="ic-row"><span class="k">支出</span><span class="v expense">{{ formatMoney(row.expense) }}</span></div>
               <div class="ic-row">
                 <span class="k">净额</span>
                 <span class="v" :class="row.net >= 0 ? 'income' : 'expense'">{{ formatMoney(row.net) }}</span>
@@ -1214,7 +1214,7 @@ const loadCounterparties = () => {
     })
     .catch((err: any) => {
       if (!isCanceled(err) && counterpartiesController === controller) {
-        ElMessage.error('往来对手加载失败，请重试');
+        ElMessage.error('往来对象加载失败，请重试');
       }
     })
     .finally(() => {
@@ -1256,7 +1256,7 @@ const loadCpDetail = (row: CounterpartyRow) => {
     })
     .catch((err: any) => {
       if (!isCanceled(err) && cpDetailControllers.get(key) === controller) {
-        ElMessage.error('对手明细加载失败，请重试');
+        ElMessage.error('往来明细加载失败，请重试');
       }
     })
     .finally(() => {
@@ -1305,7 +1305,7 @@ const kwForm = reactive({
 
 const splitKeywords = (value: string) => (value || '').split(/[,，;；\s]+/).filter(Boolean);
 const directionLabel = (direction: string) =>
-  direction === 'IN' ? '仅入账' : direction === 'OUT' ? '仅出账' : '全部';
+  direction === 'IN' ? '仅收入' : direction === 'OUT' ? '仅支出' : '全部';
 const fieldsLabel = (fields: string) =>
   splitKeywords(fields)
     .map((field) => (field === 'remark' ? '备注' : field === 'summary' ? '摘要' : field))
@@ -1447,7 +1447,7 @@ const loadHolders = () => {
     })
     .catch((err: any) => {
       if (!isCanceled(err) && holdersController === controller) {
-        ElMessage.error('客户列表加载失败，请重试');
+        ElMessage.error('户名列表加载失败，请重试');
       }
     })
     .finally(() => {
@@ -1476,7 +1476,7 @@ const loadRiskAlerts = () => {
       riskAlerts.value = null;
       riskAlertsError.value = true;
       if (!isCanceled(err)) {
-        ElMessage.error('风险警示加载失败');
+        ElMessage.error('关注提醒加载失败');
       }
     })
     .finally(() => {
@@ -1488,7 +1488,7 @@ const loadRiskAlerts = () => {
 };
 
 // ========== 往来对手排行快捷打标 ==========
-const TAG_LABELS: Record<string, string> = {FUNDER: '资方', BLACKLIST_CP: '黑名单'};
+const TAG_LABELS: Record<string, string> = {FUNDER: '出资方', BLACKLIST_CP: '重点关注'};
 // 快捷打标沿用风险数据库对应模块的维护权限
 const basicStore = useBasicStore();
 const permissions = computed<string[]>(() => (basicStore.userinfo?.permissions as any) || []);

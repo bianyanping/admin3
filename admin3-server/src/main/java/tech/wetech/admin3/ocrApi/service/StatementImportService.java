@@ -290,7 +290,7 @@ public class StatementImportService {
     }
 
     if (isCreditReport(pdfText, fileName)) {
-      throw new BusinessException(CommonResultStatus.FAIL, "征信报告解析暂未开放，请上传银行流水文件");
+      throw new BusinessException(CommonResultStatus.FAIL, "征信报告解析暂未开放，请上传银行账单文件");
     }
 
     String code = detectBankCode(bankCode, headerTextOf(pdfText), fileName);
@@ -483,7 +483,7 @@ public class StatementImportService {
       "余额校验未通过，" + source + "结果已停止入库：共 " + quality.breaks() + " 处余额不连续（明细 "
         + quality.total() + " 笔）。" + String.join("；", quality.details())
         + (quality.breaks() > quality.details().size() ? "；…" : "")
-        + "。请核对原始流水后重新上传。");
+        + "。请核对原始账单后重新上传。");
   }
 
   /** 通用解析取不到银行名称时，按用户选择或通用编码补一个展示名 */
@@ -560,14 +560,14 @@ public class StatementImportService {
     if (lackHolder) {
       String missing = lackAccountNo ? "户名和账号" : "户名";
       throw new BusinessException(CommonResultStatus.FAIL,
-        "文件中缺少" + missing + "，无法导入。请确认上传的是完整流水单（需包含户名）");
+        "文件中缺少" + missing + "，无法导入。请确认上传的是完整账单（需包含户名）");
     }
     if (lackAccountNo) {
       boolean noTransactions = dto.getTransactions() == null || dto.getTransactions().isEmpty();
       // 区分「版式不支持」与「文件本身缺信息」：前者一条明细都没解析出来
       String message = noTransactions
         ? "已识别银行，但该文件版式暂不支持自动解析（未提取到账号），请把样本反馈给管理员补充解析规则"
-        : "文件中缺少账号，无法导入。请确认上传的是完整流水单";
+        : "文件中缺少账号，无法导入。请确认上传的是完整账单";
       throw new BusinessException(CommonResultStatus.FAIL, message);
     }
 

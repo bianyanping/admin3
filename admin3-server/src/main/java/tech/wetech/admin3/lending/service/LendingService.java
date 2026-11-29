@@ -178,7 +178,7 @@ public class LendingService {
     Long orgId = requireDataOrgId(userId);
     String platformName = requireName(name);
     if (platformRepository.existsByNameAndOrgId(platformName, orgId)) {
-      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "平台名称已存在：" + platformName);
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "借款平台名称已存在：" + platformName);
     }
     LendingPlatform platform = new LendingPlatform();
     platform.setOrgId(orgId);
@@ -201,7 +201,7 @@ public class LendingService {
     platformRepository.findByNameAndOrgId(platformName, orgId)
       .filter(other -> !other.getId().equals(id))
       .ifPresent(other -> {
-        throw new BusinessException(CommonResultStatus.PARAM_ERROR, "平台名称已存在：" + platformName);
+        throw new BusinessException(CommonResultStatus.PARAM_ERROR, "借款平台名称已存在：" + platformName);
       });
     platform.setName(platformName);
     platform.setKeywords(joinKeywords(keywords));
@@ -231,11 +231,11 @@ public class LendingService {
 
   private LendingPlatform findPlatform(Long userId, Long id) {
     LendingPlatform platform = platformRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "网贷平台不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "借款平台不存在"));
     if (!orgScope.isAdmin(userId)) {
       Long orgId = orgScope.dataOrgId(userId);
       if (orgId == null || !orgId.equals(platform.getOrgId())) {
-        throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "网贷平台不存在");
+        throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "借款平台不存在");
       }
     }
     return platform;
@@ -439,7 +439,7 @@ public class LendingService {
       return transactionTemplate.execute(status -> {
         String lockName = "lending:refresh:org:" + orgId;
         if (!acquireDbLock(lockName, 60)) {
-          throw new BusinessException(CommonResultStatus.FAIL, "网贷数据正在初始化，请稍后重试");
+          throw new BusinessException(CommonResultStatus.FAIL, "负债数据正在初始化，请稍后重试");
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
           @Override
@@ -490,7 +490,7 @@ public class LendingService {
     if (last != null) {
       throw last;
     }
-    throw new BusinessException(CommonResultStatus.FAIL, "网贷数据初始化失败，请稍后重试");
+    throw new BusinessException(CommonResultStatus.FAIL, "负债数据初始化失败，请稍后重试");
   }
 
   private boolean hasLendingSources(Long orgId) {
@@ -647,7 +647,7 @@ public class LendingService {
   private static String requireName(String name) {
     String value = name == null ? "" : name.trim();
     if (value.isEmpty()) {
-      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "平台名称不能为空");
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "借款平台名称不能为空");
     }
     return value;
   }

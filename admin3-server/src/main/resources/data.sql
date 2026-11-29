@@ -175,18 +175,18 @@ INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_
 INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (28, null, '更新对象存储', null, 'storage:update', 1, null, 25);
 INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (29, null, '删除对象存储', null, 'storage:delete', 1, null, 25);
 INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (30, null, '设置默认存储', null, 'storage:markAsDefault', 1, null, 25);
-INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (31, 'Money', '银行流水', null, 'bankStatement', 0, '/bank-statements', 1);
-INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (32, null, '流水单列表', null, 'bankStatement:view', 0, '/bank-statements', 31);
-INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (33, null, '上传流水', null, 'bankStatement:upload', 1, null, 31);
+INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (31, 'Money', '收支账单', null, 'bankStatement', 0, '/bank-statements', 1);
+INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (32, null, '账单列表', null, 'bankStatement:view', 0, '/bank-statements', 31);
+INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (33, null, '上传账单', null, 'bankStatement:upload', 1, null, 31);
 INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (34, null, '查看明细', null, 'bankStatement:transaction:view', 1, null, 31);
 INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (35, null, '下载原文件', null, 'bankStatement:download', 1, null, 31);
 INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (36, null, '导出明细', null, 'bankStatement:transaction:export', 1, null, 31);
-INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (37, null, '分享流水', null, 'bankStatement:share', 1, null, 31);
-INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (38, null, '流水单分析', null, 'bankStatement:analysis', 0, '/bank-statement-analysis', 31);
-INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (39, 'Coin', '网贷分析', null, 'lending:view', 0, '/lending-analysis', 1);
-INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (40, 'Collection', '网贷关键词库', null, 'lending:manage', 0, '/lending-platforms', 1);
-INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (41, null, '查看网贷统计', null, 'lending:view', 1, null, 39);
-INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (42, null, '维护网贷关键词', null, 'lending:manage', 1, null, 40);
+INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (37, null, '分享账单', null, 'bankStatement:share', 1, null, 31);
+INSERT INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (38, null, '收支分析', null, 'bankStatement:analysis', 0, '/bank-statement-analysis', 31);
+INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (39, 'Coin', '负债台账', null, 'lending:view', 0, '/lending-analysis', 1);
+INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (40, 'Collection', '关键词维护', null, 'lending:manage', 0, '/lending-platforms', 1);
+INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (41, null, '查看负债统计', null, 'lending:view', 1, null, 39);
+INSERT IGNORE INTO resource (id, icon, name, parent_ids, permission, type, url, parent_id) VALUES (42, null, '维护关键词', null, 'lending:manage', 1, null, 40);
 
 
 

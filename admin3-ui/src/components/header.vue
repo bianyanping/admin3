@@ -9,7 +9,7 @@
         <Fold/>
       </el-icon>
     </div>
-    <div class="logo">账单流水分析系统</div>
+    <div class="logo">个人收支记账工具</div>
     <div class="header-right">
       <div class="header-user-con">
         <!-- 消息中心 -->

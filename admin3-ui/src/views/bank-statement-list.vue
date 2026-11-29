@@ -17,7 +17,7 @@
         clearable
       ></el-date-picker>
       <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
-      <el-button type="success" :icon="Upload" v-action:bankStatement:upload @click="uploadVisible = true">上传流水</el-button>
+      <el-button type="success" :icon="Upload" v-action:bankStatement:upload @click="uploadVisible = true">上传账单</el-button>
       <el-button type="primary" :icon="Plus" v-action:bankStatement:upload @click="openCreate">新增</el-button>
     </div>
 
@@ -125,7 +125,7 @@
           <el-button text type="danger" :icon="Delete" @click="handleDelete(row)" v-action:bankStatement:upload>删除</el-button>
         </div>
       </div>
-      <el-empty v-if="tableData.length === 0" description="暂无流水数据"></el-empty>
+      <el-empty v-if="tableData.length === 0" description="暂无收支账单"></el-empty>
     </div>
 
     <div class="pagination">
@@ -141,7 +141,7 @@
     </div>
 
     <!-- 上传弹窗 -->
-    <el-dialog title="上传银行流水（PDF / Excel / 图片）" v-model="uploadVisible" width="min(520px, 92vw)">
+    <el-dialog title="上传收支账单（PDF / Excel / 图片）" v-model="uploadVisible" width="min(520px, 92vw)">
       <el-form label-width="90px">
         <el-form-item label="银行">
           <el-select v-model="uploadForm.bankCode" placeholder="可自动识别；识别不到时会提示手动选择" clearable filterable style="width: 100%">
@@ -152,7 +152,7 @@
           <el-button link type="primary" :icon="Download" :loading="templateDownloading" @click="downloadTemplate">下载导入模板</el-button>
           <span style="color:#909399;font-size:12px;margin-left:8px">支持 PDF / Excel(.xls/.xlsx) / 图片，表头顺序不限</span>
         </el-form-item>
-        <el-form-item label="流水文件">
+        <el-form-item label="账单文件">
           <el-upload
             ref="uploadRef"
             drag
@@ -185,7 +185,7 @@
     </el-dialog>
 
     <!-- 识别不到银行时手动选择 -->
-    <el-dialog title="请选择流水所属银行" v-model="bankPickVisible" width="min(420px, 90vw)"
+    <el-dialog title="请选择账单所属银行" v-model="bankPickVisible" width="min(420px, 90vw)"
                :close-on-click-modal="false" :show-close="false">
       <el-radio-group v-model="bankPickValue" class="bank-pick">
         <el-radio v-for="b in bankOptions" :key="b.value" :label="b.value">{{ b.label }}</el-radio>
@@ -198,8 +198,8 @@
       </template>
     </el-dialog>
 
-    <!-- 新增 / 编辑流水单 -->
-    <el-dialog :title="editingId ? `编辑流水单 #${editingId}` : '新增流水单'" v-model="formVisible" width="min(480px, 92vw)">
+    <!-- 新增 / 编辑账单 -->
+    <el-dialog :title="editingId ? `编辑账单 #${editingId}` : '新增账单'" v-model="formVisible" width="min(480px, 92vw)">
       <el-form label-width="90px">
         <el-form-item label="银行" required>
           <el-select v-model="form.bankCode" placeholder="请选择银行" style="width: 100%">
@@ -234,7 +234,7 @@
     </el-dialog>
 
     <!-- 分享弹窗 -->
-    <el-dialog :title="`分享流水单 #${shareRow?.id} 给其他用户`" v-model="shareVisible" width="min(520px, 92vw)">
+    <el-dialog :title="`分享账单 #${shareRow?.id} 给其他用户`" v-model="shareVisible" width="min(520px, 92vw)">
       <div class="share-line">
         <el-select v-model="shareUserId" placeholder="选择要分享给的用户" filterable style="flex: 1">
           <el-option v-for="u in shareUsers" :key="u.id" :label="`${u.username}（${u.orgFullName || '未分配组织'}）`" :value="u.id"></el-option>
@@ -337,7 +337,7 @@ const goDetail = (row: any) => {
 
 const handleDownload = (row: any) => {
   if (!row.sourceFileKey) {
-    ElMessage.warning('该流水单未保存原始文件，请重新上传后即可下载');
+    ElMessage.warning('该账单未保存原始文件，请重新上传后即可下载');
     return;
   }
   downloadSourceFile(row.id).then((res: any) => {
@@ -434,7 +434,7 @@ const uploadOne = async (file: any): Promise<any> => {
 const downloadTemplate = () => {
   templateDownloading.value = true;
   downloadImportTemplate()
-    .then((res: any) => saveBlob(res, '银行流水导入模板.xlsx'))
+    .then((res: any) => saveBlob(res, '收支账单导入模板.xlsx'))
     .finally(() => {
       templateDownloading.value = false;
     });
@@ -502,7 +502,7 @@ const submitUpload = async () => {
       if (r.duplicated) {
         skipLines.push(`${file.name}：该账期已存在且内容相同，未重复入库`);
       } else if (r.merged) {
-        mergeLines.push(`${file.name}：已合并到同账号流水并去重（共 ${r.transactionCount} 笔）`);
+        mergeLines.push(`${file.name}：已合并到同账号账单并去重（共 ${r.transactionCount} 笔）`);
       } else {
         okLines.push(`${file.name}：${title}，共 ${r.transactionCount} 笔`);
       }
@@ -586,7 +586,7 @@ const refreshShareList = () => {
 };
 const doShare = () => {
   shareStatement(shareRow.value.id, shareUserId.value!).then(() => {
-    ElMessage.success('分享成功，对方即可查看该流水单');
+    ElMessage.success('分享成功，对方即可查看该账单');
     shareUserId.value = null;
     refreshShareList();
   }).catch(() => {});
@@ -668,7 +668,7 @@ const saveForm = () => {
 
 const handleDelete = (row: any) => {
   ElMessageBox.confirm(
-    `确定删除流水单 #${row.id}（${row.accountHolder} ${row.accountNo}）？该流水单下的全部明细将一并删除。`,
+    `确定删除账单 #${row.id}（${row.accountHolder} ${row.accountNo}）？该账单下的全部明细将一并删除。`,
     '删除确认',
     {type: 'warning', confirmButtonText: '确定删除', cancelButtonText: '取消'}
   ).then(() => {

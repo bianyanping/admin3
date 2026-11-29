@@ -172,14 +172,14 @@ public final class ExcelStatementParser {
         }
         if (target != null) {
           throw new BusinessException(CommonResultStatus.FAIL,
-            "该 Excel 包含多个流水工作表，请拆分后分别导入");
+            "该 Excel 包含多个账单工作表，请拆分后分别导入");
         }
         target = sheet;
         header = match;
       }
       if (target == null) {
         throw new BusinessException(CommonResultStatus.FAIL,
-          "未识别到流水表头，请确认文件包含「交易日期 + 交易金额」等列，或另存为规范的明细表后重试");
+          "未识别到账单表头，请确认文件包含「交易日期 + 交易金额」等列，或另存为规范的明细表后重试");
       }
       LOG.info("Excel {} 表头位于第 {} 行，识别列 {}", fileName, header.startRow + 1, header.fields);
       return new ExcelStatementParser(target).read(header, fileName);

@@ -158,7 +158,7 @@ export function showImportResult(result: StatementImportResult) {
   if (result.duplicated) {
     Taro.showModal({
       title: '无需重复上传',
-      content: '该账期的流水已存在，未重复入库。',
+      content: '该账期的账单已存在，未重复入库。',
       showCancel: false
     });
     return;
@@ -168,7 +168,7 @@ export function showImportResult(result: StatementImportResult) {
     `银行/户名：${bank || '--'}`,
     `账期：${result.startDate || '--'} ~ ${result.endDate || '--'}`,
     `明细：${result.transactionCount} 笔`,
-    result.merged ? '账期重叠，已与同账号流水合并去重' : ''
+    result.merged ? '账期重叠，已与同账号账单合并去重' : ''
   ].filter(Boolean);
 
   if (result.warnings && result.warnings.length > 0) {

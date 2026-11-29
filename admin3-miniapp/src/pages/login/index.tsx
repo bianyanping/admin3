@@ -80,17 +80,17 @@ const LoginPage: React.FC = () => {
     <View className={styles.page}>
       <View className={styles.logoBox}>
         <View className={styles.logo}>
-          <Text className={styles.logoText}>流</Text>
+          <Text className={styles.logoText}>账</Text>
         </View>
-        <Text className={styles.title}>账单流水分析系统</Text>
-        <Text className={styles.subtitle}>银行流水 · 收支分析 · 异常监控</Text>
+        <Text className={styles.title}>个人收支记账工具</Text>
+        <Text className={styles.subtitle}>账单汇总 · 收支分析 · 大额提醒</Text>
       </View>
 
       {needBind ? (
         <View className={styles.bindCard}>
           <Text className={styles.bindTitle}>首次使用，请绑定后台账号</Text>
           <Text className={styles.bindTip}>
-            绑定后即可按你在后台的组织架构查看权限范围内的流水数据，无需重复配置。
+            绑定后即可按你在后台的组织架构查看权限范围内的账单数据，无需重复配置。
           </Text>
           <View className={`${styles.field} ${styles.fieldFirst}`}>
             <Text className={styles.fieldLabel}>后台账号</Text>
@@ -135,7 +135,7 @@ const LoginPage: React.FC = () => {
           <View className={styles.featureList}>
             <View className={styles.featureItem}>
               <Text className={styles.featureDot} />
-              <Text className={styles.featureText}>多银行流水统一汇总</Text>
+              <Text className={styles.featureText}>多银行账单统一汇总</Text>
             </View>
             <View className={styles.featureItem}>
               <Text className={styles.featureDot} />
@@ -143,7 +143,7 @@ const LoginPage: React.FC = () => {
             </View>
             <View className={styles.featureItem}>
               <Text className={styles.featureDot} />
-              <Text className={styles.featureText}>大额流水实时监控提醒</Text>
+              <Text className={styles.featureText}>大额收支及时提醒</Text>
             </View>
           </View>
 
@@ -151,7 +151,7 @@ const LoginPage: React.FC = () => {
             <View className={styles.loginBtn} onClick={() => handleLogin()}>
               <Text className={styles.loginBtnText}>{loading ? '登录中...' : '微信一键登录'}</Text>
             </View>
-            <Text className={styles.tip}>登录后按所属组织的权限范围查看流水数据</Text>
+            <Text className={styles.tip}>登录后按所属组织的权限范围查看账单数据</Text>
           </View>
         </>
       )}

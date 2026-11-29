@@ -1,11 +1,11 @@
 <template>
   <div class="risk-alert">
-    <!-- 当前客户自身被列入黑名单：独立提示，不计入对手命中 -->
+    <!-- 当前户名自身被列入重点关注名单：独立提示，不计入对象匹配 -->
     <div v-if="holderTags.length" class="risk-alert-bar is-holder">
       <el-icon class="risk-alert-icon"><WarningFilled /></el-icon>
       <span class="risk-alert-text">
-        当前客户已列入<strong>黑名单客户</strong>：{{ holderTags.map((t) => t.name).join(' / ') }}
-        <span class="risk-alert-note">（客户自身标记，不计入下方对手命中笔数/金额）</span>
+        当前户名已被标记为<strong>重点关注对象</strong>：{{ holderTags.map((t) => t.name).join(' / ') }}
+        <span class="risk-alert-note">（户名自身标记，不计入下方对象匹配笔数/金额）</span>
       </span>
     </div>
 
@@ -14,7 +14,7 @@
     <div class="risk-alert-bar">
       <el-icon class="risk-alert-icon"><WarningFilled /></el-icon>
       <span class="risk-alert-text">
-        风险往来 <b>{{ summary.totalCount }}</b> 笔，涉及 <b>{{ summary.targetCount }}</b> 个对手，
+        关注往来 <b>{{ summary.totalCount }}</b> 笔，涉及 <b>{{ summary.targetCount }}</b> 个往来对象，
         合计 <b>{{ formatMoney(summary.totalAmount) }}</b> 元
       </span>
       <el-button text type="primary" size="small" class="risk-alert-btn" @click="visible = true">
@@ -22,7 +22,7 @@
       </el-button>
     </div>
 
-    <el-drawer v-model="visible" title="风险往来逐笔" size="760px" append-to-body>
+    <el-drawer v-model="visible" title="关注往来逐笔" size="760px" append-to-body>
       <div v-for="group in summary.groups" :key="group.library + '|' + group.targetName" class="risk-group">
         <div class="risk-group-head">
           <span class="risk-group-name">{{ group.targetName }}</span>
@@ -54,7 +54,7 @@
             <tr v-for="row in group.rows" :key="row.transactionId ?? `${row.transDate || ''}-${row.amount ?? ''}`">
               <td>{{ row.transDate || '--' }}</td>
               <td :class="row.direction === '入' ? 'income' : 'expense'">
-                {{ row.direction === '入' ? '入账' : row.direction === '出' ? '出账' : (row.direction || '--') }}
+                {{ row.direction === '入' ? '收入' : row.direction === '出' ? '支出' : (row.direction || '--') }}
               </td>
               <td class="ta-r" :class="row.direction === '入' ? 'income' : 'expense'">
                 {{ formatMoney(row.amount) }}
@@ -62,12 +62,12 @@
               <td>
                 <div>{{ row.hint }}</div>
                 <div class="risk-row-basis">
-                  命中库：{{ row.libraryLabel }} · 名称{{ row.matchType === 'NAME_ACCOUNT' ? '与卡号均一致' : '命中' }}
+                  匹配名单：{{ row.libraryLabel }} · 名称{{ row.matchType === 'NAME_ACCOUNT' ? '与卡号均一致' : '匹配' }}
                 </div>
               </td>
               <td>
                 <el-button v-if="row.statementId" text type="primary" size="small"
-                           @click="goStatement(row)">原流水</el-button>
+                           @click="goStatement(row)">查看账单</el-button>
               </td>
             </tr>
           </tbody>
@@ -83,14 +83,14 @@
     <div v-else-if="summary" class="risk-alert-bar is-empty">
       <el-icon class="risk-alert-icon"><CircleCheck /></el-icon>
       <span class="risk-alert-text">
-        未命中风险库 · 命中 <b>0</b> 笔 / <b>0</b> 个对手 / <b>0</b> 元
+        未匹配标记名单 · 匹配 <b>0</b> 笔 / <b>0</b> 个对象 / <b>0</b> 元
       </span>
     </div>
 
     <!-- 请求失败：与 0 命中区分 -->
     <div v-else-if="failed" class="risk-alert-bar is-error">
       <el-icon class="risk-alert-icon"><WarningFilled /></el-icon>
-      <span class="risk-alert-text">风险警示加载失败，请检查网络或查看权限</span>
+      <span class="risk-alert-text">关注提醒加载失败，请检查网络或查看权限</span>
       <el-button text type="primary" size="small" class="risk-alert-btn" @click="emit('retry')">
         重试
       </el-button>
@@ -98,7 +98,7 @@
 
     <!-- 加载中 -->
     <div v-else class="risk-alert-bar is-loading">
-      <span class="risk-alert-text">风险警示加载中…</span>
+      <span class="risk-alert-text">关注提醒加载中…</span>
     </div>
   </div>
 </template>

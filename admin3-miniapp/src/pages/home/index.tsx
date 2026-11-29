@@ -69,8 +69,8 @@ const HomePage: React.FC = () => {
   const handleDelete = useCallback(
     async (statement: Statement) => {
       const res = await Taro.showModal({
-        title: '删除流水单',
-        content: `确定删除「${statement.accountHolder}」${statement.bankName} ${statement.startDate} ~ ${statement.endDate} 的流水单吗？关联交易明细会一并删除，且不可恢复。`,
+        title: '删除账单',
+        content: `确定删除「${statement.accountHolder}」${statement.bankName} ${statement.startDate} ~ ${statement.endDate} 的账单吗？关联收支明细会一并删除，且不可恢复。`,
         confirmText: '删除',
         confirmColor: '#f53f3f'
       });
@@ -175,9 +175,9 @@ const HomePage: React.FC = () => {
   return (
     <View className={styles.page}>
       <View className={styles.header}>
-        <Text className={styles.headerTitle}>上传流水</Text>
+        <Text className={styles.headerTitle}>上传账单</Text>
         <Text className={styles.headerSub}>
-          从微信聊天记录选择对账单，自动识别银行与账期并入库
+          从微信聊天记录选择账单，自动识别银行与账期并入库
         </Text>
       </View>
 
@@ -220,9 +220,9 @@ const HomePage: React.FC = () => {
             onClick={() => Taro.navigateTo({ url: '/pages/analysis/index' })}
           >
             <View className={styles.analysisLeft}>
-              <Text className={styles.analysisTitle}>流水单分析</Text>
+              <Text className={styles.analysisTitle}>收支分析</Text>
               <Text className={styles.analysisDesc}>
-                按客户汇总收支、账户概览、往来对手与关键词命中
+                按户名汇总收支、账户概览、往来对象与关键词匹配
               </Text>
             </View>
             <Text className={styles.analysisArrow}>›</Text>
@@ -236,7 +236,7 @@ const HomePage: React.FC = () => {
             <View className={styles.cardHeadRight}>
               <Text className={styles.cardSub}>共 {total} 份</Text>
               <Text className={styles.cardAction} onClick={openAllStatements}>
-                全部流水 ›
+                全部账单 ›
               </Text>
             </View>
           </View>

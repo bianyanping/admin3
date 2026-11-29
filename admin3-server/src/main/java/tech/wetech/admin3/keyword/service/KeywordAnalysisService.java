@@ -65,7 +65,7 @@ public class KeywordAnalysisService {
     ensurePreset(userId, "借款/还款", "借款,还款", "remark,summary", "ALL",
       "借款、还款类往来，含银行贷款还款");
     ensurePreset(userId, "工资/货款", "工资,货款", "remark,summary", "IN",
-      "入账中的工资、货款类收入");
+      "收入中的工资、货款类进账");
   }
 
   private void ensurePreset(Long userId, String name, String keywords, String fields, String direction,

@@ -62,7 +62,7 @@ const routes: RouteRecordRaw[] = [
         path: '/bank-statements',
         name: 'bankStatements',
         meta: {
-          title: '银行流水',
+          title: '收支账单',
         },
         component: () => import(/* webpackChunkName: "bankStatement" */ '../views/bank-statement-list.vue'),
       },
@@ -70,7 +70,7 @@ const routes: RouteRecordRaw[] = [
         path: '/bank-statement-analysis',
         name: 'bankStatementAnalysis',
         meta: {
-          title: '流水单分析',
+          title: '收支分析',
         },
         component: () => import(/* webpackChunkName: "bankStatement" */ '../views/bank-statement-analysis.vue'),
       },
@@ -78,7 +78,7 @@ const routes: RouteRecordRaw[] = [
         path: '/bank-statements/:id/transactions',
         name: 'bankStatementTransactions',
         meta: {
-          title: '流水明细',
+          title: '收支明细',
         },
         component: () => import(/* webpackChunkName: "bankStatement" */ '../views/bank-statement-transactions.vue'),
       },
@@ -86,7 +86,7 @@ const routes: RouteRecordRaw[] = [
         path: '/lending-analysis',
         name: 'lendingAnalysis',
         meta: {
-          title: '网贷分析',
+          title: '负债台账',
         },
         component: () => import(/* webpackChunkName: "lending" */ '../views/lending-analysis.vue'),
       },
@@ -94,7 +94,7 @@ const routes: RouteRecordRaw[] = [
         path: '/lending-platforms',
         name: 'lendingPlatforms',
         meta: {
-          title: '网贷关键词库',
+          title: '关键词维护',
         },
         component: () => import(/* webpackChunkName: "lending" */ '../views/lending-platforms.vue'),
       },
@@ -102,7 +102,7 @@ const routes: RouteRecordRaw[] = [
         path: '/risk-database',
         name: 'riskDatabase',
         meta: {
-          title: '风险数据库',
+          title: '个人标记库',
           permissions: ['risk:funder:view', 'risk:blacklist:view', 'risk:counterparty:view'],
         },
         component: () => import(/* webpackChunkName: "risk" */ '../views/risk-database.vue'),
@@ -150,7 +150,7 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to, from, next) => {
-  document.title = `${to.meta.title} | 账单流水分析系统`;
+  document.title = `${to.meta.title} | 个人收支记账工具`;
   const token = localStorage.getItem('token');
   const basicStore = useBasicStore();
   if (!token && to.path !== '/login') {

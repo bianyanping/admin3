@@ -524,6 +524,15 @@
   gap: $spacing-md;
 }
 
+/* 收支口径说明：已剔除同名内部划转 */
+.scopeNote {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: 22rpx;
+  color: $color-text-tertiary;
+  line-height: 1.5;
+}
+
 .statGrid .statCard {
   width: calc((100% - #{$spacing-md}) / 2);
   box-sizing: border-box;

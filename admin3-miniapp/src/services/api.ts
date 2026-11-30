@@ -906,7 +906,8 @@ const CHUNK_RAW_BYTES = 64 * 1024;
 const SINGLE_BINARY_MAX_BYTES = 512 * 1024;
 /** 异步导入最长轮询时长 */
 const IMPORT_POLL_TIMEOUT_MS = 10 * 60 * 1000;
-const IMPORT_POLL_INTERVAL_MS = 1500;
+/** 轮询间隔退避上限：1s → 2s → 3s … 最多 8s，减少无谓请求 */
+const IMPORT_POLL_MAX_INTERVAL_MS = 8000;
 /** 分片上传整体超时（单片另有 20 秒 callContainer 超时兜底） */
 const UPLOAD_TOTAL_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -920,6 +921,8 @@ export interface UploadProgress {
   index?: number;
   total?: number;
   attempt?: number;
+  /** 轮询已等待秒数（poll 阶段） */
+  elapsedSeconds?: number;
 }
 
 export type UploadProgressHandler = (progress: UploadProgress) => void;
@@ -1285,15 +1288,18 @@ async function pollImportTask(
   taskId: string,
   onProgress?: UploadProgressHandler
 ): Promise<StatementImportResult> {
-  const deadline = Date.now() + IMPORT_POLL_TIMEOUT_MS;
+  const startedAt = Date.now();
+  const deadline = startedAt + IMPORT_POLL_TIMEOUT_MS;
   let failures = 0;
   let attempt = 0;
   while (Date.now() < deadline) {
     attempt += 1;
+    const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
     onProgress?.({
       stage: 'poll',
       attempt,
-      text: `解析中（第 ${attempt} 次轮询）`
+      elapsedSeconds,
+      text: `解析中，已等待 ${elapsedSeconds} 秒`
     });
     if (attempt === 1 || attempt % 5 === 0) {
       console.info(`[Upload] 轮询第 ${attempt} 次 taskId=${taskId}`);
@@ -1347,7 +1353,8 @@ async function pollImportTask(
         );
       }
     }
-    await delay(IMPORT_POLL_INTERVAL_MS);
+    // 退避：1s、2s、3s… 上限 8s；总时长仍受 10 分钟上限约束
+    await delay(Math.min(1000 * attempt, IMPORT_POLL_MAX_INTERVAL_MS));
   }
   throw finalError(
     `[解析超时] 解析超过 ${IMPORT_POLL_TIMEOUT_MS / 60000} 分钟仍未完成，请稍后在账单列表确认结果，或重新上传`

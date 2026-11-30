@@ -82,6 +82,9 @@ public final class IcbcNativePdfParser {
   private static final Pattern ROW_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
   private static final Set<String> COLUMN_REQUIRED = Set.of(
     "amount", "balance", "summary", "counterpartyName");
+  /** 「转出金额 / 转入金额」两列版式：没有单一发生额列 */
+  private static final Set<String> DEBIT_CREDIT_REQUIRED = Set.of(
+    "balance", "summary", "counterpartyName");
 
   /** 金额比较容差 */
   private static final BigDecimal TOLERANCE = new BigDecimal("0.01");
@@ -186,7 +189,8 @@ public final class IcbcNativePdfParser {
   private record RawRow(LocalDate date, String time, BigDecimal magnitude, BigDecimal balance,
                         boolean negativeSign, boolean positiveSign, String directionFlag,
                         String counterpartyAccount, List<String> texts,
-                        String summary, String counterpartyName, String purpose, String postscript) {
+                        String summary, String counterpartyName, String purpose, String postscript,
+                        String remark, String channel) {
   }
 
   private record Amt(BigDecimal value, boolean negative, boolean positive) {
@@ -256,7 +260,7 @@ public final class IcbcNativePdfParser {
 
     return new RawRow(date, transTime, amountToken.value().abs(), balance,
       amountToken.negative(), amountToken.positive(), directionFlag,
-      counterpartyAccount, texts, null, null, null, null);
+      counterpartyAccount, texts, null, null, null, null, null, null);
   }
 
   /**
@@ -272,6 +276,15 @@ public final class IcbcNativePdfParser {
       doc, labels, COLUMN_REQUIRED, "transTime", ROW_DATETIME);
     if (columnRows.isEmpty()) {
       columnRows = PdfColumnTableReader.read(doc, labels, COLUMN_REQUIRED, "transDate", ROW_DATE);
+    }
+    // 部分分行版式用「转出金额 / 转入金额」两列代替单一「发生额」，没有 amount 列
+    if (columnRows.isEmpty()) {
+      columnRows = PdfColumnTableReader.read(doc, labels, DEBIT_CREDIT_REQUIRED,
+        "transTime", ROW_DATETIME);
+      if (columnRows.isEmpty()) {
+        columnRows = PdfColumnTableReader.read(doc, labels, DEBIT_CREDIT_REQUIRED,
+          "transDate", ROW_DATE);
+      }
     }
 
     List<RawRow> result = new ArrayList<>(columnRows.size());
@@ -296,6 +309,25 @@ public final class IcbcNativePdfParser {
       }
 
       BigDecimal amount = money(row.get("amount"));
+      boolean negative = false;
+      boolean positive = false;
+      if (amount == null) {
+        // 「转出金额 / 转入金额」两列：取非零一侧，并据此确定收支方向
+        BigDecimal out = money(row.get("expenseAmount"));
+        BigDecimal in = money(row.get("incomeAmount"));
+        if (out == null && in == null) {
+          continue;
+        }
+        if (out != null && out.signum() != 0) {
+          amount = out.abs();
+          negative = true;
+        } else if (in != null && in.signum() != 0) {
+          amount = in.abs();
+          positive = true;
+        } else {
+          amount = BigDecimal.ZERO;
+        }
+      }
       BigDecimal balance = money(row.get("balance"));
       if (amount == null || balance == null) {
         continue;
@@ -303,10 +335,11 @@ public final class IcbcNativePdfParser {
       String flag = directionFlagOf(blankToNull(row.get("directionFlag")) == null
         ? "" : row.get("directionFlag").trim());
 
-      result.add(new RawRow(date, time, amount.abs(), balance, false, false, flag,
+      result.add(new RawRow(date, time, amount.abs(), balance, negative, positive, flag,
         blankToNull(row.get("counterpartyAccount")), List.of(),
         blankToNull(row.get("summary")), blankToNull(row.get("counterpartyName")),
-        blankToNull(row.get("purpose")), blankToNull(row.get("postscript"))));
+        blankToNull(row.get("purpose")), blankToNull(row.get("postscript")),
+        blankToNull(row.get("remark")), blankToNull(row.get("channel"))));
     }
     return result;
   }
@@ -348,7 +381,7 @@ public final class IcbcNativePdfParser {
 
       result.add(new RawRow(date, time, amount.value(), balance,
         amount.negative(), amount.positive(), null, null, List.of(),
-        blankToNull(row.get("summary")), null, null, null));
+        blankToNull(row.get("summary")), null, null, null, null, null));
     }
     return result;
   }
@@ -398,6 +431,8 @@ public final class IcbcNativePdfParser {
     labels.put("借贷标志", "directionFlag");
     labels.put("发生额", "amount");
     labels.put("交易金额", "amount");
+    labels.put("转出金额", "expenseAmount");
+    labels.put("转入金额", "incomeAmount");
     labels.put("余额", "balance");
     labels.put("账户余额", "balance");
     labels.put("对方单位", "counterpartyName");
@@ -406,6 +441,9 @@ public final class IcbcNativePdfParser {
     labels.put("摘要", "summary");
     labels.put("用途", "purpose");
     labels.put("附言", "postscript");
+    labels.put("回单个性化信息", "remark");
+    labels.put("交易渠道", "channel");
+    labels.put("渠道", "channel");
     return labels;
   }
 
@@ -498,6 +536,10 @@ public final class IcbcNativePdfParser {
       }
       tx.setPurpose(truncate(r.purpose(), 200));
       tx.setPostscript(truncate(r.postscript(), 200));
+      tx.setRemark(truncate(r.remark(), 500));
+      if (r.channel() != null) {
+        tx.setChannel(truncate(r.channel(), 50));
+      }
       list.add(tx);
     }
     return list;

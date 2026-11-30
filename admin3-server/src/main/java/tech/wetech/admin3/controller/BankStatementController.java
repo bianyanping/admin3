@@ -437,10 +437,20 @@ public class BankStatementController {
     BigDecimal totalExpense = BigDecimal.ZERO;
     long incomeCount = 0;
     long expenseCount = 0;
+    // 同名内部划转：对方户名与本流水户名一致（去空白、忽略大小写）的记录不参与收支统计
+    long excludedSelfTransferCount = 0;
+    BigDecimal excludedSelfTransferAmount = BigDecimal.ZERO;
+    String ownHolderKey = normalizeCounterpartyName(holder);
     TreeMap<YearMonth, BigDecimal[]> monthly = new TreeMap<>();
     Map<YearMonth, Long> monthlyCount = new HashMap<>();
     for (TxnLite t : txns) {
       BigDecimal amount = nz(t.amount());
+      if (!ownHolderKey.isEmpty()
+        && ownHolderKey.equals(normalizeCounterpartyName(t.counterpartyName()))) {
+        excludedSelfTransferCount++;
+        excludedSelfTransferAmount = excludedSelfTransferAmount.add(amount.abs());
+        continue;
+      }
       boolean internal = "其他".equals(t.direction());
       BigDecimal income = internal || amount.signum() < 0 ? BigDecimal.ZERO : amount;
       BigDecimal expense = internal || amount.signum() >= 0 ? BigDecimal.ZERO : amount.abs();
@@ -494,8 +504,10 @@ public class BankStatementController {
       .filter(java.util.Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
 
     return ResponseEntity.ok(new HolderAnalysis(holder, statements.size(), accounts.size(),
-      txns.size(), incomeCount, expenseCount, totalIncome, totalExpense,
-      totalIncome.subtract(totalExpense), startDate, endDate, accounts, monthlyFlows));
+      (int) (txns.size() - excludedSelfTransferCount), incomeCount, expenseCount,
+      totalIncome, totalExpense, totalIncome.subtract(totalExpense),
+      excludedSelfTransferCount, excludedSelfTransferAmount,
+      startDate, endDate, accounts, monthlyFlows));
   }
 
   /**
@@ -1206,9 +1218,18 @@ public class BankStatementController {
                             BigDecimal net, long count) {
   }
 
+  /**
+   * 按户名汇总结果。
+   *
+   * @param transactionCount                剔除同名内部划转后的交易笔数
+   * @param excludedSelfTransferCount       被剔除的同名内部划转笔数（对方户名=本流水户名）
+   * @param excludedSelfTransferAmount      被剔除的同名内部划转金额（绝对值合计）
+   */
   public record HolderAnalysis(String accountHolder, int statementCount, int accountCount,
                                long transactionCount, long incomeCount, long expenseCount,
                                BigDecimal totalIncome, BigDecimal totalExpense, BigDecimal netAmount,
+                               long excludedSelfTransferCount,
+                               BigDecimal excludedSelfTransferAmount,
                                LocalDate startDate, LocalDate endDate,
                                List<AccountSummary> accounts, List<MonthlyFlow> monthly) {
   }

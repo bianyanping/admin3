@@ -130,6 +130,7 @@
   font-size: $font-size-lg;
   font-weight: $font-weight-semibold;
   color: $color-income;
+  word-break: break-all;
 }
 
 .expense {
@@ -137,6 +138,16 @@
   font-size: $font-size-lg;
   font-weight: $font-weight-semibold;
   color: $color-expense;
+  word-break: break-all;
+}
+
+/* 汇总金额缩写提示：点击切换完整数字 */
+.amountHint {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: 20rpx;
+  color: $color-text-disabled;
+  text-align: center;
 }
 
 /* ===== 筛选 ===== */

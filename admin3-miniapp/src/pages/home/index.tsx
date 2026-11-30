@@ -18,6 +18,16 @@ import {
   showImportResult,
   uploadStatementWithPrompt
 } from '@/utils/statementUpload';
+import {
+  beginUploadTask,
+  endUploadTask,
+  getUploadTask,
+  subscribeUploadTask,
+  updateUploadTask,
+  uploadElapsedSeconds,
+  uploadStageText
+} from '@/utils/uploadTaskStore';
+import type { UploadTaskState } from '@/utils/uploadTaskStore';
 
 /** 首页只做两件事：上传对账单 + 查看最近上传记录，并保留流水单分析快捷入口 */
 const PREVIEW_SIZE = 5;
@@ -31,9 +41,13 @@ const HomePage: React.FC = () => {
   const [records, setRecords] = useState<Statement[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  /** 上传阶段文案：读取文件 / 第 N/M 片 / 解析中第 K 次 */
-  const [uploadHint, setUploadHint] = useState('');
+  /** 全局上传任务状态：不弹全屏 loading，只在上传区展示非阻塞状态行 */
+  const [task, setTask] = useState<UploadTaskState>(() => getUploadTask());
+  /** 已等待秒数：本地计时刷新，不额外请求接口 */
+  const [elapsed, setElapsed] = useState(0);
+  const uploading = task.active;
+  /** 上一次任务是否在进行中：用于任务结束时自动刷新上传记录 */
+  const prevTaskActiveRef = useRef(task.active);
   const [selectedBank, setSelectedBank] = useState<BankOption | null>(null);
   const [bankPickerMode, setBankPickerMode] = useState<'pre' | 'fallback' | null>(null);
   const bankResolver = useRef<((code: string | null) => void) | null>(null);
@@ -61,7 +75,33 @@ const HomePage: React.FC = () => {
     loadRecords();
   }, [loadRecords]);
 
+  /** 订阅全局上传任务：任务在页面之外继续，这里实时同步到上传区状态行 */
+  useEffect(() => subscribeUploadTask(setTask), []);
+
+  /** 任务进行中每秒刷新「已等待 X 秒」，不请求接口 */
+  useEffect(() => {
+    if (!task.active) {
+      setElapsed(0);
+      return;
+    }
+    setElapsed(uploadElapsedSeconds());
+    const timer = setInterval(() => setElapsed(uploadElapsedSeconds()), 1000);
+    return () => clearInterval(timer);
+  }, [task.active, task.startedAt]);
+
+  /** 任务结束（成功或失败）后自动刷新上传记录，用户无需手动下拉 */
+  useEffect(() => {
+    const wasActive = prevTaskActiveRef.current;
+    prevTaskActiveRef.current = task.active;
+    if (wasActive && !task.active) {
+      loadRecords();
+    }
+  }, [task.active, loadRecords]);
+
   useDidShow(() => {
+    // 从全局 store 恢复仍在进行中的任务，切页回来不丢进度
+    setTask(getUploadTask());
+    setElapsed(uploadElapsedSeconds());
     loadRecords();
   });
 
@@ -126,30 +166,23 @@ const HomePage: React.FC = () => {
   }, []);
 
   const handleUpload = async () => {
-    if (uploading) return;
+    // 已有任务在跑（含切页返回的场景）：不重复提交
+    if (getUploadTask().active) return;
     const file = await pickStatementFile();
     if (!file) return;
 
-    setUploading(true);
-    setUploadHint('正在读取文件');
-    Taro.showLoading({ title: '正在读取文件', mask: true });
+    beginUploadTask(file.name);
     try {
       const result = await uploadStatementWithPrompt(file, {
         bankCode: selectedBank?.value,
         askBank,
-        onProgress: (progress) => {
-          setUploadHint(progress.text);
-          // 原生 loading 文案同步更新，避免用户只看到静止的「正在上传解析」
-          Taro.showLoading({ title: progress.text, mask: true });
-        }
+        // 进度只更新全局状态，由上传区状态行渲染，不再弹全屏 loading
+        onProgress: updateUploadTask
       });
-      Taro.hideLoading();
-      setUploadHint('');
+      endUploadTask();
       showImportResult(result);
-      await loadRecords();
     } catch (err) {
-      Taro.hideLoading();
-      setUploadHint('');
+      endUploadTask();
       // 用户在选择银行 / 密码弹层里点了「取消」：静默结束，不弹上传失败
       if (isUploadCanceled(err)) return;
       const message = (err as Error).message || '请稍后重试';
@@ -159,8 +192,6 @@ const HomePage: React.FC = () => {
         showCancel: false,
         confirmText: '知道了'
       });
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -191,13 +222,20 @@ const HomePage: React.FC = () => {
             <Text className={styles.uploadIconText}>{uploading ? '···' : '+'}</Text>
           </View>
           <Text className={styles.uploadTitle}>
-            {uploading ? uploadHint || '正在上传解析' : '选择文件上传'}
+            {uploading ? uploadStageText(task) : '选择文件上传'}
           </Text>
           <Text className={styles.uploadDesc}>
             {uploading
-              ? '请保持小程序在前台，上传完成后会自动解析入库'
+              ? `已等待 ${elapsed} 秒${
+                  task.stage === 'poll' ? '，扫描件 OCR 约需 1~3 分钟，可切换页面继续等待' : ''
+                }`
               : '支持 PDF、Excel（xls/xlsx）、JPG、PNG、BMP、TIFF，单个文件不超过 20MB'}
           </Text>
+          {uploading ? (
+            <View className={styles.taskTrack}>
+              <View className={styles.taskIndicator} />
+            </View>
+          ) : null}
           <View
             className={styles.bankRow}
             onClick={(event) => {

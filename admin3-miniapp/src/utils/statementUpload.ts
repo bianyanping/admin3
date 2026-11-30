@@ -109,7 +109,7 @@ export interface UploadPromptOptions {
 
 /**
  * 上传流水文件：识别不到银行时弹出银行选择，加密 PDF 时提示输入密码，
- * 选定后带参数自动重试。调用方负责 showLoading / hideLoading。
+ * 选定后带参数自动重试。进度通过 onProgress 回调给页面渲染成非阻塞状态行。
  */
 export async function uploadStatementWithPrompt(
   file: PickedStatementFile,
@@ -130,9 +130,8 @@ export async function uploadStatementWithPrompt(
         message
       });
       if (/未包含银行名称|无法自动识别|未能从.*识别银行/.test(message)) {
-        Taro.hideLoading();
+        // 页面用顶部状态行展示进度，这里不再弹全屏 loading
         const picked = options.askBank ? await options.askBank() : await pickBankCode();
-        Taro.showLoading({ title: '正在解析入库...', mask: true });
         if (!picked) throw new UploadCanceledError();
         bankCode = picked;
         continue;
@@ -140,9 +139,7 @@ export async function uploadStatementWithPrompt(
       if (err instanceof PdfPasswordError || isPasswordRequiredMessage(message)) {
         const invalid = err instanceof PdfPasswordError ? err.invalid : /错误|不正确/.test(message);
         console.info(`[Upload] 命中密码分支，弹出密码层 invalid=${invalid}`);
-        Taro.hideLoading();
         const pwd = await askPdfPassword(message, invalid);
-        Taro.showLoading({ title: '正在解析入库...', mask: true });
         if (pwd === null) throw new UploadCanceledError();
         if (pwd) password = pwd;
         continue;

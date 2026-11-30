@@ -172,18 +172,108 @@ public final class DocParserOcrAdapter {
       if (row == null) {
         continue;
       }
+      List<String> values = new ArrayList<>();
       for (int c = 0; c < row.length(); c++) {
         int index = cellIndex(row.opt(c));
-        if (index < 0 || index >= cells.length()) {
-          continue;
-        }
-        String text = cellText(cells.optJSONObject(index));
+        values.add(index < 0 || index >= cells.length()
+          ? "" : cellText(cells.optJSONObject(index)));
+      }
+      // 个别行会把相邻列并进同一个单元格（文本里带 <fcel>/<fcecel> 等标记），
+      // 这里按标记把并进去的金额/余额还原到后续列，避免整行串列
+      List<String> expanded = expandMergedRow(values);
+      for (int c = 0; c < expanded.size(); c++) {
+        String text = expanded.get(c);
         if (!text.isEmpty()) {
           body.put(cellItem(text, r, c));
         }
       }
     }
     return body;
+  }
+
+  /**
+   * 把同一行内被合并的单元格按标记拆回到各自列。
+   *
+   * <p>Unlimited-OCR 偶发把「摘要 + 借方 + 贷方」或「贷方 + 余额」输出到同一个单元格，
+   * 文本形如 {@code 预付木片款<fcel>0.00<fcel>200,000.00}。这里把标记当作列分隔符，
+   * 把拆出来的片段依次放到后续列，并把该行其余非空值顺延到片段之后。
+   */
+  private static List<String> expandMergedRow(List<String> values) {
+    List<List<String>> parts = new ArrayList<>();
+    boolean merged = false;
+    for (String value : values) {
+      List<String> fragments = splitCell(value);
+      if (fragments.size() > 1) {
+        merged = true;
+      }
+      parts.add(fragments);
+    }
+    if (!merged) {
+      List<String> plain = new ArrayList<>(parts.size());
+      for (List<String> part : parts) {
+        plain.add(part.isEmpty() ? "" : part.get(0));
+      }
+      return plain;
+    }
+    List<String> out = new ArrayList<>();
+    for (int c = 0; c < parts.size(); c++) {
+      List<String> part = parts.get(c);
+      if (part.size() <= 1) {
+        out.add(part.isEmpty() ? "" : part.get(0));
+        continue;
+      }
+      out.addAll(part);
+      for (int j = c + 1; j < parts.size(); j++) {
+        for (String rest : parts.get(j)) {
+          if (!rest.isEmpty()) {
+            out.add(rest);
+          }
+        }
+      }
+      while (out.size() < values.size()) {
+        out.add("");
+      }
+      return out;
+    }
+    return out;
+  }
+
+  /** 单元格内拆列标记：&lt;fcel&gt;、&lt;fcecel&gt;、&lt;fucel&gt;、&lt;fci&gt;、&lt;nl&gt; 等 */
+  private static final java.util.regex.Pattern CELL_MARKER = java.util.regex.Pattern.compile(
+    "(?i)</?(?:fcecel|fcel|fucel|fci|nl)>");
+
+  /** 其他残留 HTML 标签（如 &lt;td&gt;） */
+  private static final java.util.regex.Pattern HTML_TAG = java.util.regex.Pattern.compile(
+    "(?i)</?[a-z][a-z0-9]{0,10}[^>]{0,60}>");
+
+  private static List<String> splitCell(String value) {
+    List<String> result = new ArrayList<>();
+    if (value == null || value.isEmpty()) {
+      result.add("");
+      return result;
+    }
+    String decoded = decodeEntities(value);
+    for (String part : CELL_MARKER.split(decoded, -1)) {
+      result.add(cleanFragment(part));
+    }
+    // 末尾空片段只是标记残留（如「200,000.00<fucel>」），不计入拆列
+    while (result.size() > 1 && result.get(result.size() - 1).isEmpty()) {
+      result.remove(result.size() - 1);
+    }
+    return result;
+  }
+
+  private static String decodeEntities(String value) {
+    return value.replace("&lt;", "<").replace("&gt;", ">")
+      .replace("&quot;", "\"").replace("&nbsp;", " ").replace("&amp;", "&");
+  }
+
+  private static String cleanFragment(String value) {
+    if (value == null) {
+      return "";
+    }
+    return joinNumberFragments(HTML_TAG.matcher(value).replaceAll("")
+      .replace('\r', ' ').replace('\n', ' ').replace('\t', ' ').trim());
   }
 
   private static JSONObject cellItem(String words, int row, int col) {

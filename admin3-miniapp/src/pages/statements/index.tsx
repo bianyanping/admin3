@@ -19,6 +19,16 @@ import {
   showImportResult,
   uploadStatementWithPrompt
 } from '@/utils/statementUpload';
+import {
+  beginUploadTask,
+  endUploadTask,
+  getUploadTask,
+  subscribeUploadTask,
+  updateUploadTask,
+  uploadElapsedSeconds,
+  uploadStageText
+} from '@/utils/uploadTaskStore';
+import type { UploadTaskState } from '@/utils/uploadTaskStore';
 
 const PAGE_SIZE = 10;
 
@@ -50,9 +60,13 @@ const StatementsPage: React.FC = () => {
   const [list, setList] = useState<Statement[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  /** 上传阶段文案：读取文件 / 第 N/M 片 / 解析中第 K 次 */
-  const [uploadHint, setUploadHint] = useState('');
+  /** 全局上传任务状态：上传/解析期间不弹全屏 loading，只在顶部展示非阻塞状态行 */
+  const [task, setTask] = useState<UploadTaskState>(() => getUploadTask());
+  /** 已等待秒数：本地计时刷新，不额外请求接口 */
+  const [elapsed, setElapsed] = useState(0);
+  const uploading = task.active;
+  /** 上一次任务是否在进行中：用于任务结束时自动刷新列表（无论在哪一页发起） */
+  const prevTaskActiveRef = useRef(task.active);
   const [selectedBank, setSelectedBank] = useState<BankOption | null>(null);
   const [bankPickerMode, setBankPickerMode] = useState<'pre' | 'fallback' | null>(null);
   const bankResolver = useRef<((code: string | null) => void) | null>(null);
@@ -106,6 +120,29 @@ const StatementsPage: React.FC = () => {
     fetchList(1, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** 订阅全局上传任务：任务在页面之外继续，这里实时同步到顶部状态行 */
+  useEffect(() => subscribeUploadTask(setTask), []);
+
+  /** 任务进行中每秒刷新「已等待 X 秒」，不请求接口 */
+  useEffect(() => {
+    if (!task.active) {
+      setElapsed(0);
+      return;
+    }
+    setElapsed(uploadElapsedSeconds());
+    const timer = setInterval(() => setElapsed(uploadElapsedSeconds()), 1000);
+    return () => clearInterval(timer);
+  }, [task.active, task.startedAt]);
+
+  /** 任务结束（成功或失败）后自动刷新列表，用户无需手动下拉 */
+  useEffect(() => {
+    const wasActive = prevTaskActiveRef.current;
+    prevTaskActiveRef.current = task.active;
+    if (wasActive && !task.active) {
+      fetchList(1, true);
+    }
+  }, [task.active, fetchList]);
 
   const handleSearch = () => {
     fetchList(1, true, { keyword });
@@ -173,29 +210,24 @@ const StatementsPage: React.FC = () => {
 
   /** 上传流水文件（PDF / 图片）：从微信聊天记录选择文件 → 后端解析入库 → 刷新列表 */
   const handleUpload = async () => {
-    if (uploading) return;
+    // 已有任务在跑（含切页返回、首页入口重复触发）：不重复提交
+    if (getUploadTask().active) return;
     const file = await pickStatementFile();
     if (!file) return;
 
-    setUploading(true);
-    setUploadHint('正在读取文件');
-    Taro.showLoading({ title: '正在读取文件', mask: true });
+    beginUploadTask(file.name);
     try {
       const result = await uploadStatementWithPrompt(file, {
         bankCode: selectedBank?.value,
         askBank,
-        onProgress: (progress) => {
-          setUploadHint(progress.text);
-          Taro.showLoading({ title: progress.text, mask: true });
-        }
+        // 进度只更新全局状态，由页面顶部状态行渲染，不再弹全屏 loading
+        onProgress: updateUploadTask
       });
-      Taro.hideLoading();
-      setUploadHint('');
+      // 结束后由「任务结束」effect 自动刷新列表，这里直接给入库摘要
+      endUploadTask();
       showImportResult(result);
-      await fetchList(1, true);
     } catch (err) {
-      Taro.hideLoading();
-      setUploadHint('');
+      endUploadTask();
       // 用户在选择银行 / 密码弹层里点了「取消」：静默结束，不弹上传失败
       if (isUploadCanceled(err)) return;
       const message = (err as Error).message || '请稍后重试';
@@ -205,16 +237,21 @@ const StatementsPage: React.FC = () => {
         showCancel: false,
         confirmText: '知道了'
       });
-    } finally {
-      setUploading(false);
     }
   };
 
   /** 首页「上传流水」入口跳转过来后，自动唤起一次文件选择 */
   useDidShow(() => {
+    // 恢复仍在进行中的任务：状态行从全局 store 同步，切页回来不会丢失进度
+    const current = getUploadTask();
+    setTask(current);
+    setElapsed(uploadElapsedSeconds());
+
     try {
       if (!Taro.getStorageSync(AUTO_UPLOAD_KEY)) return;
       Taro.removeStorageSync(AUTO_UPLOAD_KEY);
+      // 已有任务在解析时忽略本次自动上传，避免重复提交
+      if (current.active) return;
       handleUpload();
     } catch (err) {
       console.error('[Statements] 自动上传入口处理失败', err);
@@ -237,6 +274,25 @@ const StatementsPage: React.FC = () => {
 
   return (
     <View className={styles.page}>
+      {/* 顶部非阻塞任务状态：上传/解析期间不遮挡页面，可继续浏览列表、切换筛选 */}
+      {task.active ? (
+        <View className={styles.taskBar}>
+          <View className={styles.taskHead}>
+            <View className={styles.taskDot} />
+            <Text className={styles.taskText}>{uploadStageText(task)}</Text>
+            <Text className={styles.taskElapsed}>已等待 {elapsed} 秒</Text>
+          </View>
+          <Text className={styles.taskTip}>
+            {task.stage === 'poll'
+              ? '扫描件 OCR 约需 1~3 分钟，可继续浏览列表或切换筛选'
+              : '上传完成后自动解析入库，结束后自动刷新列表'}
+          </Text>
+          <View className={styles.taskTrack}>
+            <View className={styles.taskIndicator} />
+          </View>
+        </View>
+      ) : null}
+
       {/* 流水单分析入口：与 Web 一致，按 bankStatement:analysis 权限显隐 */}
       {canAnalysis ? (
         <View
@@ -282,15 +338,9 @@ const StatementsPage: React.FC = () => {
           className={classnames(styles.uploadBtn, uploading && styles.uploadBtnDisabled)}
           onClick={handleUpload}
         >
-          <Text className={styles.uploadBtnText}>{uploading ? '上传中' : '上传'}</Text>
+          <Text className={styles.uploadBtnText}>{uploading ? '解析中' : '上传'}</Text>
         </View>
       </View>
-
-      {uploading ? (
-        <View className={styles.uploadProgress}>
-          <Text className={styles.uploadProgressText}>{uploadHint || '正在上传解析'}</Text>
-        </View>
-      ) : null}
 
       <View className={styles.filterRow}>
         {BANK_FILTERS.map((item) => (

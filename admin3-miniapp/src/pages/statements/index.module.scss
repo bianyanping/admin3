@@ -49,6 +49,95 @@
   color: $color-text-tertiary;
 }
 
+/* ===== 上传任务状态行（非阻塞，替代全屏 loading） ===== */
+.taskBar {
+  margin-bottom: $spacing-md;
+  padding: $spacing-sm $spacing-md;
+  background: rgba(22, 93, 255, 0.06);
+  border: 1rpx solid rgba(22, 93, 255, 0.18);
+  border-radius: $radius-md;
+  overflow: hidden;
+}
+
+.taskHead {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+}
+
+.taskDot {
+  flex: none;
+  width: 12rpx;
+  height: 12rpx;
+  background: $color-primary;
+  border-radius: 50%;
+  animation: taskPulse 1.2s ease-in-out infinite;
+}
+
+.taskText {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+}
+
+.taskElapsed {
+  flex: none;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.taskTip {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-text-tertiary;
+}
+
+.taskTrack {
+  position: relative;
+  height: 6rpx;
+  margin-top: $spacing-xs;
+  background: rgba(22, 93, 255, 0.12);
+  border-radius: 999rpx;
+  overflow: hidden;
+}
+
+/* 不确定进度：一条来回滑动的指示块，不显示虚假百分比 */
+.taskIndicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 100%;
+  background: $color-primary;
+  border-radius: 999rpx;
+  animation: taskSlide 1.4s ease-in-out infinite;
+}
+
+@keyframes taskPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes taskSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(250%);
+  }
+}
+
 /* ===== 搜索栏 ===== */
 /* 上传前指定银行（默认自动识别） */
 .uploadBankBar {
@@ -160,19 +249,6 @@
 
 .uploadBtnDisabled {
   opacity: 0.6;
-}
-
-/* 上传阶段进度：第 N/M 片、解析中第 K 次 */
-.uploadProgress {
-  margin-top: $spacing-sm;
-  padding: $spacing-sm $spacing-md;
-  background: $color-bg-card;
-  border-radius: $radius-sm;
-}
-
-.uploadProgressText {
-  font-size: $font-size-xs;
-  color: $color-text-secondary;
 }
 
 .uploadBtnText {

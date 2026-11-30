@@ -26,6 +26,26 @@ export const formatShortMoney = (value?: number | null): string => {
   return num.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
 };
 
+/**
+ * 金额紧凑展示（保留原值，只改展示）：
+ * ≥1 亿用「亿」、≥1 万用「万」，其余仍显示千分位两位小数；带正负号由调用方决定。
+ * 用于明细列表、账单卡片等容易被超长数字撑破布局的位置。
+ */
+export const formatCompactMoney = (value?: number | null): string => {
+  const num = Number(value ?? 0);
+  const abs = Math.abs(num);
+  if (abs >= 100000000) return `${(num / 100000000).toFixed(2)}亿`;
+  if (abs >= 10000) return `${(num / 10000).toFixed(2)}万`;
+  return formatMoney(num);
+};
+
+/** 带正负号的紧凑金额 */
+export const formatCompactSignedMoney = (value?: number | null): string => {
+  const num = Number(value ?? 0);
+  const sign = num > 0 ? '+' : num < 0 ? '-' : '';
+  return `${sign}${formatCompactMoney(Math.abs(num))}`;
+};
+
 /** YYYY-MM-DD → MM-DD */
 export const formatDayLabel = (date?: string | null): string => {
   if (!date) return '';

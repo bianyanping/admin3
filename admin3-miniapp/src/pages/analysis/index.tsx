@@ -27,7 +27,14 @@ import type {
   RiskAlertSummary,
   RiskTagItem
 } from '@/types';
-import { formatMoney, formatShortMoney, formatSignedMoney, maskAccount } from '@/utils/format';
+import {
+  formatCompactMoney,
+  formatCompactSignedMoney,
+  formatMoney,
+  formatShortMoney,
+  formatSignedMoney,
+  maskAccount
+} from '@/utils/format';
 
 /** 往来对手默认展示条数，超出后折叠 */
 const CP_PREVIEW_SIZE = 8;
@@ -837,12 +844,12 @@ const AnalysisPage: React.FC = () => {
             <View className={styles.statGrid}>
               <View className={styles.statCard}>
                 <Text className={styles.statLabel}>总收入</Text>
-                <Text className={styles.statIncome}>{formatMoney(analysis.totalIncome)}</Text>
+                <Text className={styles.statIncome}>{formatCompactMoney(analysis.totalIncome)}</Text>
                 <Text className={styles.statSub}>共 {analysis.incomeCount} 笔</Text>
               </View>
               <View className={styles.statCard}>
                 <Text className={styles.statLabel}>总支出</Text>
-                <Text className={styles.statExpense}>{formatMoney(analysis.totalExpense)}</Text>
+                <Text className={styles.statExpense}>{formatCompactMoney(analysis.totalExpense)}</Text>
                 <Text className={styles.statSub}>共 {analysis.expenseCount} 笔</Text>
               </View>
               <View className={styles.statCard}>
@@ -850,7 +857,7 @@ const AnalysisPage: React.FC = () => {
                 <Text
                   className={analysis.netAmount >= 0 ? styles.statIncome : styles.statExpense}
                 >
-                  {formatSignedMoney(analysis.netAmount)}
+                  {formatCompactSignedMoney(analysis.netAmount)}
                 </Text>
                 <Text className={styles.statSub}>收入 - 支出</Text>
               </View>
@@ -862,6 +869,16 @@ const AnalysisPage: React.FC = () => {
                 </Text>
               </View>
             </View>
+
+            {/* 口径说明：同名内部划转不计入收支与笔数 */}
+            <Text className={styles.scopeNote}>
+              口径：已剔除同名内部划转（对方户名 = 本流水户名）
+              {analysis.excludedSelfTransferCount
+                ? `，共剔除 ${analysis.excludedSelfTransferCount} 笔 / ${formatMoney(
+                    analysis.excludedSelfTransferAmount || 0
+                  )}`
+                : ''}
+            </Text>
 
             {/* 账户概览 */}
             <View className={styles.card}>

@@ -66,6 +66,14 @@
         </el-col>
       </el-row>
 
+      <div class="scope-note">
+        口径：已剔除同名内部划转（对方户名 = 本流水户名）
+        <template v-if="analysis.excludedSelfTransferCount">
+          ，共剔除 {{ analysis.excludedSelfTransferCount }} 笔 /
+          {{ formatMoney(analysis.excludedSelfTransferAmount || 0) }}
+        </template>
+      </div>
+
       <div class="card" ref="overviewCard">
         <div class="card-head">
           <span class="card-title">账户概览</span>
@@ -931,6 +939,9 @@ interface HolderAnalysis {
   totalIncome: number;
   totalExpense: number;
   netAmount: number;
+  /** 已剔除的同名内部划转笔数/金额（旧接口可能不返回，展示时需兜底） */
+  excludedSelfTransferCount?: number;
+  excludedSelfTransferAmount?: number;
   startDate: string;
   endDate: string;
   accounts: AccountSummary[];
@@ -1622,6 +1633,14 @@ onMounted(loadHolders);
 
 .stat-row {
   margin-bottom: 16px;
+}
+
+/* 收支口径说明：已剔除同名内部划转 */
+.scope-note {
+  margin: -4px 0 16px;
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.6;
 }
 
 .stat-card {

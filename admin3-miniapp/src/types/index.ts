@@ -47,10 +47,22 @@ export interface Transaction {
   amount: number;
   balance?: number;
   direction: string;
+  /** 数据源原始方向（如「其他」） */
+  rawDirection?: string;
   counterpartyName?: string;
   counterpartyAccount?: string;
   summary?: string;
+  /** 用途 */
+  purpose?: string;
+  /** 附言 */
+  postscript?: string;
+  /** 交易渠道 */
+  channel?: string;
   remark?: string;
+  /** 合并后的完整交易时间 */
+  transDateTime?: string;
+  /** 金额符号是否由数据源显式给出（false 表示按余额勾稽推算） */
+  amountSignExplicit?: boolean;
 }
 
 /** 每日收支 */
@@ -187,6 +199,9 @@ export interface HolderAnalysis {
   totalIncome: number;
   totalExpense: number;
   netAmount: number;
+  /** 已剔除的同名内部划转笔数/金额（对方户名=本流水户名） */
+  excludedSelfTransferCount?: number;
+  excludedSelfTransferAmount?: number;
   startDate: string | null;
   endDate: string | null;
   accounts: AnalysisAccount[];

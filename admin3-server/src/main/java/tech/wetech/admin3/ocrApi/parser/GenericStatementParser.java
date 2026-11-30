@@ -87,9 +87,9 @@ public final class GenericStatementParser {
     label(F_TIME, "时间", "交易时刻");
     label(F_SEQ, "序号", "交易序号", "编号");
     label(F_INCOME, "收入", "收入金额", "贷方发生额", "贷方金额", "存入金额", "存入", "进账金额",
-      "收方金额", "收入额", "收入金额元");
+      "收方金额", "收入额", "收入金额元", "贷方");
     label(F_EXPENSE, "支出", "支出金额", "借方发生额", "借方金额", "支取金额", "支取", "出账金额",
-      "付方金额", "支出额", "支出金额元");
+      "付方金额", "支出额", "支出金额元", "借方");
     label(F_AMOUNT, "交易金额", "发生额", "金额", "交易发生额", "收支金额", "交易额", "存取金额",
       "本笔金额", "交易金额元", "支出收入金额", "收入支出金额", "交易金额收入支出");
     label(F_BALANCE, "余额", "本次余额", "账户余额", "交易后余额", "当前余额", "可用余额", "结余",
@@ -101,7 +101,8 @@ public final class GenericStatementParser {
     label(F_CP_NAME, "对方户名", "对方名称", "对方账户名称", "对方单位名称", "对方客户名称",
       "对方姓名", "对手户名", "收款人名称", "付款人名称", "对方账号户名", "对方账号户名附言");
     label(F_SUMMARY, "交易摘要", "摘要", "短摘要", "摘要说明", "交易类型", "业务类型", "交易种类", "交易名称");
-    label(F_REMARK, "备注", "附言", "交易附言", "说明", "交易说明", "交易备注");
+    // 建行个人明细的「业务地点」列实际是附言性质（货款/电子汇入/财付通-微信支付-微信转账）
+    label(F_REMARK, "备注", "附言", "交易附言", "说明", "交易说明", "交易备注", "业务地点", "交易地点");
     label(F_PURPOSE, "用途", "转账用途", "交易用途", "资金用途");
     label(F_CHANNEL, "交易渠道", "渠道", "交易方式", "交易途径");
     label(F_REF, "日志号", "流水号", "交易流水号", "凭证号", "交易参考号", "业务编号");
@@ -930,8 +931,13 @@ public final class GenericStatementParser {
       tx.setRawDirection(direction);
     }
 
-    String account = cleanAccount(cell(cells, F_CP_ACCOUNT));
+    String rawParty = cell(cells, F_CP_ACCOUNT);
+    String account = cleanAccount(rawParty);
     String name = blankToNull(cell(cells, F_CP_NAME));
+    // 建行个人明细把「账号/户名」放在同一列（如 450501...9688/广西南宁市...），拆成账号与户名
+    if (name == null && rawParty != null && !rawParty.isBlank()) {
+      name = partyNameOf(rawParty);
+    }
     String leftover = extra == null ? "" : extra.trim();
     if ((name == null || account == null) && !leftover.isEmpty()) {
       Matcher party = PARTY.matcher(leftover);
@@ -1023,7 +1029,11 @@ public final class GenericStatementParser {
         neighbor = txs.get(i - 1).getBalance();
       }
 
-      if (tx.getAmount() == null) {
+      // 金额缺失（或识别成 0 但余额发生了变化）时按相邻余额差额反推
+      boolean amountMissing = tx.getAmount() == null
+        || (tx.getAmount().signum() == 0 && balance != null && neighbor != null
+        && balance.subtract(neighbor).abs().compareTo(tolerance) > 0);
+      if (amountMissing) {
         counters.amountMissing++;
         if (balance != null && neighbor != null) {
           tx.setAmount(balance.subtract(neighbor));
@@ -1046,6 +1056,9 @@ public final class GenericStatementParser {
       }
       tx.setDirection(tx.getAmount().signum() > 0 ? "入" : tx.getAmount().signum() < 0 ? "出" : null);
     }
+
+    // OCR 漏识别金额/余额的行：按前后余额关系补齐，避免整行丢失或串位
+    repairGaps(txs);
 
     for (int i = 1; i < txs.size(); i++) {
       TransactionDTO prev = txs.get(i - 1);
@@ -1073,6 +1086,50 @@ public final class GenericStatementParser {
     if (broken > 0) {
       warnings.add("通用解析：余额勾稽有 " + broken + " 处不连续（共 " + txs.size()
         + " 笔），可能存在漏行、错行或金额识别错误，请重点核对");
+    }
+  }
+
+  /**
+   * 修补 OCR 缺失的金额/余额（仅按时间升序的流水）：
+   * <ol>
+   *   <li>金额与余额都缺失：用「下一笔余额 - 下一笔金额 - 上一笔余额」反推本笔金额；</li>
+   *   <li>仅余额缺失：按「上一笔余额 + 本笔金额」补齐，保持逐笔勾稽不断点。</li>
+   * </ol>
+   */
+  private static void repairGaps(List<TransactionDTO> txs) {
+    if (txs.size() < 3 || isDescending(txs)) {
+      return;
+    }
+    for (int i = 1; i + 1 < txs.size(); i++) {
+      TransactionDTO tx = txs.get(i);
+      boolean amountUnknown = tx.getAmount() == null || tx.getAmount().signum() == 0;
+      if (tx.getBalance() != null || !amountUnknown) {
+        continue;
+      }
+      TransactionDTO prev = txs.get(i - 1);
+      TransactionDTO next = txs.get(i + 1);
+      if (prev.getBalance() == null || next.getBalance() == null || next.getAmount() == null) {
+        continue;
+      }
+      BigDecimal amount = next.getBalance().subtract(next.getAmount()).subtract(prev.getBalance());
+      tx.setAmount(amount);
+      tx.setAmountSignExplicit(true);
+      if (amount.signum() != 0) {
+        tx.setDirection(amount.signum() > 0 ? "入" : "出");
+        if (tx.getRawDirection() == null) {
+          tx.setRawDirection(tx.getDirection());
+        }
+      }
+      if (tx.getTransDateTime() == null && tx.getTransDate() != null) {
+        tx.setTransDateTime(tx.getTransDate().atStartOfDay());
+      }
+    }
+    for (int i = 1; i < txs.size(); i++) {
+      TransactionDTO tx = txs.get(i);
+      TransactionDTO prev = txs.get(i - 1);
+      if (tx.getBalance() == null && tx.getAmount() != null && prev.getBalance() != null) {
+        tx.setBalance(prev.getBalance().add(tx.getAmount()));
+      }
     }
   }
 
@@ -1209,7 +1266,12 @@ public final class GenericStatementParser {
     if (cut > 0) {
       holder = holder.substring(0, cut);
     }
-    holder = holder.replaceAll("(序号|币种|账号|卡号|账户).*$", "").trim();
+    holder = holder.replaceAll(
+      "(序号|币种|币别|账号|卡号|账户|日期|账期|起止|起始|截止|开户行|开户网点|开户日期|网点|客户号).*$", "").trim();
+    // OCR 把「账号」折行成「账/号」时，户名尾部会多出一个「账」字
+    if (holder.length() > 4) {
+      holder = holder.replaceAll("[账帐]$", "").trim();
+    }
     return holder.isEmpty() ? null : holder;
   }
 
@@ -1570,6 +1632,8 @@ public final class GenericStatementParser {
       value = value.substring(1, value.length() - 1);
     }
     value = value.replaceAll("[^0-9,.+\\-]", "");
+    // OCR 常在金额尾部粘上小数点/减号/逗号（如 13,000.00- 、64,692.88, ），去掉尾部杂符再解析
+    value = value.replaceAll("[.,\\-+]+$", "");
     if (value.isEmpty()) {
       return null;
     }
@@ -1579,6 +1643,40 @@ public final class GenericStatementParser {
     }
     if (value.startsWith("+")) {
       value = value.substring(1);
+    }
+    // 同一单元格粘了两段金额（如「100,000.00 0.00」，多出来的通常是相邻列的 0.00）：
+    // 只有一段非零时直接取该段，避免拼成 100,000,000.00 这类放大 1000 倍的金额
+    List<BigDecimal> glued = new ArrayList<>();
+    for (String token : moneyTokens(text)) {
+      BigDecimal parsed = parseAmount(token.replaceAll("[.,\\-+]+$", ""), false);
+      if (parsed != null) {
+        glued.add(parsed);
+      }
+    }
+    if (glued.size() > 1) {
+      List<BigDecimal> nonZero = glued.stream().filter(v -> v.signum() != 0).toList();
+      if (nonZero.size() == 1) {
+        BigDecimal only = nonZero.get(0);
+        return negative ? only.abs().negate() : only;
+      }
+    }
+    BigDecimal amount = parseAmount(value, negative);
+    return amount;
+  }
+
+  /** 解析单段金额（不含「多段粘连」逻辑，避免金额单元格里再套金额单元格） */
+  private static BigDecimal parseAmount(String value, boolean negative) {
+    // OCR 把小数点识别成逗号（如 52,548,00）：末尾两位前面的逗号按小数点处理
+    int lastComma = value.lastIndexOf(',');
+    if (lastComma > 0 && value.length() - lastComma == 3
+      && value.substring(lastComma + 1).matches("\\d{2}")
+      && (value.substring(0, lastComma).matches("\\d{1,3}(?:,\\d{3})+")
+      || value.substring(0, lastComma).matches("\\d{4,}"))) {
+      value = value.substring(0, lastComma).replace(",", "") + "." + value.substring(lastComma + 1);
+    }
+    if (value.matches("\\d[\\d,]*\\.\\d{3,}")) {
+      // 小数位被多识别一位（如 500,000.000），按两位小数截取
+      value = value.substring(0, value.indexOf('.') + 3);
     }
     if (!value.matches("\\d[\\d,]*(?:\\.\\d{1,2})?")) {
       // 小数点被拆成两段（如 "14.080.72"）时按最后两位小数还原
@@ -1662,6 +1760,33 @@ public final class GenericStatementParser {
       return null;
     }
     return digits;
+  }
+
+  /**
+   * 「对方账号与户名」共用一个单元格时，取其中的户名：优先取斜杠后的内容，
+   * 否则从第一个中文字符起截取；没有中文则认为该列只有账号。
+   */
+  private static String partyNameOf(String raw) {
+    String value = raw == null ? "" : raw.trim();
+    if (value.isEmpty()) {
+      return null;
+    }
+    int slash = value.indexOf('/');
+    int fullWidth = value.indexOf('／');
+    if (fullWidth >= 0 && (slash < 0 || fullWidth < slash)) {
+      slash = fullWidth;
+    }
+    if (slash >= 0 && slash + 1 < value.length()) {
+      String right = value.substring(slash + 1).trim();
+      if (!right.isEmpty()) {
+        return right;
+      }
+    }
+    Matcher chinese = Pattern.compile("[\\u4e00-\\u9fa5]").matcher(value);
+    if (chinese.find() && chinese.start() > 0) {
+      return value.substring(chinese.start()).trim();
+    }
+    return null;
   }
 
   private static String firstNonBlank(String... values) {

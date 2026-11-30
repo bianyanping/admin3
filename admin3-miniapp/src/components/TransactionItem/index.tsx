@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from '@tarojs/components';
 import styles from './index.module.scss';
 import type { Transaction, RiskTagItem } from '@/types';
-import { formatMoney, formatSignedMoney } from '@/utils/format';
+import { formatCompactMoney, formatCompactSignedMoney } from '@/utils/format';
 import RiskTags from '@/components/RiskTags';
 
 export interface TransactionItemProps {
@@ -11,13 +11,24 @@ export interface TransactionItemProps {
   tags?: RiskTagItem[];
   /** 传入时显示「标记/改标」入口（有对手库维护权限才传） */
   onTag?: () => void;
+  /** 点击整行查看完整明细 */
+  onOpen?: (transaction: Transaction) => void;
 }
 
-const TransactionItem: React.FC<TransactionItemProps> = ({ transaction, tags, onTag }) => {
+const TransactionItem: React.FC<TransactionItemProps> = ({
+  transaction,
+  tags,
+  onTag,
+  onOpen
+}) => {
   const isIncome = transaction.amount >= 0;
 
   return (
-    <View className={styles.item}>
+    <View
+      className={styles.item}
+      hoverClass={onOpen ? styles.itemHover : 'none'}
+      onClick={onOpen ? () => onOpen(transaction) : undefined}
+    >
       <View className={styles.left}>
         <View className={styles.titleRow}>
           <Text className={styles.title}>
@@ -25,7 +36,14 @@ const TransactionItem: React.FC<TransactionItemProps> = ({ transaction, tags, on
           </Text>
           <RiskTags tags={tags} />
           {onTag ? (
-            <Text className={styles.tagAction} onClick={onTag}>
+            <Text
+              className={styles.tagAction}
+              onClick={(event) => {
+                // 标记入口不触发行点击
+                event.stopPropagation();
+                onTag();
+              }}
+            >
               {tags && tags.length > 0 ? '改标' : '标记'}
             </Text>
           ) : null}
@@ -38,10 +56,11 @@ const TransactionItem: React.FC<TransactionItemProps> = ({ transaction, tags, on
       </View>
       <View className={styles.right}>
         <Text className={isIncome ? styles.income : styles.expense}>
-          {formatSignedMoney(transaction.amount)}
+          {formatCompactSignedMoney(transaction.amount)}
         </Text>
         <Text className={styles.balance}>
-          余额 {transaction.balance != null ? formatMoney(transaction.balance) : '--'}
+          余额{' '}
+          {transaction.balance != null ? formatCompactMoney(transaction.balance) : '--'}
         </Text>
       </View>
     </View>

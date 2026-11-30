@@ -4,6 +4,7 @@ import Taro, { usePullDownRefresh, useReachBottom, useRouter } from '@tarojs/tar
 import classnames from 'classnames';
 import styles from './index.module.scss';
 import TransactionItem from '@/components/TransactionItem';
+import TransactionDetailSheet from '@/components/TransactionDetailSheet';
 import EmptyState from '@/components/EmptyState';
 import { getStatementDetail, getTransactions } from '@/services/api';
 import { useAuthStore } from '@/store/auth';
@@ -11,7 +12,7 @@ import { useRiskTags } from '@/hooks/useRiskTags';
 import RiskTags from '@/components/RiskTags';
 import RiskTagSheet, { type RiskSubjectType } from '@/components/RiskTagSheet';
 import type { RiskTagItem, Statement, Transaction } from '@/types';
-import { formatMoney, maskAccount } from '@/utils/format';
+import { formatCompactMoney, formatMoney, maskAccount } from '@/utils/format';
 
 /** 首屏与每次加载条数 */
 const PAGE_SIZE = 10;
@@ -46,6 +47,10 @@ const StatementDetailPage: React.FC = () => {
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
   const [loading, setLoading] = useState(false);
+  /** 点击明细行打开的完整详情 */
+  const [detailTx, setDetailTx] = useState<Transaction | null>(null);
+  /** 汇总金额是否展开为完整数字 */
+  const [showExactTotal, setShowExactTotal] = useState(false);
   /** 风险标记弹层目标：交易对手或客户（户名） */
   const [tagTarget, setTagTarget] = useState<{
     subjectType: RiskSubjectType;
@@ -223,17 +228,28 @@ const StatementDetailPage: React.FC = () => {
           </Text>
           <Text className={styles.count}>{statement?.transactionCount ?? 0} 笔</Text>
         </View>
-        <View className={styles.amountRow}>
+        <View className={styles.amountRow} onClick={() => setShowExactTotal((prev) => !prev)}>
           <View className={styles.amountItem}>
             <Text className={styles.amountLabel}>总收入</Text>
-            <Text className={styles.income}>{formatMoney(statement?.totalIncome)}</Text>
+            <Text className={styles.income}>
+              {showExactTotal
+                ? formatMoney(statement?.totalIncome)
+                : formatCompactMoney(statement?.totalIncome)}
+            </Text>
           </View>
           <View className={styles.amountLine} />
           <View className={styles.amountItem}>
             <Text className={styles.amountLabel}>总支出</Text>
-            <Text className={styles.expense}>{formatMoney(statement?.totalExpense)}</Text>
+            <Text className={styles.expense}>
+              {showExactTotal
+                ? formatMoney(statement?.totalExpense)
+                : formatCompactMoney(statement?.totalExpense)}
+            </Text>
           </View>
         </View>
+        <Text className={styles.amountHint} onClick={() => setShowExactTotal((prev) => !prev)}>
+          {showExactTotal ? '点击收起完整金额' : '金额已缩写，点击查看完整数字'}
+        </Text>
       </View>
 
       <View className={styles.filterRow}>
@@ -349,6 +365,7 @@ const StatementDetailPage: React.FC = () => {
               key={item._id}
               transaction={item}
               tags={counterpartyTags.tagsFor(item.counterpartyName)}
+              onOpen={setDetailTx}
               onTag={
                 canTagCounterparty && item.counterpartyName
                   ? () =>
@@ -368,6 +385,13 @@ const StatementDetailPage: React.FC = () => {
       {!loading && list.length > 0 && finishedRef.current ? (
         <Text className={styles.loadingText}>没有更多了</Text>
       ) : null}
+
+      {/* 明细详情：完整字段 + 单字段复制 */}
+      <TransactionDetailSheet
+        visible={detailTx !== null}
+        transaction={detailTx}
+        onClose={() => setDetailTx(null)}
+      />
 
       {/* 风险标记弹层：对手（黑名单/资方）与客户（黑名单）共用 */}
       <RiskTagSheet

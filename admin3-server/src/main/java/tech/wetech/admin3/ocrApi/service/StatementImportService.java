@@ -1,6 +1,7 @@
 package tech.wetech.admin3.ocrApi.service;
 
 import com.baidu.aip.ocr.AipOcr;
+import java.math.BigDecimal;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -68,6 +69,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -239,8 +241,18 @@ public class StatementImportService {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR,
         "单个文件不能超过 20MB，请压缩或拆分后再上传");
     }
-    String fileName = file.getOriginalFilename();
-    String lowerName = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+    String originalName = file.getOriginalFilename();
+    // 扩展名不可全信：小程序云通道（callContainer）在部分机型/网关下会把中文文件名转成乱码，
+    // 甚至吞掉「.xls」的点号，按扩展名判断类型会直接判成「不支持的文件」。
+    // 这里先用文件头魔数判断真实类型，再据此修正文件名，最后才分流到 Excel / PDF / 图片链路。
+    String realKind = sniffFileKind(file);
+    String fileName = resolveFileName(originalName, realKind);
+    if (originalName == null || !fileName.equals(originalName)) {
+      log.warn("上传文件名已按真实类型修正：原文件名={} 新文件名={} 真实类型={}",
+        originalName, fileName, realKind);
+      file = new InMemoryMultipartFile("file", fileName, file.getContentType(), file.getBytes());
+    }
+    String lowerName = fileName.toLowerCase(Locale.ROOT);
     boolean excel = lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls");
     boolean image = IMAGE_EXTENSIONS.stream().anyMatch(lowerName::endsWith);
     if (!excel && !image && !lowerName.endsWith(".pdf")) {
@@ -315,26 +327,9 @@ public class StatementImportService {
       if (ocrCode != null) {
         code = ocrCode;
       }
-      BankStatementDTO specific = null;
-      if (code != null) {
-        try {
-          specific = parseOcrPages(code, pages, fileName);
-        } catch (RuntimeException e) {
-          log.warn("银行 {} 的扫描件专用解析失败，回退通用解析：{}", code, e.getMessage());
-        }
-      }
-      Quality specificQuality = specific == null ? null : qualityOf(specific);
-      if (specificQuality != null && specificQuality.usable()) {
-        dto = specific;
-      } else {
-        // 专用解析不匹配/字段缺失/余额勾稽不通过：回退通用解析
-        GenericStatementParser.Result generic = GenericStatementParser.parseOcr(pages);
-        dto = adoptGeneric(generic, specificQuality, genericWarnings,
-          "该文件未包含可识别的银行名称或版式，无法自动识别，请在上传时手动选择银行"
-            + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）。");
-        if (code == null) {
-          code = GenericStatementParser.BANK_CODE;
-        }
+      dto = parseOcrWithTableFallback(code, pages, workingBytes, fileName, genericWarnings);
+      if (code == null) {
+        code = GenericStatementParser.BANK_CODE;
       }
       mode = "OCR";
       log.info("上传文件 {} 判定为扫描件或图片，OCR 解析，银行={}", fileName, code);
@@ -509,6 +504,120 @@ public class StatementImportService {
     } finally {
       Files.deleteIfExists(tmp.toPath());
     }
+  }
+
+  // ==================== 文件真实类型识别 ====================
+
+  /** 无点号的扩展名：被网关/机型吞掉点号时（如「…流水xls」）用来补回 */
+  private static final List<String> BARE_EXTENSIONS =
+    List.of("xlsx", "xls", "pdf", "jpeg", "jpg", "png", "bmp", "tiff", "tif");
+
+  /** 文件头魔数判断真实类型；无法识别返回 null（仍按扩展名兜底） */
+  private static String sniffFileKind(MultipartFile file) {
+    byte[] h;
+    try (InputStream in = file.getInputStream()) {
+      h = in.readNBytes(8);
+    } catch (IOException e) {
+      return null;
+    }
+    if (startsWith(h, 0x25, 0x50, 0x44, 0x46)) {
+      return "pdf"; // %PDF
+    }
+    if (startsWith(h, 0x50, 0x4B, 0x03, 0x04)) {
+      return "xlsx"; // PK..（zip 容器，OOXML）
+    }
+    if (startsWith(h, 0xD0, 0xCF, 0x11, 0xE0)) {
+      return "xls"; // OLE2 复合文档（BIFF8）
+    }
+    if (startsWith(h, 0xFF, 0xD8, 0xFF)) {
+      return "jpg";
+    }
+    if (startsWith(h, 0x89, 0x50, 0x4E, 0x47)) {
+      return "png";
+    }
+    if (startsWith(h, 0x42, 0x4D)) {
+      return "bmp";
+    }
+    if (startsWith(h, 0x49, 0x49, 0x2A, 0x00) || startsWith(h, 0x4D, 0x4D, 0x00, 0x2A)) {
+      return "tif";
+    }
+    return null;
+  }
+
+  private static boolean startsWith(byte[] bytes, int... head) {
+    if (bytes == null || bytes.length < head.length) {
+      return false;
+    }
+    for (int i = 0; i < head.length; i++) {
+      if ((bytes[i] & 0xFF) != head[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * 按真实类型修正文件名：还原被错误解码的中文文件名，并补齐/纠正扩展名。
+   * 内容类型识别不出来（或扩展名与内容一致）时原样返回，不做猜测。
+   */
+  private static String resolveFileName(String original, String realKind) {
+    String name = repairMojibake(original == null ? "" : original.trim());
+    if (name.isEmpty()) {
+      name = "statement";
+    }
+    if (realKind == null) {
+      return name;
+    }
+    String lower = name.toLowerCase(Locale.ROOT);
+    if (extensionMatches(lower, realKind)) {
+      return name;
+    }
+    String base = name;
+    // 已有扩展名但与内容不符：丢掉不可信的扩展名
+    int dot = lower.lastIndexOf('.');
+    if (dot > 0 && BARE_EXTENSIONS.contains(lower.substring(dot + 1))) {
+      base = name.substring(0, dot);
+    } else {
+      // 扩展名被吞掉点号：「…流水xls」→ 去掉裸扩展名后再补
+      for (String bare : BARE_EXTENSIONS) {
+        if (lower.endsWith(bare)) {
+          base = name.substring(0, name.length() - bare.length());
+          break;
+        }
+      }
+    }
+    return base + "." + realKind;
+  }
+
+  private static boolean extensionMatches(String lowerName, String kind) {
+    return switch (kind) {
+      case "jpg" -> lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg");
+      case "tif" -> lowerName.endsWith(".tif") || lowerName.endsWith(".tiff");
+      default -> lowerName.endsWith("." + kind);
+    };
+  }
+
+  /**
+   * 还原「UTF-8 字节被当成 ISO-8859-1 / GBK 解码」的文件名乱码。
+   * 仅在还原结果更短、且包含中文时采用，避免误改正常文件名。
+   */
+  private static String repairMojibake(String name) {
+    if (name.isEmpty() || name.chars().allMatch(c -> c < 0x80) || name.indexOf('\uFFFD') >= 0) {
+      return name;
+    }
+    for (String wrong : new String[]{"ISO-8859-1", "GBK"}) {
+      try {
+        String fixed = new String(name.getBytes(wrong), StandardCharsets.UTF_8);
+        if (fixed.indexOf('\uFFFD') < 0
+          && fixed.length() < name.length()
+          && fixed.codePoints().anyMatch(cp -> cp >= 0x4E00 && cp <= 0x9FFF)) {
+          return fixed;
+        }
+      } catch (Exception ignored) {
+        // 该字符集不可用或不匹配，继续尝试下一种
+      }
+    }
+    return name;
   }
 
   /**
@@ -1157,6 +1266,130 @@ public class StatementImportService {
       }
     }
     return pages;
+  }
+
+  /**
+   * 扫描件解析：先用文档解析（VLM）结果；若它解析失败或余额勾稽存在断点，
+   * 再用逐页表格识别重跑一份，选择断点更少的结果。
+   *
+   * <p>文档解析偶发把页面下半部分截断，表现为笔数偏少、余额勾稽断点，此时表格识别更可靠。
+   */
+  private BankStatementDTO parseOcrWithTableFallback(String code, JSONArray pages, byte[] pdfBytes,
+                                                     String fileName, List<String> genericWarnings) {
+    BankStatementDTO docDto = null;
+    BusinessException docError = null;
+    try {
+      docDto = parseOcrResult(code, pages, fileName, genericWarnings);
+    } catch (BusinessException e) {
+      docError = e;
+    }
+    if ("table".equalsIgnoreCase(ocrProvider)) {
+      if (docDto != null) {
+        return docDto;
+      }
+      throw docError;
+    }
+    int docBreaks = docDto == null ? Integer.MAX_VALUE : countBalanceBreaks(docDto.getTransactions());
+    if (docDto != null && docBreaks == 0) {
+      return docDto;
+    }
+    try {
+      JSONArray tablePages = ocrPagesByTable(pdfBytes);
+      BankStatementDTO tableDto = parseOcrResult(code, tablePages, fileName, genericWarnings);
+      int tableBreaks = countBalanceBreaks(tableDto.getTransactions());
+      if (tableBreaks < docBreaks) {
+        copyMissingHeader(tableDto, docDto != null ? docDto : headerOnly(pages));
+        log.info("文档解析结果不完整（断点 {}），改用逐页表格识别（断点 {}，{} 笔）",
+          docBreaks == Integer.MAX_VALUE ? "解析失败" : docBreaks + " 处", tableBreaks,
+          tableDto.getTransactions().size());
+        return tableDto;
+      }
+    } catch (RuntimeException | IOException e) {
+      log.warn("逐页表格识别补跑失败，沿用文档解析结果：{}", e.getMessage());
+    }
+    if (docDto != null) {
+      return docDto;
+    }
+    throw docError;
+  }
+
+  /** 按银行专用解析 + 通用解析的顺序产出解析结果（不满足入库条件时抛业务异常） */
+  private BankStatementDTO parseOcrResult(String code, JSONArray pages, String fileName,
+                                          List<String> genericWarnings) {
+    BankStatementDTO specific = null;
+    if (code != null) {
+      try {
+        specific = parseOcrPages(code, pages, fileName);
+      } catch (RuntimeException e) {
+        log.warn("银行 {} 的扫描件专用解析失败，回退通用解析：{}", code, e.getMessage());
+      }
+    }
+    Quality specificQuality = specific == null ? null : qualityOf(specific);
+    if (specificQuality != null && specificQuality.usable()) {
+      return specific;
+    }
+    // 专用解析不匹配/字段缺失/余额勾稽不通过：回退通用解析
+    GenericStatementParser.Result generic = GenericStatementParser.parseOcr(pages);
+    return adoptGeneric(generic, specificQuality, genericWarnings,
+      "该文件未包含可识别的银行名称或版式，无法自动识别，请在上传时手动选择银行"
+        + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）。");
+  }
+
+  /** 只取表头（账号/户名/账期），用于表格识别结果补齐字段 */
+  private BankStatementDTO headerOnly(JSONArray pages) {
+    try {
+      return GenericStatementParser.parseOcr(pages).getDto();
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  /** 统计逐笔余额勾稽断点数量（金额与余额都存在的相邻两笔） */
+  private int countBalanceBreaks(List<TransactionDTO> transactions) {
+    if (transactions == null || transactions.size() < 2) {
+      return 0;
+    }
+    BigDecimal tolerance = new BigDecimal("0.01");
+    int breaks = 0;
+    for (int i = 1; i < transactions.size(); i++) {
+      TransactionDTO prev = transactions.get(i - 1);
+      TransactionDTO tx = transactions.get(i);
+      if (prev.getBalance() == null || tx.getBalance() == null || tx.getAmount() == null) {
+        continue;
+      }
+      BigDecimal expect = prev.getBalance().add(tx.getAmount());
+      if (expect.subtract(tx.getBalance()).abs().compareTo(tolerance) > 0) {
+        breaks++;
+      }
+    }
+    return breaks;
+  }
+
+  /** 表格识别不覆盖表头文字时，用文档解析结果补齐账号/户名/账期 */
+  private void copyMissingHeader(BankStatementDTO target, BankStatementDTO source) {
+    if (target == null || source == null) {
+      return;
+    }
+    StatementHeader to = target.getHeader();
+    StatementHeader from = source.getHeader();
+    if (to == null || from == null) {
+      return;
+    }
+    if (to.getAccountNo() == null || to.getAccountNo().isBlank()) {
+      to.setAccountNo(from.getAccountNo());
+    }
+    if (to.getAccountHolder() == null || to.getAccountHolder().isBlank()) {
+      to.setAccountHolder(from.getAccountHolder());
+    }
+    if (to.getBankName() == null || to.getBankName().isBlank()) {
+      to.setBankName(from.getBankName());
+    }
+    if (to.getStartDate() == null) {
+      to.setStartDate(from.getStartDate());
+    }
+    if (to.getEndDate() == null) {
+      to.setEndDate(from.getEndDate());
+    }
   }
 
   private byte[] renderPage(PDFRenderer renderer, int index) throws IOException {

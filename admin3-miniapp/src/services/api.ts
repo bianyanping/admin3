@@ -243,6 +243,8 @@ interface RawCounterpartyAnalysis {
   holders: string[];
   accounts: RawCounterpartyAccountOption[];
   items: RawCounterpartyRow[];
+  /** 双向对手总数（items 为当前页） */
+  total?: number;
 }
 
 interface RawCashWithdrawalItem {
@@ -267,6 +269,8 @@ interface RawCashWithdrawalAnalysis {
   excludedWalletCount?: number;
   keywords?: string[];
   items?: RawCashWithdrawalItem[];
+  /** 取现总笔数（items 为当前页） */
+  total?: number;
 }
 
 interface RawFrequentExpenseRow {
@@ -292,6 +296,8 @@ interface RawFrequentExpenseAnalysis {
   excludedSelfTransferAmount: number | null;
   matchedExpenseTotal: number | null;
   items?: RawFrequentExpenseRow[];
+  /** 命中阈值的对手总数（items 为当前页） */
+  total?: number;
 }
 
 interface RawMonthlyFlow {
@@ -360,6 +366,8 @@ interface RawKeywordGroup {
   details: RawKeywordTxnRow[];
   months: RawKeywordMonthRow[];
   detailsTruncated?: boolean;
+  /** 命中总笔数（details 为当前页） */
+  total?: number;
 }
 
 interface RawKeywordAnalysis {
@@ -430,6 +438,8 @@ interface RawCounterpartyDetail {
   selfTransferCount: number;
   selfTransferAmount: number;
   items: RawCounterpartyTxn[];
+  /** 命中总笔数（items 为当前页） */
+  total?: number;
 }
 
 const toStatement = (raw: RawStatement): Statement => ({
@@ -996,15 +1006,17 @@ export async function getHolderAnalysis(accountHolder: string): Promise<HolderAn
   };
 }
 
-/** 往来对手分析：按对方户名归并，仅返回同时存在转入与转出的对手 */
+/** 往来对手分析：按对方户名归并，仅返回同时存在转入与转出的对手（服务端分页） */
 export async function getCounterpartyAnalysis(
-  accountHolder?: string
+  accountHolder?: string,
+  page?: number,
+  size?: number
 ): Promise<CounterpartyAnalysis> {
   if (!isWeapp) {
     return callFunction<CounterpartyAnalysis>('getCounterpartyAnalysis', { accountHolder });
   }
   const raw = await request<RawCounterpartyAnalysis>('/bank-statements/counterparties', {
-    data: { accountHolder }
+    data: { accountHolder, page, size }
   });
   return {
     counterpartyCount: Number(raw.counterpartyCount) || 0,
@@ -1036,7 +1048,8 @@ export async function getCounterpartyAnalysis(
       transactionCount: Number(item.transactionCount) || 0,
       selfTransferCount: Number(item.selfTransferCount) || 0,
       selfTransferAmount: Number(item.selfTransferAmount) || 0
-    }))
+    })),
+    total: Number(raw.total) || (raw.items || []).length
   };
 }
 
@@ -1049,13 +1062,15 @@ const toKeywordStats = (rows?: RawKeywordStat[]) =>
 
 /** 关键词命中分析：按当前可见范围统计，可按户名收窄，口径与 Web 端一致 */
 export async function getKeywordAnalysis(
-  accountHolder?: string
+  accountHolder?: string,
+  page?: number,
+  size?: number
 ): Promise<KeywordAnalysisResult> {
   if (!isWeapp) {
     return { scopeHolder: accountHolder || '', totalScanned: 0, groups: [] };
   }
   const raw = await request<RawKeywordAnalysis>('/keyword-groups/analysis', {
-    data: { accountHolder: accountHolder || undefined }
+    data: { accountHolder: accountHolder || undefined, page, size }
   });
   return {
     scopeHolder: raw.scopeHolder || '',
@@ -1091,7 +1106,8 @@ export async function getKeywordAnalysis(
         incomeCount: Number(month.incomeCount) || 0,
         keywordStats: toKeywordStats(month.keywordStats)
       })),
-      detailsTruncated: Boolean(group.detailsTruncated)
+      detailsTruncated: Boolean(group.detailsTruncated),
+      total: Number(group.total) || (group.details || []).length
     }))
   };
 }
@@ -1140,10 +1156,12 @@ export async function getRiskAlertSummary(
   };
 }
 
-/** 单个对手的逐笔明细（可按户名收窄） */
+/** 单个对手的逐笔明细（可按户名收窄，服务端分页） */
 export async function getCounterpartyDetail(
   name: string,
-  accountHolder?: string
+  accountHolder?: string,
+  page?: number,
+  size?: number
 ): Promise<CounterpartyDetail> {
   if (!isWeapp) {
     return {
@@ -1160,7 +1178,7 @@ export async function getCounterpartyDetail(
     };
   }
   const raw = await request<RawCounterpartyDetail>('/bank-statements/counterparties/detail', {
-    data: { name, accountHolder: accountHolder || undefined }
+    data: { name, accountHolder: accountHolder || undefined, page, size }
   });
   return {
     name: raw.name,
@@ -1183,13 +1201,16 @@ export async function getCounterpartyDetail(
       accountNo: item.accountNo || '',
       accountHolder: item.accountHolder || '',
       selfTransfer: Boolean(item.selfTransfer)
-    }))
+    })),
+    total: Number(raw.total) || (raw.items || []).length
   };
 }
 
 /** 取现记录：识别取现类支出，返回笔数、金额与逐笔明细 */
 export async function getCashWithdrawals(
-  accountHolder?: string
+  accountHolder?: string,
+  page?: number,
+  size?: number
 ): Promise<CashWithdrawalAnalysis> {
   if (!isWeapp) {
     return {
@@ -1205,7 +1226,7 @@ export async function getCashWithdrawals(
     };
   }
   const raw = await request<RawCashWithdrawalAnalysis>('/bank-statements/cash-withdrawals', {
-    data: { accountHolder: accountHolder || undefined }
+    data: { accountHolder: accountHolder || undefined, page, size }
   });
   return {
     accountHolder: raw.accountHolder || '',
@@ -1226,17 +1247,20 @@ export async function getCashWithdrawals(
       bankName: item.bankName || '',
       accountNo: item.accountNo || '',
       accountHolder: item.accountHolder || ''
-    }))
+    })),
+    total: Number(raw.total) || Number(raw.count) || 0
   };
 }
 
-/** 交易对手高频支出：按对方户名聚合支出，阈值默认 笔数>3 且 金额>1000，可调 */
+/** 交易对手高频支出：按对方户名聚合支出，阈值默认 笔数>3 且 金额>1000，可调（服务端分页） */
 export async function getFrequentExpenses(params: {
   accountHolder?: string;
   minCount?: number;
   minAmount?: number;
+  page?: number;
+  size?: number;
 }): Promise<FrequentExpenseAnalysis> {
-  const { accountHolder, minCount, minAmount } = params;
+  const { accountHolder, minCount, minAmount, page, size } = params;
   if (!isWeapp) {
     return {
       accountHolder: accountHolder || '',
@@ -1256,7 +1280,9 @@ export async function getFrequentExpenses(params: {
     data: {
       accountHolder: accountHolder || undefined,
       minCount,
-      minAmount
+      minAmount,
+      page,
+      size
     }
   });
   return {
@@ -1279,7 +1305,8 @@ export async function getFrequentExpenses(params: {
       lastDate: item.lastDate || null,
       accountCount: Number(item.accountCount) || 0,
       holderCount: Number(item.holderCount) || 0
-    }))
+    })),
+    total: Number(raw.total) || (raw.items || []).length
   };
 }
 

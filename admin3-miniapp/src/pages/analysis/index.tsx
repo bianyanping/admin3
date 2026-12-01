@@ -48,6 +48,12 @@ const FE_MIN_AMOUNT_DEFAULT = 1000;
 const KW_DETAIL_PAGE_SIZE = 20;
 /** 单个对手逐笔明细最多展示条数 */
 const CP_DETAIL_LIMIT = 30;
+/** 服务端分页窗口：小程序只展示前若干条，避免一次把全部明细取回 */
+const COUNTERPARTY_PAGE_SIZE = 200;
+const CASH_PAGE_SIZE_LIMIT = 200;
+const FE_PAGE_SIZE_LIMIT = 200;
+const KW_DETAIL_SIZE_LIMIT = 500;
+const CP_DETAIL_SIZE_LIMIT = 500;
 
 /** 余额类字段缺失时显示 --，有值时按统一金额规则展示 */
 const moneyOrDash = (value?: number | null): React.ReactNode =>
@@ -221,7 +227,7 @@ const AnalysisPage: React.FC = () => {
     }
     setCpLoading(true);
     try {
-      const data = await getCounterpartyAnalysis(holder);
+      const data = await getCounterpartyAnalysis(holder, 1, COUNTERPARTY_PAGE_SIZE);
       setCounterparties(data);
       counterpartyTags.load(data.items.map((item) => item.displayName));
     } catch (err) {
@@ -241,7 +247,7 @@ const AnalysisPage: React.FC = () => {
     }
     setCashLoading(true);
     try {
-      setCash(await getCashWithdrawals(holder));
+      setCash(await getCashWithdrawals(holder, 1, CASH_PAGE_SIZE_LIMIT));
     } catch (err) {
       console.error('[Analysis] 取现记录加载失败', err);
       setCash(null);
@@ -269,7 +275,13 @@ const AnalysisPage: React.FC = () => {
       }
       setFeLoading(true);
       try {
-        const data = await getFrequentExpenses({ accountHolder: holder, minCount, minAmount });
+        const data = await getFrequentExpenses({
+          accountHolder: holder,
+          minCount,
+          minAmount,
+          page: 1,
+          size: FE_PAGE_SIZE_LIMIT
+        });
         setFe(data);
         counterpartyTags.load(data.items.map((item) => item.displayName));
       } catch (err) {
@@ -311,7 +323,7 @@ const AnalysisPage: React.FC = () => {
     setFeDetail(null);
     setFeDetailLoading(true);
     try {
-      setFeDetail(await getCounterpartyDetail(row.name, currentHolder || undefined));
+      setFeDetail(await getCounterpartyDetail(row.name, currentHolder || undefined, 1, CP_DETAIL_SIZE_LIMIT));
     } catch (err) {
       console.error('[Analysis] 高频支出对手明细加载失败', err);
       Taro.showToast({ title: '明细加载失败', icon: 'none' });
@@ -328,7 +340,7 @@ const AnalysisPage: React.FC = () => {
     }
     setKwLoading(true);
     try {
-      const data = await getKeywordAnalysis(holder);
+      const data = await getKeywordAnalysis(holder, 1, KW_DETAIL_SIZE_LIMIT);
       setKeyword(data);
       const names = data.groups.flatMap((group) =>
         group.details.map((row) => row.counterpartyName)
@@ -469,7 +481,7 @@ const AnalysisPage: React.FC = () => {
     if (cpDetailMap[name]) return;
     setCpDetailLoading(name);
     try {
-      const detail = await getCounterpartyDetail(name, currentHolder || undefined);
+      const detail = await getCounterpartyDetail(name, currentHolder || undefined, 1, CP_DETAIL_SIZE_LIMIT);
       setCpDetailMap((prev) => ({ ...prev, [name]: detail }));
     } catch (err) {
       console.error('[Analysis] 对手逐笔明细加载失败', err);
@@ -1167,9 +1179,9 @@ const AnalysisPage: React.FC = () => {
               ) : null}
             </>
           )}
-          {group.detailsTruncated ? (
+          {(group.total || group.hitCount) > group.details.length ? (
             <Text className={styles.kwTruncated}>
-              匹配 {group.hitCount} 笔，仅展示前 {group.details.length} 笔；汇总、匹配率与月度统计仍按全部匹配计算
+              匹配 {group.total || group.hitCount} 笔，仅展示前 {group.details.length} 笔；汇总、匹配率与月度统计仍按全部匹配计算
             </Text>
           ) : null}
         </>

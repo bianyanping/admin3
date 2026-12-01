@@ -600,6 +600,17 @@
           </el-table-column>
         </el-table>
         <el-empty v-else-if="!cpLoading" description="暂无同时存在收入与支出的往来对象"></el-empty>
+        <div class="kw-pager" v-if="(counterparties?.total || 0) > CP_PAGE_SIZE">
+          <el-pagination
+            small
+            layout="prev, pager, next, total"
+            :page-size="CP_PAGE_SIZE"
+            :total="counterparties?.total || 0"
+            v-model:current-page="cpPage"
+            @current-change="loadCounterparties"
+          />
+          <span class="card-sub">按往来总额降序，每页 {{ CP_PAGE_SIZE }} 个对手</span>
+        </div>
       </div>
 
       <div class="card" v-loading="cashLoading" :class="{'is-collapsed': isCardCollapsed('cash')}">
@@ -781,6 +792,17 @@
           v-else-if="!feLoading"
           description="没有满足当前阈值的高频支出对手，可调低「笔数 >」或「金额 >」"
         ></el-empty>
+        <div class="kw-pager" v-if="(frequentExpenses?.total || 0) > FE_PAGE_SIZE">
+          <el-pagination
+            small
+            layout="prev, pager, next, total"
+            :page-size="FE_PAGE_SIZE"
+            :total="frequentExpenses?.total || 0"
+            v-model:current-page="fePage"
+            @current-change="loadFrequentExpenses"
+          />
+          <span class="card-sub">按支出金额降序，每页 {{ FE_PAGE_SIZE }} 个对手</span>
+        </div>
       </div>
 
       <div class="card" v-loading="kwLoading" :class="{'is-collapsed': isCardCollapsed('kw')}">
@@ -883,8 +905,8 @@
                 </tbody>
               </table>
               <div v-if="!g.details.length" class="kw-empty">该范围内无匹配</div>
-              <div v-if="g.detailsTruncated" class="kw-truncated">
-                匹配 {{ g.hitCount }} 笔，仅展示前 {{ g.details.length }} 笔；汇总、匹配率与月度统计仍按全部匹配计算
+              <div v-if="(g.total || 0) > g.details.length" class="kw-truncated">
+                匹配 {{ g.total }} 笔，仅展示前 {{ g.details.length }} 笔；汇总、匹配率与月度统计仍按全部匹配计算
               </div>
               <div v-if="g.details.length > KW_PAGE_SIZE" class="kw-pager">
                 <el-pagination
@@ -894,7 +916,7 @@
                   :total="g.details.length"
                   v-model:current-page="kwPage[g.groupId]"
                 />
-                <span class="card-sub">共 {{ g.detailsTruncated ? g.hitCount : g.details.length }} 笔，按往来对象名称 + 日期排序</span>
+                <span class="card-sub">共 {{ g.total || g.details.length }} 笔，按往来对象名称 + 日期排序</span>
               </div>
             </template>
           </div>
@@ -1028,13 +1050,14 @@
             </template>
           </el-table-column>
         </el-table>
-        <div class="kw-pager" v-if="(cashWithdrawals?.items.length || 0) > CASH_PAGE_SIZE">
+        <div class="kw-pager" v-if="cashTotal > CASH_PAGE_SIZE">
           <el-pagination
             small
             layout="prev, pager, next"
             :page-size="CASH_PAGE_SIZE"
-            :total="cashWithdrawals?.items.length || 0"
+            :total="cashTotal"
             v-model:current-page="cashPage"
+            @current-change="onCashPageChange"
           />
           <span class="card-sub">按日期倒序，每页 {{ CASH_PAGE_SIZE }} 笔</span>
         </div>
@@ -1285,6 +1308,8 @@ interface CounterpartyAnalysis {
   holders: string[];
   accounts: CounterpartyAccountOption[];
   items: CounterpartyRow[];
+  /** 双向对手总数（items 为当前页） */
+  total?: number;
 }
 
 interface CounterpartyTxn {
@@ -1342,6 +1367,8 @@ interface CashWithdrawalAnalysis {
   excludedWalletCount: number;
   keywords: string[];
   items: CashWithdrawalItem[];
+  /** 取现总笔数（items 为当前页） */
+  total?: number;
 }
 
 interface FrequentExpenseRow {
@@ -1367,6 +1394,8 @@ interface FrequentExpenseAnalysis {
   excludedSelfTransferAmount: number;
   matchedExpenseTotal: number;
   items: FrequentExpenseRow[];
+  /** 命中阈值的对手总数（items 为当前页） */
+  total?: number;
 }
 
 interface KeywordStat {
@@ -1410,7 +1439,8 @@ interface KeywordGroupResult {
   keywordStats: KeywordStat[];
   details: KeywordTxnRow[];
   months: KeywordMonthRow[];
-  detailsTruncated?: boolean;
+  /** 命中总数（明细只返回当前页/前 N 条） */
+  total?: number;
 }
 
 interface KeywordAnalysisResult {
@@ -1540,7 +1570,10 @@ const goStatement = (row: AccountSummary) => {
 };
 
 // ========== 往来对手 ==========
+/** 服务端分页：双向对手可能上千条，按页取 */
+const CP_PAGE_SIZE = 50;
 const counterparties = ref<CounterpartyAnalysis | null>(null);
+const cpPage = ref(1);
 const cpLoading = ref(false);
 const cpDetail = reactive<Record<string, CpDetailState>>({});
 
@@ -1569,7 +1602,10 @@ const loadCounterparties = () => {
   counterpartiesController = controller;
   const scopeHolder = holder.value || undefined;
   cpLoading.value = true;
-  withOneRetry(() => getCounterparties(scopeHolder, {signal: controller.signal, silent: true}))
+  withOneRetry(() => getCounterparties(scopeHolder, cpPage.value, CP_PAGE_SIZE, {
+    signal: controller.signal,
+    silent: true
+  }))
     .then((res) => {
       if (counterpartiesController !== controller) return;
       counterparties.value = res.data;
@@ -1618,6 +1654,9 @@ const loadCpDetail = (row: CounterpartyRow) => {
     accountNo: state.accountNo || undefined,
     from: state.range?.[0] || undefined,
     to: state.range?.[1] || undefined,
+    // 展开行内展示该对手的完整逐笔，一次取足（上限由后端 size 限制兜底）
+    page: 1,
+    size: 1000
   }, {signal: controller.signal, silent: true}))
     .then((res) => {
       if (cpDetailControllers.get(key) !== controller) return;
@@ -1672,23 +1711,31 @@ const cashDialogVisible = ref(false);
 const cashPage = ref(1);
 
 const cashPreviewRows = computed(() => (cashWithdrawals.value?.items || []).slice(0, CASH_PREVIEW_SIZE));
-const cashDialogRows = computed(() => {
-  const items = cashWithdrawals.value?.items || [];
-  const start = (cashPage.value - 1) * CASH_PAGE_SIZE;
-  return items.slice(start, start + CASH_PAGE_SIZE);
-});
+/** 明细由服务端分页，弹窗直接展示当前页 */
+const cashDialogRows = computed(() => cashWithdrawals.value?.items || []);
+const cashTotal = computed(() => cashWithdrawals.value?.total ?? cashWithdrawals.value?.count ?? 0);
 
 const openCashDialog = () => {
   cashPage.value = 1;
   cashDialogVisible.value = true;
+  loadCashWithdrawals(1);
 };
 
-const loadCashWithdrawals = () => {
+/** 弹窗翻页：重新请求当前页（服务端 LIMIT/OFFSET） */
+const onCashPageChange = (page: number) => {
+  cashPage.value = page;
+  loadCashWithdrawals(page);
+};
+
+const loadCashWithdrawals = (page = cashPage.value) => {
   cashController?.abort();
   const controller = new AbortController();
   cashController = controller;
   cashLoading.value = true;
-  withOneRetry(() => getCashWithdrawals(holder.value || undefined, {signal: controller.signal, silent: true}))
+  withOneRetry(() => getCashWithdrawals(holder.value || undefined, page, CASH_PAGE_SIZE, {
+    signal: controller.signal,
+    silent: true
+  }))
     .then((res) => {
       if (cashController !== controller) return;
       cashWithdrawals.value = res.data || null;
@@ -1711,9 +1758,12 @@ const loadCashWithdrawals = () => {
 /** 阈值默认值：笔数 > 3 且 支出金额 > 1000，可通过接口参数覆盖 */
 const DEFAULT_FE_MIN_COUNT = 3;
 const DEFAULT_FE_MIN_AMOUNT = 1000;
+/** 服务端分页：命中阈值的对手可能很多，按页取 */
+const FE_PAGE_SIZE = 50;
 const feMinCount = ref(DEFAULT_FE_MIN_COUNT);
 const feMinAmount = ref(DEFAULT_FE_MIN_AMOUNT);
 const frequentExpenses = ref<FrequentExpenseAnalysis | null>(null);
+const fePage = ref(1);
 const feLoading = ref(false);
 const feDetailVisible = ref(false);
 const feDetailLoading = ref(false);
@@ -1729,7 +1779,9 @@ const loadFrequentExpenses = () => {
   withOneRetry(() => getFrequentExpenses({
     accountHolder: holder.value || undefined,
     minCount: feMinCount.value,
-    minAmount: feMinAmount.value
+    minAmount: feMinAmount.value,
+    page: fePage.value,
+    size: FE_PAGE_SIZE
   }, {signal: controller.signal, silent: true}))
     .then((res) => {
       if (feController !== controller) return;
@@ -1754,6 +1806,8 @@ const onFeThresholdChange = () => {
   if (feThresholdTimer) clearTimeout(feThresholdTimer);
   feThresholdTimer = setTimeout(() => {
     feThresholdTimer = null;
+    // 阈值变化后结果集不同，回到第一页
+    fePage.value = 1;
     loadFrequentExpenses();
   }, 400);
 };
@@ -1796,6 +1850,8 @@ const openFrequentDetail = (row: FrequentExpenseRow) => {
 
 // ========== 关键词分析 ==========
 const KW_PAGE_SIZE = 10;
+/** 每组一次取回的命中明细条数（服务端上限 500），组内仍按 KW_PAGE_SIZE 翻页 */
+const KW_DETAIL_SIZE = 500;
 const keywordAnalysis = ref<KeywordAnalysisResult | null>(null);
 const keywordGroups = ref<KeywordGroupConfig[]>([]);
 const kwLoading = ref(false);
@@ -1848,7 +1904,10 @@ const loadKeywordAnalysis = () => {
   const controller = new AbortController();
   keywordController = controller;
   kwLoading.value = true;
-  withOneRetry(() => getKeywordAnalysis(holder.value || undefined, {signal: controller.signal, silent: true}))
+  withOneRetry(() => getKeywordAnalysis(holder.value || undefined, 1, KW_DETAIL_SIZE, {
+    signal: controller.signal,
+    silent: true
+  }))
     .then((res) => {
       if (keywordController !== controller) return;
       keywordAnalysis.value = res.data;
@@ -2138,8 +2197,11 @@ const onHolderChange = () => {
   if (holderChangeTimer) clearTimeout(holderChangeTimer);
   holderChangeTimer = setTimeout(() => {
     holderChangeTimer = null;
-    // 切客户后关键词明细分页回到第一页
+    // 切客户后各分页回到第一页
     for (const key of Object.keys(kwPage)) delete kwPage[Number(key)];
+    cpPage.value = 1;
+    fePage.value = 1;
+    cashPage.value = 1;
     loadAnalysis();
     loadCounterparties();
     loadKeywordAnalysis();

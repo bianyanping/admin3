@@ -88,13 +88,15 @@ public class KeywordGroupController {
   }
 
   /**
-   * 关键词命中分析：按当前可见范围内的流水计算，可按户名收窄。
+   * 关键词命中分析：按当前可见范围内的流水计算，可按户名收窄，命中明细分页返回。
    */
   @GetMapping("/analysis")
   @RequiresPermissions("bankStatement:analysis")
   public ResponseEntity<KeywordAnalysisService.AnalysisResult> analysis(
-    @RequestParam(value = "accountHolder", required = false) String accountHolder) {
-    return ResponseEntity.ok(keywordAnalysisService.analyze(currentUserId(), accountHolder));
+    @RequestParam(value = "accountHolder", required = false) String accountHolder,
+    @RequestParam(value = "page", defaultValue = "1") int page,
+    @RequestParam(value = "size", defaultValue = "50") int size) {
+    return ResponseEntity.ok(keywordAnalysisService.analyze(currentUserId(), accountHolder, page, size));
   }
 
   private KeywordGroup toEntity(GroupRequest request) {

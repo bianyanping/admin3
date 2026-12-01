@@ -277,6 +277,8 @@ export interface CounterpartyAnalysis {
   holders: string[];
   accounts: CounterpartyAccountOption[];
   items: CounterpartyRow[];
+  /** 双向对手总数（items 为当前页） */
+  total?: number;
 }
 
 /** 取现记录一条 */
@@ -304,6 +306,8 @@ export interface CashWithdrawalAnalysis {
   excludedWalletCount: number;
   keywords: string[];
   items: CashWithdrawalItem[];
+  /** 取现总笔数（items 为当前页） */
+  total?: number;
 }
 
 /** 高频支出对手一行 */
@@ -331,6 +335,8 @@ export interface FrequentExpenseAnalysis {
   excludedSelfTransferAmount: number;
   matchedExpenseTotal: number;
   items: FrequentExpenseRow[];
+  /** 命中阈值的对手总数（items 为当前页） */
+  total?: number;
 }
 
 /** 流水 PDF 上传导入结果 */
@@ -399,6 +405,8 @@ export interface KeywordGroupResult {
   details: KeywordTxnRow[];
   months: KeywordMonthRow[];
   detailsTruncated?: boolean;
+  /** 命中总笔数（details 为当前页） */
+  total?: number;
 }
 
 /** 关键词命中分析结果 */
@@ -490,6 +498,8 @@ export interface CounterpartyDetail {
   selfTransferCount: number;
   selfTransferAmount: number;
   items: CounterpartyTxn[];
+  /** 命中总笔数（items 为当前页） */
+  total?: number;
 }
 
 /** 流水单查询参数 */

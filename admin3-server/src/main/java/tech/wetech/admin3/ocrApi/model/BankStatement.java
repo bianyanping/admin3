@@ -33,7 +33,9 @@ import java.util.List;
     @Index(name = "idx_bank_statement_bank_code", columnList = "bankCode"),
     @Index(name = "idx_bank_statement_account_no", columnList = "accountNo"),
     // 组织范围过滤
-    @Index(name = "idx_bank_statement_org_id", columnList = "orgId")
+    @Index(name = "idx_bank_statement_org_id", columnList = "orgId"),
+    // 户名筛选下推与可见账户字典
+    @Index(name = "idx_bs_holder_norm", columnList = "accountHolderNorm")
   })
 @Comment("银行流水单：一条记录=某银行某账号某账期的一份对账单解析结果，判重键=银行编码+账号+起止日期")
 public class BankStatement extends BaseEntity {
@@ -65,6 +67,14 @@ public class BankStatement extends BaseEntity {
   @Comment("账户户名")
   @Column(length = 128)
   private String accountHolder;
+
+  @Comment("户名归一化（去空白 + 小写），用于户名筛选与分析口径判定")
+  @Column(name = "account_holder_norm", length = 128)
+  private String accountHolderNorm;
+
+  @Comment("账号仅数字，用于可见账户字典与自转判定")
+  @Column(name = "account_no_digits", length = 64)
+  private String accountNoDigits;
 
   /**
    * 流水起止日期

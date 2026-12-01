@@ -67,12 +67,17 @@ export function getHolderAnalysis(accountHolder: string, options: RequestOptions
   } as any);
 }
 
-// 往来对手分析：双向对手汇总（入账 + 出账），可按户名筛选
-export function getCounterparties(accountHolder?: string, options: RequestOptions = {}) {
+// 往来对手分析：双向对手汇总（入账 + 出账），可按户名筛选，服务端分页
+export function getCounterparties(
+  accountHolder?: string,
+  page?: number,
+  size?: number,
+  options: RequestOptions = {}
+) {
   return request({
     url: `${BASE_URI}/bank-statements/counterparties`,
     method: 'get',
-    params: {accountHolder: accountHolder || undefined},
+    params: {accountHolder: accountHolder || undefined, page, size},
     timeout: 60000,
     signal: options.signal,
     silent: options.silent
@@ -91,21 +96,32 @@ export function getCounterpartyDetail(params: Record<string, any>, options: Requ
   } as any);
 }
 
-// 取现记录：识别摘要/用途/附言/备注中的取现类支出，返回笔数、金额与明细
-export function getCashWithdrawals(accountHolder?: string, options: RequestOptions = {}) {
+// 取现记录：识别摘要/用途/附言/备注中的取现类支出，返回笔数、金额与明细（服务端分页）
+export function getCashWithdrawals(
+  accountHolder?: string,
+  page?: number,
+  size?: number,
+  options: RequestOptions = {}
+) {
   return request({
     url: `${BASE_URI}/bank-statements/cash-withdrawals`,
     method: 'get',
-    params: {accountHolder: accountHolder || undefined},
+    params: {accountHolder: accountHolder || undefined, page, size},
     timeout: 60000,
     signal: options.signal,
     silent: options.silent
   } as any);
 }
 
-// 交易对手高频支出：按对方户名聚合支出，阈值笔数/金额可调（默认 3 / 1000）
+// 交易对手高频支出：按对方户名聚合支出，阈值笔数/金额可调（默认 3 / 1000），服务端分页
 export function getFrequentExpenses(
-  params: {accountHolder?: string; minCount?: number; minAmount?: number},
+  params: {
+    accountHolder?: string;
+    minCount?: number;
+    minAmount?: number;
+    page?: number;
+    size?: number;
+  },
   options: RequestOptions = {}
 ) {
   return request({
@@ -163,12 +179,17 @@ export function deleteKeywordGroup(id: number) {
   });
 }
 
-// 关键词命中分析（可按户名筛选）
-export function getKeywordAnalysis(accountHolder?: string, options: RequestOptions = {}) {
+// 关键词命中分析（可按户名筛选，命中明细分页返回）
+export function getKeywordAnalysis(
+  accountHolder?: string,
+  page?: number,
+  size?: number,
+  options: RequestOptions = {}
+) {
   return request({
     url: `${BASE_URI}/keyword-groups/analysis`,
     method: 'get',
-    params: {accountHolder: accountHolder || undefined},
+    params: {accountHolder: accountHolder || undefined, page, size},
     timeout: 60000,
     signal: options.signal,
     silent: options.silent

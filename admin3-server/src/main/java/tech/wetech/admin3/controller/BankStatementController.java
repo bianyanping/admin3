@@ -23,7 +23,6 @@ import tech.wetech.admin3.common.CommonResultStatus;
 import tech.wetech.admin3.common.Constants;
 import tech.wetech.admin3.common.SessionItemHolder;
 import tech.wetech.admin3.common.authz.RequiresPermissions;
-import tech.wetech.admin3.common.scope.OrgScopeService;
 import tech.wetech.admin3.lending.repository.LendingTransactionMatchRepository;
 import tech.wetech.admin3.ocrApi.model.BankStatement;
 import tech.wetech.admin3.ocrApi.model.BankStatementShare;
@@ -31,9 +30,19 @@ import tech.wetech.admin3.ocrApi.model.BankStatementTransaction;
 import tech.wetech.admin3.ocrApi.repository.BankStatementRepository;
 import tech.wetech.admin3.ocrApi.repository.BankStatementShareRepository;
 import tech.wetech.admin3.ocrApi.repository.BankStatementTransactionRepository;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository.BalanceStats;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository.BalanceTxn;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository.CashItemRow;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository.CounterpartyAggRow;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository.InterestRow;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository.MonthlyRow;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository.StatementRow;
+import tech.wetech.admin3.ocrApi.service.AnalysisCacheService;
+import tech.wetech.admin3.ocrApi.service.AnalysisScopeService;
 import tech.wetech.admin3.ocrApi.service.BankStatementScopeService;
-import tech.wetech.admin3.ocrApi.service.TransactionLiteQueryService;
-import tech.wetech.admin3.ocrApi.service.TransactionLiteQueryService.TxnLite;
+import tech.wetech.admin3.ocrApi.service.TransactionDerivedFieldService;
+import tech.wetech.admin3.ocrApi.service.TransactionRuleConstants;
 import tech.wetech.admin3.risk.model.RiskTag;
 import tech.wetech.admin3.risk.service.RiskAlertService;
 import tech.wetech.admin3.risk.service.RiskDatabaseService;
@@ -54,11 +63,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -79,8 +85,10 @@ public class BankStatementController {
   private final UserRepository userRepository;
   private final RiskDatabaseService riskDatabaseService;
   private final RiskAlertService riskAlertService;
-  private final OrgScopeService orgScope;
-  private final TransactionLiteQueryService transactionLiteQueryService;
+  private final AnalysisScopeService analysisScopeService;
+  private final TxnAggregationRepository aggregationRepository;
+  private final TransactionDerivedFieldService derivedFieldService;
+  private final AnalysisCacheService analysisCacheService;
   private final LendingTransactionMatchRepository lendingMatchRepository;
 
   public BankStatementController(BankStatementRepository bankStatementRepository,
@@ -91,8 +99,10 @@ public class BankStatementController {
                                  UserRepository userRepository,
                                  RiskDatabaseService riskDatabaseService,
                                  RiskAlertService riskAlertService,
-                                 OrgScopeService orgScope,
-                                 TransactionLiteQueryService transactionLiteQueryService,
+                                 AnalysisScopeService analysisScopeService,
+                                 TxnAggregationRepository aggregationRepository,
+                                 TransactionDerivedFieldService derivedFieldService,
+                                 AnalysisCacheService analysisCacheService,
                                  LendingTransactionMatchRepository lendingMatchRepository) {
     this.bankStatementRepository = bankStatementRepository;
     this.transactionRepository = transactionRepository;
@@ -102,8 +112,10 @@ public class BankStatementController {
     this.userRepository = userRepository;
     this.riskDatabaseService = riskDatabaseService;
     this.riskAlertService = riskAlertService;
-    this.orgScope = orgScope;
-    this.transactionLiteQueryService = transactionLiteQueryService;
+    this.analysisScopeService = analysisScopeService;
+    this.aggregationRepository = aggregationRepository;
+    this.derivedFieldService = derivedFieldService;
+    this.analysisCacheService = analysisCacheService;
     this.lendingMatchRepository = lendingMatchRepository;
   }
 
@@ -221,7 +233,10 @@ public class BankStatementController {
       .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "账单不存在"));
     scopeService.requireVisible(currentUserId(), statement);
     applyRequest(statement, request);
-    return ResponseEntity.ok(bankStatementRepository.save(statement));
+    BankStatement saved = bankStatementRepository.save(statement);
+    // 户名/账号变化会影响分析口径（户名筛选、自转判定），清分析缓存
+    analysisCacheService.invalidate();
+    return ResponseEntity.ok(saved);
   }
 
   /**
@@ -237,6 +252,7 @@ public class BankStatementController {
     shareRepository.deleteByStatementId(id);
     lendingMatchRepository.deleteByStatementId(id);
     bankStatementRepository.delete(statement);
+    analysisCacheService.invalidate();
     return ResponseEntity.noContent().build();
   }
 
@@ -248,6 +264,8 @@ public class BankStatementController {
     statement.setStartDate(request.startDate());
     statement.setEndDate(request.endDate());
     statement.setCurrency(request.currency());
+    // 户名/账号变更后同步归一化列，分析接口的筛选与自转判定依赖这两列
+    derivedFieldService.applyHeader(statement);
   }
 
   record StatementRequest(@NotBlank String bankCode, String bankName,
@@ -268,72 +286,26 @@ public class BankStatementController {
     int window = Math.min(Math.max(days, 1), 365);
     LocalDate to = LocalDate.now();
     LocalDate from = to.minusDays(window - 1L);
+    String holderExact = accountHolder == null || accountHolder.isBlank() ? null : accountHolder;
 
     // 首页统计复用统一组织范围：本组织及下级，管理员全局可见；不叠加跨组织分享
-    List<BankStatement> scopedStatements = bankStatementRepository.findAll(orgScope.scoped("orgId"));
-    List<Long> statementIds = scopedStatements.stream().map(BankStatement::getId).toList();
-    List<String> holders = scopedStatements.stream()
-      .map(BankStatement::getAccountHolder)
-      .filter(holder -> holder != null && !holder.isBlank())
-      .map(String::trim)
-      .distinct()
-      .sorted()
-      .toList();
-    List<TxnLite> txns = new ArrayList<>();
-    if (!statementIds.isEmpty()) {
-      List<Long> filteredIds = statementIds;
-      if (accountHolder != null && !accountHolder.isBlank()) {
-        filteredIds = scopedStatements.stream()
-          .filter(s -> accountHolder.equals(s.getAccountHolder()))
-          .map(BankStatement::getId)
-          .toList();
-      }
-      txns = transactionLiteQueryService.findByStatementIdsAndDateRange(filteredIds, from, to);
-    }
+    AnalysisScopeService.Scope scope = analysisScopeService.dashboardScope(currentUserId());
+    String key = analysisCacheService.key("dashboard", currentUserId(), scope.hash(), window, holderExact);
+    DashboardStats stats = analysisCacheService.get(key, DASHBOARD_CACHE_MILLIS,
+      () -> buildDashboard(scope, from, to, holderExact));
+    return ResponseEntity.ok(stats);
+  }
 
-    BigDecimal totalIncome = BigDecimal.ZERO;
-    BigDecimal totalExpense = BigDecimal.ZERO;
-    long todayCount = 0;
-    long anomalyCount = 0;
-    Map<LocalDate, BigDecimal[]> daily = new TreeMap<>();
-    Map<String, BigDecimal> byCategory = new HashMap<>();
-    Map<String, BigDecimal> byCounterparty = new HashMap<>();
-    List<TxnLite> large = new ArrayList<>();
-
-    for (TxnLite t : txns) {
-      BigDecimal amount = t.amount() == null ? BigDecimal.ZERO : t.amount();
-      // 微信「其他」类（零钱充值/提现等）不计收支
-      boolean internal = "其他".equals(t.direction());
-      if (!internal) {
-        if (amount.signum() >= 0) {
-          totalIncome = totalIncome.add(amount);
-        } else {
-          totalExpense = totalExpense.add(amount.abs());
-        }
-      }
-      if (to.equals(t.transDate())) {
-        todayCount++;
-      }
-      if (amount.abs().compareTo(ANOMALY_THRESHOLD) >= 0) {
-        anomalyCount++;
-        large.add(t);
-      }
-      if (t.transDate() != null && !internal) {
-        BigDecimal[] bucket = daily.computeIfAbsent(t.transDate(),
-          k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
-        if (amount.signum() >= 0) {
-          bucket[0] = bucket[0].add(amount);
-        } else {
-          bucket[1] = bucket[1].add(amount.abs());
-        }
-      }
-      byCategory.merge(classifySummary(t.summary()), amount.abs(), BigDecimal::add);
-      if (t.counterpartyName() != null && !t.counterpartyName().isBlank()) {
-        byCounterparty.merge(t.counterpartyName().trim(), amount.abs(), BigDecimal::add);
-      }
-    }
+  private DashboardStats buildDashboard(AnalysisScopeService.Scope scope, LocalDate from,
+                                        LocalDate to, String holderExact) {
+    List<String> holders = aggregationRepository.holders(scope);
+    var data = aggregationRepository.dashboard(scope, from, to, holderExact, ANOMALY_THRESHOLD);
 
     // 每日趋势补齐区间内没有交易的日期，折线不断档
+    Map<LocalDate, BigDecimal[]> daily = new HashMap<>();
+    for (var row : data.daily()) {
+      daily.put(row.date(), new BigDecimal[]{row.income(), row.expense()});
+    }
     List<DailyPoint> dailyPoints = new ArrayList<>();
     for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
       BigDecimal[] v = daily.get(d);
@@ -342,34 +314,28 @@ public class BankStatementController {
         v == null ? BigDecimal.ZERO : v[1]));
     }
 
-    // 构成占比
-    BigDecimal sumAll = byCategory.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
-    List<CategoryStat> categories = byCategory.entrySet().stream()
-      .sorted(Map.Entry.<String, BigDecimal>comparingByValue().reversed())
-      .limit(6)
-      .map(e -> new CategoryStat(e.getKey(), e.getValue(),
-        sumAll.signum() == 0 ? 0d : e.getValue().doubleValue() * 100d / sumAll.doubleValue()))
+    // 构成占比：分母是区间内全部流水金额绝对值合计（含未进入 TOP6 的分类）
+    BigDecimal sumAll = data.totals().totalAbs();
+    List<CategoryStat> categories = data.categories().stream()
+      .map(row -> new CategoryStat(row.name() == null ? "其他" : row.name(), row.amount(),
+        sumAll.signum() == 0 ? 0d : row.amount().doubleValue() * 100d / sumAll.doubleValue()))
       .toList();
 
     // 对手方 TOP10
-    List<CounterpartyStat> top = byCounterparty.entrySet().stream()
-      .sorted(Map.Entry.<String, BigDecimal>comparingByValue().reversed())
-      .limit(10)
-      .map(e -> new CounterpartyStat(e.getKey(), e.getValue()))
+    List<CounterpartyStat> top = data.counterparties().stream()
+      .map(row -> new CounterpartyStat(row.name(), row.amount()))
       .toList();
 
     // 最近大额流水（按日期倒序取 10 条）
-    List<LargeItem> recentLarge = large.stream()
-      .sorted(Comparator.comparing(TxnLite::transDate,
-        Comparator.nullsLast(Comparator.reverseOrder())))
-      .limit(10)
-      .map(t -> new LargeItem(t.id(), t.statementId(),
-        t.transDate(), t.amount(), t.counterpartyName(), t.summary()))
+    List<LargeItem> recentLarge = data.large().stream()
+      .map(row -> new LargeItem(row.id(), row.statementId(), row.transDate(), row.amount(),
+        row.counterpartyName(), row.summary()))
       .toList();
 
-    return ResponseEntity.ok(new DashboardStats(
-      txns.size(), totalIncome, totalExpense, todayCount, anomalyCount, ANOMALY_THRESHOLD,
-      holders, dailyPoints, categories, top, recentLarge));
+    return new DashboardStats(data.totals().totalCount(),
+      data.totals().totalIncome(), data.totals().totalExpense(), data.totals().todayCount(),
+      data.totals().anomalyCount(), ANOMALY_THRESHOLD,
+      holders, dailyPoints, categories, top, recentLarge);
   }
 
   /**
@@ -378,24 +344,10 @@ public class BankStatementController {
   @GetMapping("/account-holders")
   @RequiresPermissions("bankStatement:analysis")
   public ResponseEntity<List<AccountHolderOption>> accountHolders() {
-    List<Long> statementIds = visibleStatementIds(currentUserId());
-    if (statementIds.isEmpty()) {
-      return ResponseEntity.ok(List.of());
-    }
-    Specification<BankStatement> spec = (root, query, cb) -> root.get("id").in(statementIds);
-    Map<String, Set<String>> accounts = new HashMap<>();
-    Map<String, Integer> statementCounts = new HashMap<>();
-    for (BankStatement statement : bankStatementRepository.findAll(spec)) {
-      String holder = statement.getAccountHolder() == null ? "" : statement.getAccountHolder().trim();
-      if (holder.isEmpty()) {
-        continue;
-      }
-      statementCounts.merge(holder, 1, Integer::sum);
-      accounts.computeIfAbsent(holder, k -> new HashSet<>()).add(statement.getAccountNo());
-    }
-    List<AccountHolderOption> result = statementCounts.entrySet().stream()
-      .sorted(Map.Entry.comparingByKey())
-      .map(e -> new AccountHolderOption(e.getKey(), e.getValue(), accounts.get(e.getKey()).size()))
+    AnalysisScopeService.Scope scope = analysisScopeService.scope(currentUserId());
+    List<AccountHolderOption> result = aggregationRepository.accountHolders(scope).stream()
+      .map(row -> new AccountHolderOption(row.holder(), (int) row.statementCount(),
+        (int) row.accountCount()))
       .toList();
     return ResponseEntity.ok(result);
   }
@@ -410,104 +362,74 @@ public class BankStatementController {
     if (holder.isEmpty()) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR, "请选择户名");
     }
-    List<Long> visibleIds = visibleStatementIds(currentUserId());
-    if (visibleIds.isEmpty()) {
+    AnalysisScopeService.Scope scope = analysisScopeService.scope(currentUserId());
+    if (scope.empty()) {
       throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "暂无可见的收支数据");
     }
 
-    Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
-    List<BankStatement> statements = bankStatementRepository.findAll(statementSpec).stream()
-      .filter(s -> s.getAccountHolder() != null && s.getAccountHolder().trim().equals(holder))
-      .toList();
+    String key = analysisCacheService.key("analysis", currentUserId(), scope.hash(), holder);
+    return ResponseEntity.ok(analysisCacheService.get(key, ANALYSIS_CACHE_MILLIS,
+      () -> buildHolderAnalysis(scope, holder)));
+  }
+
+  private HolderAnalysis buildHolderAnalysis(AnalysisScopeService.Scope scope, String holder) {
+    List<StatementRow> statements = aggregationRepository.statementsByHolder(scope, holder);
     if (statements.isEmpty()) {
       throw new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "未找到该户名的账单");
     }
+    List<Long> ids = statements.stream().map(StatementRow::id).toList();
 
-    List<Long> ids = statements.stream().map(BankStatement::getId).toList();
-    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(ids);
-
-    Map<Long, List<TxnLite>> txnsByStatement = new HashMap<>();
-    for (TxnLite t : txns) {
-      txnsByStatement.computeIfAbsent(t.statementId(), k -> new ArrayList<>()).add(t);
+    var totals = aggregationRepository.holderTotals(scope, holder);
+    List<MonthlyRow> monthlyRows = aggregationRepository.monthlyFlows(scope, holder);
+    Map<Long, BalanceStats> balanceStats = aggregationRepository.balanceStats(ids);
+    Map<Long, List<InterestRow>> interests = new HashMap<>();
+    for (InterestRow row : aggregationRepository.interestRows(ids)) {
+      interests.computeIfAbsent(row.statementId(), k -> new ArrayList<>()).add(row);
     }
     // 同账号上一份流水单期末余额：账期首尾相接时用于承接期初，避免账期起始到首笔交易的空档被丢弃
-    Map<Long, CarryIn> carryIns = buildCarryIns(statements, txnsByStatement);
-
-    BigDecimal totalIncome = BigDecimal.ZERO;
-    BigDecimal totalExpense = BigDecimal.ZERO;
-    long incomeCount = 0;
-    long expenseCount = 0;
-    // 同名内部划转：对方户名与本流水户名一致（去空白、忽略大小写）的记录不参与收支统计
-    long excludedSelfTransferCount = 0;
-    BigDecimal excludedSelfTransferAmount = BigDecimal.ZERO;
-    String ownHolderKey = normalizeCounterpartyName(holder);
-    TreeMap<YearMonth, BigDecimal[]> monthly = new TreeMap<>();
-    Map<YearMonth, Long> monthlyCount = new HashMap<>();
-    for (TxnLite t : txns) {
-      BigDecimal amount = nz(t.amount());
-      if (!ownHolderKey.isEmpty()
-        && ownHolderKey.equals(normalizeCounterpartyName(t.counterpartyName()))) {
-        excludedSelfTransferCount++;
-        excludedSelfTransferAmount = excludedSelfTransferAmount.add(amount.abs());
-        continue;
-      }
-      boolean internal = "其他".equals(t.direction());
-      BigDecimal income = internal || amount.signum() < 0 ? BigDecimal.ZERO : amount;
-      BigDecimal expense = internal || amount.signum() >= 0 ? BigDecimal.ZERO : amount.abs();
-      if (!internal) {
-        if (amount.signum() < 0) {
-          expenseCount++;
-        } else {
-          incomeCount++;
-        }
-      }
-      totalIncome = totalIncome.add(income);
-      totalExpense = totalExpense.add(expense);
-      if (t.transDate() != null) {
-        YearMonth month = YearMonth.from(t.transDate());
-        BigDecimal[] bucket = monthly.computeIfAbsent(month,
-          k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
-        bucket[0] = bucket[0].add(income);
-        bucket[1] = bucket[1].add(expense);
-        monthlyCount.merge(month, 1L, Long::sum);
-      }
-    }
+    Map<Long, CarryIn> carryIns = buildCarryIns(statements, balanceStats);
 
     // 月份补齐，避免中间断档
     List<MonthlyFlow> monthlyFlows = new ArrayList<>();
-    if (!monthly.isEmpty()) {
-      YearMonth cursor = monthly.firstKey();
-      YearMonth last = monthly.lastKey();
+    if (!monthlyRows.isEmpty()) {
+      TreeMap<YearMonth, MonthlyRow> byMonth = new TreeMap<>();
+      for (MonthlyRow row : monthlyRows) {
+        byMonth.put(YearMonth.parse(row.month()), row);
+      }
+      YearMonth cursor = byMonth.firstKey();
+      YearMonth last = byMonth.lastKey();
       while (!cursor.isAfter(last)) {
-        BigDecimal[] bucket = monthly.getOrDefault(cursor,
-          new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
-        monthlyFlows.add(new MonthlyFlow(cursor.toString(), bucket[0], bucket[1],
-          bucket[0].subtract(bucket[1]), monthlyCount.getOrDefault(cursor, 0L)));
+        MonthlyRow row = byMonth.get(cursor);
+        BigDecimal income = row == null ? BigDecimal.ZERO : row.income();
+        BigDecimal expense = row == null ? BigDecimal.ZERO : row.expense();
+        monthlyFlows.add(new MonthlyFlow(cursor.toString(), income, expense,
+          income.subtract(expense), row == null ? 0L : row.count()));
         cursor = cursor.plusMonths(1);
       }
     }
 
     List<AccountSummary> accounts = statements.stream()
-      .sorted(Comparator.comparing((BankStatement s) -> s.getStartDate(),
+      .sorted(Comparator.comparing(StatementRow::startDate,
         Comparator.nullsLast(Comparator.naturalOrder())))
-      .map(s -> new AccountSummary(s.getId(), s.getBankName(), s.getBankCode(), s.getAccountNo(),
-        s.getStartDate(), s.getEndDate(),
-        s.getTransactionCount() == null ? 0 : s.getTransactionCount(),
-        nz(s.getTotalIncome()), nz(s.getTotalExpense()),
-        buildOverview(s, txnsByStatement.getOrDefault(s.getId(), List.of()),
-          carryIns.get(s.getId()))))
+      .map(s -> new AccountSummary(s.id(), s.bankName(), s.bankCode(), s.accountNo(),
+        s.startDate(), s.endDate(),
+        s.transactionCount() == null ? 0 : s.transactionCount(),
+        nz(s.totalIncome()), nz(s.totalExpense()),
+        buildOverview(s, interests.getOrDefault(s.id(), List.of()),
+          balanceStats.get(s.id()), carryIns.get(s.id()))))
       .toList();
 
-    LocalDate startDate = statements.stream().map(BankStatement::getStartDate)
+    LocalDate startDate = statements.stream().map(StatementRow::startDate)
       .filter(java.util.Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
-    LocalDate endDate = statements.stream().map(BankStatement::getEndDate)
+    LocalDate endDate = statements.stream().map(StatementRow::endDate)
       .filter(java.util.Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
 
-    return ResponseEntity.ok(new HolderAnalysis(holder, statements.size(), accounts.size(),
-      (int) (txns.size() - excludedSelfTransferCount), incomeCount, expenseCount,
-      totalIncome, totalExpense, totalIncome.subtract(totalExpense),
-      excludedSelfTransferCount, excludedSelfTransferAmount,
-      startDate, endDate, accounts, monthlyFlows));
+    return new HolderAnalysis(holder, statements.size(), accounts.size(),
+      totals.totalCount() - totals.selfCount(), totals.incomeCount(), totals.expenseCount(),
+      totals.totalIncome(), totals.totalExpense(),
+      totals.totalIncome().subtract(totals.totalExpense()),
+      totals.selfCount(), totals.selfAmount(),
+      startDate, endDate, accounts, monthlyFlows);
   }
 
   /**
@@ -520,131 +442,61 @@ public class BankStatementController {
   @GetMapping("/counterparties")
   @RequiresPermissions("bankStatement:analysis")
   public ResponseEntity<CounterpartyAnalysis> counterparties(
-    @RequestParam(value = "accountHolder", required = false) String accountHolder) {
-    List<Long> visibleIds = visibleStatementIds(currentUserId());
-    if (visibleIds.isEmpty()) {
-      return ResponseEntity.ok(new CounterpartyAnalysis(0, 0, 0, 0,
-        BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, List.of(), List.of(), List.of()));
+    @RequestParam(value = "accountHolder", required = false) String accountHolder,
+    @RequestParam(value = "page", defaultValue = "1") int page,
+    @RequestParam(value = "size", defaultValue = "50") int size) {
+    AnalysisScopeService.Scope scope = analysisScopeService.scope(currentUserId());
+    if (scope.empty()) {
+      return ResponseEntity.ok(emptyCounterparties());
     }
-    Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
-    List<BankStatement> statements = bankStatementRepository.findAll(statementSpec);
+    String key = analysisCacheService.key("counterparties", currentUserId(), scope.hash(),
+      accountHolder, page, size);
+    return ResponseEntity.ok(analysisCacheService.get(key, ANALYSIS_CACHE_MILLIS,
+      () -> buildCounterparties(scope, accountHolder, page, size)));
+  }
+
+  private CounterpartyAnalysis buildCounterparties(AnalysisScopeService.Scope scope,
+                                                   String accountHolder, int page, int size) {
     // 跟随页面顶部的户名筛选；未选择时统计全部可见流水
-    String holderFilter = accountHolder == null ? "" : normalizeCounterpartyName(accountHolder);
-    if (!holderFilter.isEmpty()) {
-      statements = statements.stream()
-        .filter(s -> holderFilter.equals(normalizeCounterpartyName(s.getAccountHolder())))
-        .toList();
-      if (statements.isEmpty()) {
-        return ResponseEntity.ok(new CounterpartyAnalysis(0, 0, 0, 0,
-          BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, List.of(), List.of(), List.of()));
-      }
-    }
-    Map<Long, BankStatement> statementById = new HashMap<>();
-    // 账号 -> 客户，用于识别自有账户互转
-    Map<String, String> accountOwner = new HashMap<>();
-    for (BankStatement s : statements) {
-      statementById.put(s.getId(), s);
-      String accountNo = digitsOnly(s.getAccountNo());
-      if (!accountNo.isEmpty()) {
-        accountOwner.put(accountNo, normalizeCounterpartyName(s.getAccountHolder()));
-      }
+    String holderFilter = accountHolder == null ? ""
+      : TransactionRuleConstants.normalizeCounterpartyName(accountHolder);
+    String holderNorm = holderFilter.isEmpty() ? null : holderFilter;
+    List<StatementRow> statements = holderNorm == null
+      ? aggregationRepository.statements(scope)
+      : aggregationRepository.statementsByHolderNorm(scope, holderNorm);
+    if (statements.isEmpty()) {
+      return emptyCounterparties();
     }
 
-    List<Long> scopedIds = statements.stream().map(BankStatement::getId).toList();
-    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(scopedIds);
-
-    Map<String, CpAgg> groups = new HashMap<>();
-    // 消费型大众对手（抖音/美团/微信转账等）不作为可打标的正常对手展示
-    Set<String> consumerKeys = riskDatabaseService.consumerNameKeys(currentUserId());
-    long excludedBlank = 0;
-    long totalTxn = 0;
-    BigDecimal totalIncome = BigDecimal.ZERO;
-    BigDecimal totalExpense = BigDecimal.ZERO;
-    long selfTransferCount = 0;
-    BigDecimal selfTransferAmount = BigDecimal.ZERO;
-
-    for (TxnLite t : txns) {
-      String key = normalizeCounterpartyName(t.counterpartyName());
-      if (key.isEmpty()) {
-        excludedBlank++;
-        continue;
-      }
-      if (consumerKeys.contains(key)) {
-        continue;
-      }
-      String direction = t.direction();
-      if (!"入".equals(direction) && !"出".equals(direction)) {
-        continue;
-      }
-      BankStatement statement = statementById.get(t.statementId());
-      String ownHolder = statement == null ? "" : normalizeCounterpartyName(statement.getAccountHolder());
-      boolean self = isSelfTransfer(t, key, ownHolder, accountOwner);
-      BigDecimal amount = nz(t.amount()).abs();
-
-      CpAgg agg = groups.computeIfAbsent(key, k -> new CpAgg());
-      if (agg.displayName == null) {
-        agg.displayName = displayCounterpartyName(t.counterpartyName());
-      }
-      totalTxn++;
-      if ("入".equals(direction)) {
-        agg.incomeCount++;
-        agg.incomeTotal = agg.incomeTotal.add(amount);
-        totalIncome = totalIncome.add(amount);
-      } else {
-        agg.expenseCount++;
-        agg.expenseTotal = agg.expenseTotal.add(amount);
-        totalExpense = totalExpense.add(amount);
-      }
-      agg.txnCount++;
-      if (statement != null) {
-        agg.statementIds.add(statement.getId());
-        if (statement.getAccountHolder() != null) {
-          agg.holders.add(statement.getAccountHolder().trim());
-        }
-      }
-      if (t.transDate() != null && (agg.lastDate == null || t.transDate().isAfter(agg.lastDate))) {
-        agg.lastDate = t.transDate();
-      }
-      if (self) {
-        agg.selfCount++;
-        agg.selfAmount = agg.selfAmount.add(amount);
-        selfTransferCount++;
-        selfTransferAmount = selfTransferAmount.add(amount);
-      }
-    }
-
-    List<CounterpartyRow> rows = new ArrayList<>();
-    int dualCount = 0;
-    for (Map.Entry<String, CpAgg> entry : groups.entrySet()) {
-      CpAgg agg = entry.getValue();
-      if (agg.incomeCount == 0 || agg.expenseCount == 0) {
-        continue;
-      }
-      dualCount++;
-      BigDecimal totalFlow = agg.incomeTotal.add(agg.expenseTotal);
-      rows.add(new CounterpartyRow(entry.getKey(), agg.displayName,
-        agg.incomeCount, agg.incomeTotal, agg.expenseCount, agg.expenseTotal,
-        agg.incomeTotal.subtract(agg.expenseTotal), totalFlow,
-        agg.lastDate, agg.statementIds.size(), agg.holders.size(),
-        agg.txnCount, agg.selfCount, agg.selfAmount));
-    }
-    rows.sort(Comparator.comparing(CounterpartyRow::totalFlow).reversed()
-      .thenComparing(CounterpartyRow::name));
+    int effectiveSize = Math.min(Math.max(size, 1), 500);
+    int offset = (Math.max(page, 1) - 1) * effectiveSize;
+    var totals = aggregationRepository.counterpartyTotals(scope, scope.dataOrgId(), holderNorm);
+    long dualCount = aggregationRepository.counterpartyRowCount(scope, scope.dataOrgId(), holderNorm);
+    List<CounterpartyRow> rows = aggregationRepository.counterpartyRows(scope, scope.dataOrgId(),
+        holderNorm, effectiveSize, offset).stream()
+      .map(row -> new CounterpartyRow(row.nameKey(),
+        TransactionRuleConstants.displayCounterpartyName(row.displayName()),
+        (int) row.incomeCount(), row.incomeTotal(), (int) row.expenseCount(), row.expenseTotal(),
+        row.incomeTotal().subtract(row.expenseTotal()),
+        row.incomeTotal().add(row.expenseTotal()), row.lastDate(),
+        (int) row.statementCount(), (int) row.holderCount(), row.txnCount(),
+        row.selfCount(), row.selfAmount()))
+      .toList();
 
     // 明细筛选用：客户与账户选项
     List<String> holderOptions = statements.stream()
-      .map(BankStatement::getAccountHolder)
+      .map(StatementRow::accountHolder)
       .filter(h -> h != null && !h.isBlank())
       .distinct()
       .sorted()
       .toList();
     Map<String, CounterpartyAccountOption> accountOptions = new HashMap<>();
-    for (BankStatement s : statements) {
-      if (s.getAccountNo() == null || s.getAccountNo().isBlank()) {
+    for (StatementRow s : statements) {
+      if (s.accountNo() == null || s.accountNo().isBlank()) {
         continue;
       }
-      accountOptions.putIfAbsent(digitsOnly(s.getAccountNo()),
-        new CounterpartyAccountOption(s.getAccountNo(), s.getBankName(), s.getAccountHolder()));
+      accountOptions.putIfAbsent(TransactionRuleConstants.digitsOnly(s.accountNo()),
+        new CounterpartyAccountOption(s.accountNo(), s.bankName(), s.accountHolder()));
     }
     List<CounterpartyAccountOption> accountList = accountOptions.values().stream()
       .sorted(Comparator.comparing(CounterpartyAccountOption::accountHolder,
@@ -653,9 +505,15 @@ public class BankStatementController {
           Comparator.nullsLast(Comparator.naturalOrder())))
       .toList();
 
-    return ResponseEntity.ok(new CounterpartyAnalysis(groups.size(), dualCount, totalTxn, excludedBlank,
-      totalIncome, totalExpense, selfTransferCount, selfTransferAmount,
-      holderOptions, accountList, rows));
+    return new CounterpartyAnalysis((int) totals.groups(), (int) dualCount,
+      totals.totalTxn(), totals.excludedBlank(),
+      totals.totalIncome(), totals.totalExpense(), totals.selfCount(), totals.selfAmount(),
+      holderOptions, accountList, rows, dualCount);
+  }
+
+  private static CounterpartyAnalysis emptyCounterparties() {
+    return new CounterpartyAnalysis(0, 0, 0, 0,
+      BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, List.of(), List.of(), List.of(), 0);
   }
 
   /**
@@ -668,130 +526,64 @@ public class BankStatementController {
     @RequestParam(value = "accountHolder", required = false) String accountHolder,
     @RequestParam(value = "accountNo", required = false) String accountNo,
     @RequestParam(value = "from", required = false) LocalDate from,
-    @RequestParam(value = "to", required = false) LocalDate to) {
+    @RequestParam(value = "to", required = false) LocalDate to,
+    @RequestParam(value = "page", defaultValue = "1") int page,
+    @RequestParam(value = "size", defaultValue = "100") int size) {
 
-    String key = normalizeCounterpartyName(name);
+    String key = TransactionRuleConstants.normalizeCounterpartyName(name);
     if (key.isEmpty()) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR, "请指定往来对象名称");
     }
-    List<Long> visibleIds = visibleStatementIds(currentUserId());
-    if (visibleIds.isEmpty()) {
+    AnalysisScopeService.Scope scope = analysisScopeService.scope(currentUserId());
+    if (scope.empty()) {
       return ResponseEntity.ok(new CounterpartyDetail(key, name, 0, BigDecimal.ZERO,
-        0, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, List.of()));
+        0, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, List.of(), 0));
     }
-    Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
-    List<BankStatement> statements = bankStatementRepository.findAll(statementSpec);
-    Map<Long, BankStatement> statementById = new HashMap<>();
-    Map<String, String> accountOwner = new HashMap<>();
-    for (BankStatement s : statements) {
-      statementById.put(s.getId(), s);
-      String no = digitsOnly(s.getAccountNo());
-      if (!no.isEmpty()) {
-        accountOwner.put(no, normalizeCounterpartyName(s.getAccountHolder()));
-      }
-    }
-
-    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(visibleIds);
-
-    String holderFilter = accountHolder == null ? "" : normalizeCounterpartyName(accountHolder);
-    String accountFilter = digitsOnly(accountNo);
-    List<CounterpartyTxn> items = new ArrayList<>();
-    int incomeCount = 0;
-    int expenseCount = 0;
-    BigDecimal incomeTotal = BigDecimal.ZERO;
-    BigDecimal expenseTotal = BigDecimal.ZERO;
-    long selfCount = 0;
-    BigDecimal selfAmount = BigDecimal.ZERO;
-    String displayName = null;
-
-    for (TxnLite t : txns) {
-      if (!key.equals(normalizeCounterpartyName(t.counterpartyName()))) {
-        continue;
-      }
-      String direction = t.direction();
-      if (!"入".equals(direction) && !"出".equals(direction)) {
-        continue;
-      }
-      BankStatement statement = statementById.get(t.statementId());
-      if (statement == null) {
-        continue;
-      }
-      String ownHolder = normalizeCounterpartyName(statement.getAccountHolder());
-      if (!holderFilter.isEmpty() && !holderFilter.equals(ownHolder)) {
-        continue;
-      }
-      if (!accountFilter.isEmpty() && !accountFilter.equals(digitsOnly(statement.getAccountNo()))) {
-        continue;
-      }
-      if (from != null && (t.transDate() == null || t.transDate().isBefore(from))) {
-        continue;
-      }
-      if (to != null && (t.transDate() == null || t.transDate().isAfter(to))) {
-        continue;
-      }
-      boolean self = isSelfTransfer(t, key, ownHolder, accountOwner);
-      BigDecimal amount = nz(t.amount()).abs();
-      BigDecimal signed = "入".equals(direction) ? amount : amount.negate();
-      if ("入".equals(direction)) {
-        incomeCount++;
-        incomeTotal = incomeTotal.add(amount);
-      } else {
-        expenseCount++;
-        expenseTotal = expenseTotal.add(amount);
-      }
-      if (self) {
-        selfCount++;
-        selfAmount = selfAmount.add(amount);
-      }
-      if (displayName == null) {
-        displayName = displayCounterpartyName(t.counterpartyName());
-      }
-      items.add(new CounterpartyTxn(t.id(), statement.getId(), t.transDate(), direction,
-        signed, t.summary(), statement.getBankName(), statement.getAccountNo(),
-        statement.getAccountHolder(), self));
-    }
-    items.sort(Comparator.comparing(CounterpartyTxn::transDate,
-        Comparator.nullsLast(Comparator.naturalOrder()))
-      .thenComparing(CounterpartyTxn::id));
-
-    int incomeFinal = incomeCount;
-    int expenseFinal = expenseCount;
-    BigDecimal incomeSum = incomeTotal;
-    BigDecimal expenseSum = expenseTotal;
-    long selfFinal = selfCount;
-    BigDecimal selfSum = selfAmount;
-    return ResponseEntity.ok(new CounterpartyDetail(key,
-      displayName == null ? name.trim() : displayName,
-      incomeFinal, incomeSum, expenseFinal, expenseSum,
-      incomeSum.subtract(expenseSum), selfFinal, selfSum, items));
+    String cacheKey = analysisCacheService.key("counterparty-detail", currentUserId(), scope.hash(),
+      name, accountHolder, accountNo, from, to, page, size);
+    return ResponseEntity.ok(analysisCacheService.get(cacheKey, ANALYSIS_CACHE_MILLIS,
+      () -> buildCounterpartyDetail(scope, name, accountHolder, accountNo, from, to, page, size)));
   }
 
-  /**
-   * 取现关键词（小写匹配）：命中摘要/用途/附言/备注任一字段即视为取现类交易。
-   */
-  private static final List<String> CASH_WITHDRAW_KEYWORDS = List.of(
-    "现金支取", "支取现金", "柜面取款", "atm取款", "atm取现", "atm取钱", "现金取款",
-    "取现", "取款", "提现", "现支", "卡取");
+  private CounterpartyDetail buildCounterpartyDetail(AnalysisScopeService.Scope scope, String name,
+                                                     String accountHolder, String accountNo,
+                                                     LocalDate from, LocalDate to, int page,
+                                                     int size) {
+    String key = TransactionRuleConstants.normalizeCounterpartyName(name);
+    String holderFilter = accountHolder == null ? ""
+      : TransactionRuleConstants.normalizeCounterpartyName(accountHolder);
+    String holderNorm = holderFilter.isEmpty() ? null : holderFilter;
+    String accountFilter = TransactionRuleConstants.digitsOnly(accountNo);
+    String accountDigits = accountFilter.isEmpty() ? null : accountFilter;
 
-  /**
-   * 现金存入类关键词：不视为取现。
-   */
-  private static final List<String> CASH_DEPOSIT_KEYWORDS = List.of("存入", "存款", "存现", "存钞");
+    var totals = aggregationRepository.counterpartyDetailTotals(scope, key, holderNorm,
+      accountDigits, from, to);
+    int effectiveSize = Math.min(Math.max(size, 1), 1000);
+    int offset = (Math.max(page, 1) - 1) * effectiveSize;
+    List<CounterpartyTxn> items = aggregationRepository.counterpartyDetailPage(scope, key,
+        holderNorm, accountDigits, from, to, effectiveSize, offset).stream()
+      .map(row -> {
+        BigDecimal amount = nz(row.amount());
+        BigDecimal signed = "入".equals(row.direction()) ? amount : amount.negate();
+        return new CounterpartyTxn(row.id(), row.statementId(), row.transDate(), row.direction(),
+          signed, row.summary(), row.bankName(), row.accountNo(), row.accountHolder(),
+          row.selfTransfer());
+      })
+      .toList();
 
-  /**
-   * 费用类关键词：取现手续费等单独扣费记录不计入取现笔数与金额。
-   */
-  private static final List<String> CASH_FEE_KEYWORDS = List.of("手续费", "服务费", "工本费", "扣费");
-
-  /**
-   * 第三方钱包关键词：银行流水摘要里的「微信零钱提现」等是银行卡与钱包之间的划转，不是取现。
-   */
-  private static final List<String> CASH_WALLET_KEYWORDS = List.of("零钱提现", "微信", "支付宝", "财付通", "余额宝");
+    String displayName = TransactionRuleConstants.displayCounterpartyName(totals.displayName());
+    return new CounterpartyDetail(key,
+      displayName.isEmpty() ? name.trim() : displayName,
+      (int) totals.incomeCount(), totals.incomeTotal(),
+      (int) totals.expenseCount(), totals.expenseTotal(),
+      totals.incomeTotal().subtract(totals.expenseTotal()), totals.selfCount(),
+      totals.selfAmount(), items, totals.totalCount());
+  }
 
   /**
    * 取现记录：从流水中识别取现类支出，统计笔数、金额并列出逐笔明细。
    *
-   * <p>判定口径：
+   * <p>判定口径固化在 {@link TransactionRuleConstants}，写入时算好 cash_flag：
    * <ul>
    *   <li>方向必须为支出；入账的「提现」（如零钱提现到卡）不计入</li>
    *   <li>摘要 / 用途 / 附言 / 备注命中取现关键词（取现、现金支取、ATM取款、提现、取款等）</li>
@@ -805,100 +597,45 @@ public class BankStatementController {
   @GetMapping("/cash-withdrawals")
   @RequiresPermissions("bankStatement:analysis")
   public ResponseEntity<CashWithdrawalAnalysis> cashWithdrawals(
-    @RequestParam(value = "accountHolder", required = false) String accountHolder) {
+    @RequestParam(value = "accountHolder", required = false) String accountHolder,
+    @RequestParam(value = "page", defaultValue = "1") int page,
+    @RequestParam(value = "size", defaultValue = "20") int size) {
     String holder = accountHolder == null ? "" : accountHolder.trim();
-    List<Long> visibleIds = visibleStatementIds(currentUserId());
-    if (visibleIds.isEmpty()) {
+    AnalysisScopeService.Scope scope = analysisScopeService.scope(currentUserId());
+    if (scope.empty()) {
       return ResponseEntity.ok(emptyCashWithdrawal(holder));
     }
-    Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
-    List<BankStatement> statements = bankStatementRepository.findAll(statementSpec);
-    if (!holder.isEmpty()) {
-      String holderKey = normalizeCounterpartyName(holder);
-      statements = statements.stream()
-        .filter(s -> holderKey.equals(normalizeCounterpartyName(s.getAccountHolder())))
-        .toList();
-    }
-    if (statements.isEmpty()) {
-      return ResponseEntity.ok(emptyCashWithdrawal(holder));
-    }
-
-    Map<Long, BankStatement> statementById = new HashMap<>();
-    for (BankStatement s : statements) {
-      statementById.put(s.getId(), s);
-    }
-    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(
-      statements.stream().map(BankStatement::getId).toList());
-
-    List<CashWithdrawalItem> items = new ArrayList<>();
-    BigDecimal totalAmount = BigDecimal.ZERO;
-    BigDecimal largestAmount = BigDecimal.ZERO;
-    LocalDate startDate = null;
-    LocalDate endDate = null;
-    long excludedWalletCount = 0;
-    for (TxnLite t : txns) {
-      String direction = t.direction();
-      boolean outgoing = "出".equals(direction)
-        || (direction == null && nz(t.amount()).signum() < 0);
-      if (!outgoing || "其他".equals(direction)) {
-        continue;
-      }
-      String text = cashText(t);
-      if (containsAny(text, CASH_DEPOSIT_KEYWORDS) || containsAny(text, CASH_FEE_KEYWORDS)) {
-        continue;
-      }
-      List<String> matched = matchedKeywords(text, CASH_WITHDRAW_KEYWORDS);
-      if (matched.isEmpty()) {
-        continue;
-      }
-      // 钱包类「提现」：微信零钱提现/支付宝提现等属于钱包与银行卡之间的划转，不是取现
-      if (containsAny(text, CASH_WALLET_KEYWORDS)) {
-        excludedWalletCount++;
-        continue;
-      }
-      BankStatement statement = statementById.get(t.statementId());
-      if (statement == null) {
-        continue;
-      }
-      if (isThirdPartyWallet(statement)) {
-        excludedWalletCount++;
-        continue;
-      }
-      BigDecimal amount = nz(t.amount()).abs();
-      totalAmount = totalAmount.add(amount);
-      if (amount.compareTo(largestAmount) > 0) {
-        largestAmount = amount;
-      }
-      if (t.transDate() != null) {
-        if (startDate == null || t.transDate().isBefore(startDate)) {
-          startDate = t.transDate();
-        }
-        if (endDate == null || t.transDate().isAfter(endDate)) {
-          endDate = t.transDate();
-        }
-      }
-      items.add(new CashWithdrawalItem(t.id(), statement.getId(), t.transDate(), amount,
-        firstNonBlank(t.summary(), t.purpose(), t.postscript(), t.remark()),
-        matched, statement.getBankName(), statement.getAccountNo(), statement.getAccountHolder()));
-    }
-    items.sort(Comparator.comparing(CashWithdrawalItem::transDate,
-        Comparator.nullsLast(Comparator.reverseOrder()))
-      .thenComparing(CashWithdrawalItem::id, Comparator.reverseOrder()));
-
-    return ResponseEntity.ok(new CashWithdrawalAnalysis(holder, items.size(), totalAmount,
-      largestAmount, startDate, endDate, excludedWalletCount, CASH_WITHDRAW_KEYWORDS, items));
+    String cacheKey = analysisCacheService.key("cash-withdrawals", currentUserId(), scope.hash(),
+      holder, page, size);
+    return ResponseEntity.ok(analysisCacheService.get(cacheKey, HEAVY_ANALYSIS_CACHE_MILLIS,
+      () -> buildCashWithdrawals(scope, holder, page, size)));
   }
 
-  /**
-   * 是否为微信支付/支付宝等第三方钱包账单（其「提现」为钱包转出到银行卡，不是银行取现）。
-   */
-  private static boolean isThirdPartyWallet(BankStatement statement) {
-    String code = statement.getBankCode() == null ? "" : statement.getBankCode().toUpperCase(Locale.ROOT);
-    if ("WECHAT".equals(code) || "ALIPAY".equals(code)) {
-      return true;
+  private CashWithdrawalAnalysis buildCashWithdrawals(AnalysisScopeService.Scope scope,
+                                                      String holder, int page, int size) {
+    String holderKey = holder.isEmpty()
+      ? null : TransactionRuleConstants.normalizeCounterpartyName(holder);
+
+    var totals = aggregationRepository.cashTotals(scope, holderKey);
+    int effectiveSize = Math.min(Math.max(size, 1), 500);
+    int offset = (Math.max(page, 1) - 1) * effectiveSize;
+    List<CashWithdrawalItem> items = aggregationRepository.cashItems(scope, holderKey,
+        effectiveSize, offset).stream()
+      .map(row -> new CashWithdrawalItem(row.id(), row.statementId(), row.transDate(), row.amount(),
+        row.text(), splitKeywords(row.cashKeywords()), row.bankName(), row.accountNo(),
+        row.accountHolder()))
+      .toList();
+
+    return new CashWithdrawalAnalysis(holder, totals.count(), totals.totalAmount(),
+      totals.largestAmount(), totals.startDate(), totals.endDate(), totals.excludedWalletCount(),
+      TransactionRuleConstants.CASH_WITHDRAW_KEYWORDS, items, totals.count());
+  }
+
+  private static List<String> splitKeywords(String cashKeywords) {
+    if (cashKeywords == null || cashKeywords.isBlank()) {
+      return List.of();
     }
-    String name = statement.getBankName() == null ? "" : statement.getBankName();
-    return name.contains("微信") || name.contains("支付宝");
+    return List.of(cashKeywords.split(","));
   }
 
   /**
@@ -916,273 +653,62 @@ public class BankStatementController {
   public ResponseEntity<FrequentExpenseAnalysis> frequentExpenses(
     @RequestParam(value = "accountHolder", required = false) String accountHolder,
     @RequestParam(value = "minCount", defaultValue = "3") int minCount,
-    @RequestParam(value = "minAmount", defaultValue = "1000") BigDecimal minAmount) {
+    @RequestParam(value = "minAmount", defaultValue = "1000") BigDecimal minAmount,
+    @RequestParam(value = "page", defaultValue = "1") int page,
+    @RequestParam(value = "size", defaultValue = "50") int size) {
     int effectiveMinCount = Math.max(minCount, 0);
     BigDecimal effectiveMinAmount = minAmount == null || minAmount.signum() < 0
       ? BigDecimal.ZERO : minAmount;
     String holder = accountHolder == null ? "" : accountHolder.trim();
-    List<Long> visibleIds = visibleStatementIds(currentUserId());
-    if (visibleIds.isEmpty()) {
+    AnalysisScopeService.Scope scope = analysisScopeService.scope(currentUserId());
+    if (scope.empty()) {
       return ResponseEntity.ok(emptyFrequentExpense(holder, effectiveMinCount, effectiveMinAmount));
     }
+    String cacheKey = analysisCacheService.key("frequent-expenses", currentUserId(), scope.hash(),
+      holder, effectiveMinCount, effectiveMinAmount, page, size);
+    return ResponseEntity.ok(analysisCacheService.get(cacheKey, HEAVY_ANALYSIS_CACHE_MILLIS,
+      () -> buildFrequentExpenses(scope, holder, effectiveMinCount, effectiveMinAmount, page, size)));
+  }
 
-    Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
-    List<BankStatement> allStatements = bankStatementRepository.findAll(statementSpec);
-    // 账号 -> 客户：识别自有账户互转需要全量可见账户，避免跨户名时漏剔
-    Map<String, String> accountOwner = new HashMap<>();
-    for (BankStatement s : allStatements) {
-      String accountNo = digitsOnly(s.getAccountNo());
-      if (!accountNo.isEmpty()) {
-        accountOwner.put(accountNo, normalizeCounterpartyName(s.getAccountHolder()));
-      }
-    }
-    List<BankStatement> statements = allStatements;
-    if (!holder.isEmpty()) {
-      String holderKey = normalizeCounterpartyName(holder);
-      statements = allStatements.stream()
-        .filter(s -> holderKey.equals(normalizeCounterpartyName(s.getAccountHolder())))
-        .toList();
-    }
-    if (statements.isEmpty()) {
-      return ResponseEntity.ok(emptyFrequentExpense(holder, effectiveMinCount, effectiveMinAmount));
-    }
-    Map<Long, BankStatement> statementById = new HashMap<>();
-    for (BankStatement s : statements) {
-      statementById.put(s.getId(), s);
-    }
-    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(
-      statements.stream().map(BankStatement::getId).toList());
+  private FrequentExpenseAnalysis buildFrequentExpenses(AnalysisScopeService.Scope scope,
+                                                        String holder, int minCount,
+                                                        BigDecimal minAmount, int page, int size) {
+    String holderKey = holder.isEmpty()
+      ? null : TransactionRuleConstants.normalizeCounterpartyName(holder);
 
-    Map<String, FreqAgg> groups = new HashMap<>();
-    long scannedExpenseCount = 0;
-    long excludedBlankCount = 0;
-    long excludedSelfTransferCount = 0;
-    BigDecimal excludedSelfTransferAmount = BigDecimal.ZERO;
-    for (TxnLite t : txns) {
-      if (!"出".equals(t.direction())) {
-        continue;
-      }
-      scannedExpenseCount++;
-      String key = normalizeCounterpartyName(t.counterpartyName());
-      if (key.isEmpty()) {
-        excludedBlankCount++;
-        continue;
-      }
-      BankStatement statement = statementById.get(t.statementId());
-      if (statement == null) {
-        continue;
-      }
-      BigDecimal amount = nz(t.amount()).abs();
-      String ownHolder = normalizeCounterpartyName(statement.getAccountHolder());
-      if (isSelfTransfer(t, key, ownHolder, accountOwner)) {
-        excludedSelfTransferCount++;
-        excludedSelfTransferAmount = excludedSelfTransferAmount.add(amount);
-        continue;
-      }
-      FreqAgg agg = groups.computeIfAbsent(key, k -> new FreqAgg());
-      if (agg.displayName == null) {
-        agg.displayName = displayCounterpartyName(t.counterpartyName());
-      }
-      agg.expenseCount++;
-      agg.expenseTotal = agg.expenseTotal.add(amount);
-      agg.statementIds.add(statement.getId());
-      if (statement.getAccountHolder() != null && !statement.getAccountHolder().isBlank()) {
-        agg.holders.add(statement.getAccountHolder().trim());
-      }
-      if (t.transDate() != null && (agg.lastDate == null || t.transDate().isAfter(agg.lastDate))) {
-        agg.lastDate = t.transDate();
-      }
-    }
+    var counters = aggregationRepository.frequentExpenseCounters(scope, holderKey);
+    var matched = aggregationRepository.frequentExpenseMatched(scope, holderKey,
+      minCount, minAmount);
+    int effectiveSize = Math.min(Math.max(size, 1), 500);
+    int offset = (Math.max(page, 1) - 1) * effectiveSize;
+    List<FrequentExpenseRow> rows = aggregationRepository.frequentExpenseRows(scope, holderKey,
+        minCount, minAmount, effectiveSize, offset).stream()
+      .map(row -> new FrequentExpenseRow(row.nameKey(),
+        TransactionRuleConstants.displayCounterpartyName(row.displayName()),
+        (int) row.expenseCount(), row.expenseTotal(),
+        row.expenseTotal().divide(BigDecimal.valueOf(row.expenseCount()), 2, RoundingMode.HALF_UP),
+        row.lastDate(), (int) row.statementCount(), (int) row.holderCount()))
+      .toList();
 
-    List<FrequentExpenseRow> rows = new ArrayList<>();
-    BigDecimal matchedExpenseTotal = BigDecimal.ZERO;
-    for (Map.Entry<String, FreqAgg> entry : groups.entrySet()) {
-      FreqAgg agg = entry.getValue();
-      if (agg.expenseCount <= effectiveMinCount
-        || agg.expenseTotal.compareTo(effectiveMinAmount) <= 0) {
-        continue;
-      }
-      BigDecimal avgAmount = agg.expenseTotal.divide(BigDecimal.valueOf(agg.expenseCount),
-        2, RoundingMode.HALF_UP);
-      rows.add(new FrequentExpenseRow(entry.getKey(), agg.displayName, agg.expenseCount,
-        agg.expenseTotal, avgAmount, agg.lastDate, agg.statementIds.size(), agg.holders.size()));
-      matchedExpenseTotal = matchedExpenseTotal.add(agg.expenseTotal);
-    }
-    rows.sort(Comparator.comparing(FrequentExpenseRow::expenseTotal).reversed()
-      .thenComparing(FrequentExpenseRow::name));
-
-    return ResponseEntity.ok(new FrequentExpenseAnalysis(holder, effectiveMinCount,
-      effectiveMinAmount, rows.size(), groups.size(), scannedExpenseCount,
-      excludedBlankCount, excludedSelfTransferCount, excludedSelfTransferAmount,
-      matchedExpenseTotal, rows));
+    return new FrequentExpenseAnalysis(holder, minCount, minAmount, (int) matched.count(),
+      counters.groups(), counters.scannedExpense(), counters.excludedBlank(),
+      counters.excludedSelf(), counters.excludedSelfAmount(), matched.total(), rows,
+      matched.count());
   }
 
   private static CashWithdrawalAnalysis emptyCashWithdrawal(String holder) {
     return new CashWithdrawalAnalysis(holder, 0, BigDecimal.ZERO, BigDecimal.ZERO,
-      null, null, 0, CASH_WITHDRAW_KEYWORDS, List.of());
+      null, null, 0, TransactionRuleConstants.CASH_WITHDRAW_KEYWORDS, List.of(), 0);
   }
 
   private static FrequentExpenseAnalysis emptyFrequentExpense(String holder, int minCount,
                                                               BigDecimal minAmount) {
     return new FrequentExpenseAnalysis(holder, minCount, minAmount, 0, 0, 0, 0, 0,
-      BigDecimal.ZERO, BigDecimal.ZERO, List.of());
-  }
-
-  /**
-   * 取现判定文本：摘要、用途、附言、备注合并后转小写。
-   */
-  private static String cashText(TxnLite t) {
-    StringBuilder sb = new StringBuilder();
-    for (String value : new String[]{t.summary(), t.purpose(), t.postscript(), t.remark()}) {
-      if (value != null && !value.isBlank()) {
-        sb.append(value).append(' ');
-      }
-    }
-    return sb.toString().toLowerCase(Locale.ROOT);
-  }
-
-  private static boolean containsAny(String text, List<String> keywords) {
-    for (String keyword : keywords) {
-      if (text.contains(keyword)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * 命中的关键词：去掉被更长命中词包含的短词（如「ATM取款」命中时不再重复返回「取款」），
-   * 并把 atm 显示为大写。
-   */
-  private static List<String> matchedKeywords(String text, List<String> keywords) {
-    List<String> matched = new ArrayList<>();
-    for (String keyword : keywords) {
-      if (!text.contains(keyword)) {
-        continue;
-      }
-      boolean covered = false;
-      for (String other : keywords) {
-        if (other.length() > keyword.length() && other.contains(keyword) && text.contains(other)) {
-          covered = true;
-          break;
-        }
-      }
-      if (!covered) {
-        matched.add(keyword.replace("atm", "ATM"));
-      }
-    }
-    return matched;
-  }
-
-  private static String firstNonBlank(String... values) {
-    for (String value : values) {
-      if (value != null && !value.isBlank()) {
-        return value.trim();
-      }
-    }
-    return "";
-  }
-
-  /**
-   * 对手户名清洗：去掉所有空白（含全角空格），英文转小写；不做近似合并。
-   */
-  private static String normalizeCounterpartyName(String raw) {
-    if (raw == null) {
-      return "";
-    }
-    StringBuilder sb = new StringBuilder(raw.length());
-    for (int i = 0; i < raw.length(); i++) {
-      char c = raw.charAt(i);
-      if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
-        continue;
-      }
-      sb.append(c);
-    }
-    return sb.toString().toLowerCase(Locale.ROOT);
-  }
-
-  /**
-   * 展示用对手名：去首尾空白并把连续空白压成一个空格。
-   */
-  private static String displayCounterpartyName(String raw) {
-    if (raw == null) {
-      return "";
-    }
-    return raw.replaceAll("[\\s\\u3000]+", " ").trim();
-  }
-
-  private static String digitsOnly(String value) {
-    if (value == null) {
-      return "";
-    }
-    StringBuilder sb = new StringBuilder(value.length());
-    for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
-      if (Character.isDigit(c)) {
-        sb.append(c);
-      }
-    }
-    return sb.toString();
-  }
-
-  /**
-   * 自有账户互转：对方户名等于己方户名，或对方账号属于同一客户的其他可见账户。
-   */
-  private static boolean isSelfTransfer(TxnLite t, String normalizedName,
-                                        String ownHolder, Map<String, String> accountOwner) {
-    if (!ownHolder.isEmpty() && ownHolder.equals(normalizedName)) {
-      return true;
-    }
-    String cpAccount = digitsOnly(t.counterpartyAccount());
-    if (cpAccount.isEmpty()) {
-      return false;
-    }
-    String owner = accountOwner.get(cpAccount);
-    return owner != null && owner.equals(ownHolder);
-  }
-
-  /**
-   * 高频支出手累积加器。
-   */
-  private static final class FreqAgg {
-    private String displayName;
-    private int expenseCount;
-    private BigDecimal expenseTotal = BigDecimal.ZERO;
-    private LocalDate lastDate;
-    private final Set<Long> statementIds = new HashSet<>();
-    private final Set<String> holders = new HashSet<>();
-  }
-
-  /**
-   * 对手归并累加器。
-   */
-  private static final class CpAgg {
-    private String displayName;
-    private int incomeCount;
-    private BigDecimal incomeTotal = BigDecimal.ZERO;
-    private int expenseCount;
-    private BigDecimal expenseTotal = BigDecimal.ZERO;
-    private LocalDate lastDate;
-    private final Set<Long> statementIds = new HashSet<>();
-    private final Set<String> holders = new HashSet<>();
-    private long txnCount;
-    private long selfCount;
-    private BigDecimal selfAmount = BigDecimal.ZERO;
+      BigDecimal.ZERO, BigDecimal.ZERO, List.of(), 0);
   }
 
   private static BigDecimal nz(BigDecimal value) {
     return value == null ? BigDecimal.ZERO : value;
-  }
-
-  /**
-   * 交易排序：日期、时间、序号、id。
-   */
-  private static Comparator<TxnLite> txnOrder() {
-    return Comparator
-      .comparing(TxnLite::transDate, Comparator.nullsLast(Comparator.naturalOrder()))
-      .thenComparing(t -> t.transTime() == null ? "" : t.transTime())
-      .thenComparing(t -> t.seqNo() == null ? Integer.MAX_VALUE : t.seqNo())
-      .thenComparing(TxnLite::id);
   }
 
   /**
@@ -1191,44 +717,33 @@ public class BankStatementController {
    * <p>仅当上一份流水单的账期结束日 + 1 天 = 本份账期起始日，且有余额数据时才承接；
    * 上一份流水单末笔交易之后到账期结束的余额按最后余额延续处理。
    */
-  private static Map<Long, CarryIn> buildCarryIns(List<BankStatement> statements,
-                                                  Map<Long, List<TxnLite>> txnsByStatement) {
-    Map<String, List<BankStatement>> byAccount = new HashMap<>();
-    for (BankStatement s : statements) {
-      String accountNo = s.getAccountNo() == null ? "" : s.getAccountNo().trim();
-      if (accountNo.isEmpty() || s.getStartDate() == null || s.getEndDate() == null) {
+  private static Map<Long, CarryIn> buildCarryIns(List<StatementRow> statements,
+                                                  Map<Long, BalanceStats> balanceStats) {
+    Map<String, List<StatementRow>> byAccount = new HashMap<>();
+    for (StatementRow s : statements) {
+      String accountNo = s.accountNo() == null ? "" : s.accountNo().trim();
+      if (accountNo.isEmpty() || s.startDate() == null || s.endDate() == null) {
         continue;
       }
       byAccount.computeIfAbsent(accountNo, k -> new ArrayList<>()).add(s);
     }
     Map<Long, CarryIn> result = new HashMap<>();
-    for (List<BankStatement> group : byAccount.values()) {
-      group.sort(Comparator.comparing(BankStatement::getStartDate));
+    for (List<StatementRow> group : byAccount.values()) {
+      group.sort(Comparator.comparing(StatementRow::startDate));
       for (int i = 1; i < group.size(); i++) {
-        BankStatement prev = group.get(i - 1);
-        BankStatement cur = group.get(i);
-        if (!prev.getEndDate().plusDays(1).equals(cur.getStartDate())) {
+        StatementRow prev = group.get(i - 1);
+        StatementRow cur = group.get(i);
+        if (!prev.endDate().plusDays(1).equals(cur.startDate())) {
           continue;
         }
-        BigDecimal closing = closingBalanceOf(txnsByStatement.getOrDefault(prev.getId(), List.of()));
-        if (closing == null) {
+        BalanceStats stats = balanceStats.get(prev.id());
+        if (stats == null || stats.last() == null || stats.last().balance() == null) {
           continue;
         }
-        result.put(cur.getId(), new CarryIn(closing, cur.getStartDate(), prev.getEndDate()));
+        result.put(cur.id(), new CarryIn(stats.last().balance(), cur.startDate(), prev.endDate()));
       }
     }
     return result;
-  }
-
-  /**
-   * 末笔有余额交易的余额；无余额数据时返回 null。
-   */
-  private static BigDecimal closingBalanceOf(List<TxnLite> source) {
-    return source.stream()
-      .filter(t -> t.balance() != null && t.transDate() != null)
-      .max(txnOrder())
-      .map(TxnLite::balance)
-      .orElse(null);
   }
 
   /**
@@ -1244,51 +759,48 @@ public class BankStatementController {
    *   <li>日均余额 = Σ(每日日末余额) / 统计天数，保留 2 位小数</li>
    * </ul>
    */
-  private static AccountBalanceOverview buildOverview(BankStatement statement,
-                                                      List<TxnLite> source,
+  private static AccountBalanceOverview buildOverview(StatementRow statement,
+                                                      List<InterestRow> source,
+                                                      BalanceStats stats,
                                                       CarryIn carryIn) {
-    List<TxnLite> sorted = new ArrayList<>(source);
-    sorted.sort(txnOrder());
-
-
     // 结息：摘要/对方含结息或利息；入账计入结息收入，出账记为利息支出/扣息
     List<InterestItem> interests = new ArrayList<>();
     List<InterestItem> interestExpenses = new ArrayList<>();
     BigDecimal interestTotal = BigDecimal.ZERO;
     BigDecimal interestExpenseTotal = BigDecimal.ZERO;
-    for (TxnLite t : sorted) {
-      if (!isInterestText(t)) {
-        continue;
-      }
-      BigDecimal amount = nz(t.amount());
-      String direction = t.direction() == null
-        ? (amount.signum() >= 0 ? "入" : "出") : t.direction();
+    for (InterestRow row : source) {
+      BigDecimal amount = nz(row.amount());
+      String direction = row.direction() == null
+        ? (amount.signum() >= 0 ? "入" : "出") : row.direction();
       if ("其他".equals(direction)) {
         continue;
       }
+      String summary = row.summary() == null ? "" : row.summary();
       if ("入".equals(direction)) {
-        if (!isInterestIncome(t)) {
+        // 保证金扣款入账等虽含“利息”字样，但不是利息收入
+        if (summary.contains("保证金") || summary.contains("扣款")) {
           continue;
         }
         BigDecimal income = amount.abs();
         interestTotal = interestTotal.add(income);
-        interests.add(new InterestItem(t.id(), t.transDate(), income, direction,
-          t.counterpartyName(), t.summary()));
+        interests.add(new InterestItem(row.id(), row.transDate(), income, direction,
+          row.counterpartyName(), row.summary()));
       } else {
-        if (!isInterestExpense(t)) {
+        if (summary.contains("保证金")) {
           continue;
         }
         BigDecimal expense = amount.abs();
         interestExpenseTotal = interestExpenseTotal.add(expense);
-        interestExpenses.add(new InterestItem(t.id(), t.transDate(), expense.negate(), direction,
-          t.counterpartyName(), t.summary()));
+        interestExpenses.add(new InterestItem(row.id(), row.transDate(), expense.negate(), direction,
+          row.counterpartyName(), row.summary()));
       }
     }
 
-    List<TxnLite> withBalance = sorted.stream()
-      .filter(t -> t.balance() != null && t.transDate() != null)
-      .toList();
-    if (withBalance.isEmpty()) {
+    BalanceTxn first = stats == null ? null : stats.first();
+    BalanceTxn last = stats == null ? null : stats.last();
+    long withBalanceCount = stats == null ? 0 : stats.withBalanceCount();
+    long totalCount = statement.transactionCount() == null ? 0 : statement.transactionCount();
+    if (first == null || last == null) {
       return new AccountBalanceOverview(false,
         null, null, null, 0, null, null, null, null, null, null,
         null,
@@ -1297,8 +809,6 @@ public class BankStatementController {
         interestExpenses.size(), interestExpenseTotal, interestExpenses);
     }
 
-    TxnLite first = withBalance.get(0);
-    TxnLite last = withBalance.get(withBalance.size() - 1);
     LocalDate firstTxnDate = first.transDate();
     LocalDate statStart = firstTxnDate;
     // 无上期可承接时期初余额 = 首笔交易后余额 - 首笔金额；可承接时为上一份流水单期末余额
@@ -1307,19 +817,14 @@ public class BankStatementController {
       statStart = carryIn.fromDate().isBefore(statStart) ? carryIn.fromDate() : statStart;
       openingBalance = carryIn.openingBalance();
     }
-    LocalDate statEnd = statement.getEndDate() != null && statement.getEndDate().isAfter(last.transDate())
-      ? statement.getEndDate() : last.transDate();
+    LocalDate statEnd = statement.endDate() != null && statement.endDate().isAfter(last.transDate())
+      ? statement.endDate() : last.transDate();
     long statDays = ChronoUnit.DAYS.between(statStart, statEnd) + 1;
     BigDecimal closingBalance = last.balance();
 
-    // 每个交易日的日末余额（当天最后一笔有余额交易）
-    TreeMap<LocalDate, BigDecimal> dayEndBalances = new TreeMap<>();
-    for (TxnLite t : withBalance) {
-      dayEndBalances.put(t.transDate(), t.balance());
-    }
-
     BigDecimal sum = BigDecimal.ZERO;
     BigDecimal current = openingBalance;
+    Map<LocalDate, BigDecimal> dayEndBalances = stats.dayEndBalances();
     for (LocalDate date = statStart; !date.isAfter(statEnd); date = date.plusDays(1)) {
       BigDecimal dayEnd = dayEndBalances.get(date);
       if (dayEnd != null) {
@@ -1329,18 +834,18 @@ public class BankStatementController {
     }
     BigDecimal avgDailyBalance = sum.divide(BigDecimal.valueOf(statDays), 2, RoundingMode.HALF_UP);
 
-    // 最高余额：期初余额也是候选；与交易余额相等时优先展示交易
+    // 最高余额：期初余额也是候选；与交易余额相等时优先展示交易（并列取较晚一笔）
     BigDecimal maxBalance = openingBalance;
     LocalDate maxDate = statStart;
     String maxSource = "OPENING";
-    TxnLite maxTxn = null;
-    for (TxnLite t : withBalance) {
-      if (t.balance().compareTo(maxBalance) >= 0) {
-        maxBalance = t.balance();
-        maxDate = t.transDate();
-        maxSource = "TRANSACTION";
-        maxTxn = t;
-      }
+    BalanceTxn maxTxn = null;
+    BalanceTxn candidate = stats.max();
+    if (candidate != null && candidate.balance() != null
+      && candidate.balance().compareTo(maxBalance) >= 0) {
+      maxBalance = candidate.balance();
+      maxDate = candidate.transDate();
+      maxSource = "TRANSACTION";
+      maxTxn = candidate;
     }
     MaxBalanceTxn maxBalanceTxn = maxTxn == null ? null : new MaxBalanceTxn(maxTxn.id(),
       maxTxn.transDate(), maxTxn.amount(), maxTxn.direction(),
@@ -1355,15 +860,15 @@ public class BankStatementController {
         note.append("，账期起始至首笔交易日 ").append(gap).append(" 天按该余额计入");
       }
       note.append("；");
-    } else if (statement.getStartDate() != null && statement.getStartDate().isBefore(statStart)) {
-      long gap = ChronoUnit.DAYS.between(statement.getStartDate(), statStart);
+    } else if (statement.startDate() != null && statement.startDate().isBefore(statStart)) {
+      long gap = ChronoUnit.DAYS.between(statement.startDate(), statStart);
       note.append("账期起始早于首笔有余额交易日，前置 ").append(gap).append(" 天因期初余额未知未计入；");
     }
-    if (statement.getEndDate() != null && statement.getEndDate().isAfter(last.transDate())) {
+    if (statement.endDate() != null && statement.endDate().isAfter(last.transDate())) {
       note.append("末笔交易后至账期结束按最后余额延续；");
     }
-    if (withBalance.size() < sorted.size()) {
-      note.append("有 ").append(sorted.size() - withBalance.size())
+    if (withBalanceCount < totalCount) {
+      note.append("有 ").append(totalCount - withBalanceCount)
         .append(" 笔交易缺少余额或日期，未参与日末余额计算；");
     }
     note.append(carryIn == null ? "期初余额 = 首笔交易后余额 - 首笔金额" : "期初余额取上一份账单期末余额");
@@ -1379,102 +884,16 @@ public class BankStatementController {
   }
 
   /**
-   * 摘要或对方是否含结息/利息字样。
-   */
-  private static boolean isInterestText(TxnLite t) {
-    String summary = t.summary() == null ? "" : t.summary();
-    String counterparty = t.counterpartyName() == null ? "" : t.counterpartyName();
-    return summary.contains("结息") || summary.contains("利息")
-      || counterparty.contains("结息") || counterparty.contains("利息");
-  }
-
-  /**
-   * 是否为利息入账：方向为入，排除保证金扣款等非利息入账。
-   */
-  private static boolean isInterestIncome(TxnLite t) {
-    if (!isInterestText(t)) {
-      return false;
-    }
-    String summary = t.summary() == null ? "" : t.summary();
-    boolean incoming = "入".equals(t.direction())
-      || (t.direction() == null && nz(t.amount()).signum() > 0);
-    if (!incoming) {
-      return false;
-    }
-    // 保证金扣款入账等虽含“利息”字样，但不是利息收入
-    return !summary.contains("保证金") && !summary.contains("扣款");
-  }
-
-  /**
-   * 是否为利息支出/扣息：方向为出，排除保证金类扣款。
-   */
-  private static boolean isInterestExpense(TxnLite t) {
-    if (!isInterestText(t)) {
-      return false;
-    }
-    String summary = t.summary() == null ? "" : t.summary();
-    boolean outgoing = "出".equals(t.direction())
-      || (t.direction() == null && nz(t.amount()).signum() < 0);
-    return outgoing && !summary.contains("保证金");
-  }
-
-  /**
-   * 当前用户可见的流水单 id（组织子树内 + 被分享）。
-   */
-  private List<Long> visibleStatementIds(Long userId) {
-    if (userId == null) {
-      return List.of();
-    }
-    BankStatementScopeService.Visibility visibility = scopeService.visibilityOf(userId);
-    if (visibility.nothing()) {
-      return List.of();
-    }
-    Specification<BankStatement> spec = (root, query, cb) -> {
-      List<Predicate> visible = new ArrayList<>();
-      if (!visibility.orgIds().isEmpty()) {
-        visible.add(cb.coalesce(root.get("orgId"), BankStatementScopeService.ROOT_ORG_ID)
-          .in(visibility.orgIds()));
-      }
-      if (!visibility.sharedIds().isEmpty()) {
-        visible.add(root.get("id").in(visibility.sharedIds()));
-      }
-      return cb.or(visible.toArray(new Predicate[0]));
-    };
-    return bankStatementRepository.findAll(spec).stream().map(BankStatement::getId).toList();
-  }
-
-  /**
-   * 按摘要关键字归类，用于首页「流水构成占比」。
-   */
-  private static String classifySummary(String summary) {
-    if (summary == null || summary.isBlank()) {
-      return "其他";
-    }
-    String s = summary;
-    if (s.contains("工资") || s.contains("薪")) {
-      return "工资";
-    }
-    if (s.contains("利息")) {
-      return "利息";
-    }
-    if (s.contains("手续费") || s.contains("费用") || s.contains("服务费")) {
-      return "手续费";
-    }
-    if (s.contains("转账") || s.contains("汇款") || s.contains("转出")
-      || s.contains("转入") || s.contains("跨行") || s.contains("汇入") || s.contains("汇出")) {
-      return "转账";
-    }
-    if (s.contains("消费") || s.contains("购物") || s.contains("支付")
-      || s.contains("刷卡") || s.contains("快捷")) {
-      return "消费";
-    }
-    return "其他";
-  }
-
-  /**
    * 大额/异常交易阈值
    */
   private static final BigDecimal ANOMALY_THRESHOLD = new BigDecimal("50000");
+
+  /**
+   * 分析结果缓存时间：看板更新最频繁取 30s，其余 60s；取现/关键词类查询更重，取 120s。
+   */
+  private static final long DASHBOARD_CACHE_MILLIS = 30_000L;
+  private static final long ANALYSIS_CACHE_MILLIS = 60_000L;
+  private static final long HEAVY_ANALYSIS_CACHE_MILLIS = 120_000L;
 
   public record DashboardStats(
     long totalCount,
@@ -1565,13 +984,16 @@ public class BankStatementController {
 
   /**
    * 往来对手分析结果：总对手数、双向对手数、空户名排除笔数与明细行。
+   *
+   * @param items 当前页的双向对手（按分页参数取）
+   * @param total 双向对手总数（用于分页）
    */
   public record CounterpartyAnalysis(int counterpartyCount, int dualCount, long transactionCount,
                                      long excludedBlankCount, BigDecimal totalIncome,
                                      BigDecimal totalExpense, long selfTransferCount,
                                      BigDecimal selfTransferAmount, List<String> holders,
                                      List<CounterpartyAccountOption> accounts,
-                                     List<CounterpartyRow> items) {
+                                     List<CounterpartyRow> items, long total) {
   }
 
   public record CounterpartyAccountOption(String accountNo, String bankName, String accountHolder) {
@@ -1593,7 +1015,8 @@ public class BankStatementController {
                                    int incomeCount, BigDecimal incomeTotal,
                                    int expenseCount, BigDecimal expenseTotal,
                                    BigDecimal netAmount, long selfTransferCount,
-                                   BigDecimal selfTransferAmount, List<CounterpartyTxn> items) {
+                                   BigDecimal selfTransferAmount, List<CounterpartyTxn> items,
+                                   long total) {
   }
 
   public record CounterpartyTxn(Long id, Long statementId, LocalDate transDate, String direction,
@@ -1609,13 +1032,14 @@ public class BankStatementController {
    * @param largestAmount 单笔最大取现额
    * @param excludedWalletCount 第三方钱包账单中「提现」被排除的笔数（非银行取现）
    * @param keywords     取现判定关键词（便于前端展示口径）
-   * @param items        取现明细（按日期倒序）
+   * @param items        取现明细（按日期倒序，当前页）
+   * @param total        取现总笔数（用于分页，等于 count）
    */
   public record CashWithdrawalAnalysis(String accountHolder, long count, BigDecimal totalAmount,
                                        BigDecimal largestAmount, LocalDate startDate,
                                        LocalDate endDate, long excludedWalletCount,
                                        List<String> keywords,
-                                       List<CashWithdrawalItem> items) {
+                                       List<CashWithdrawalItem> items, long total) {
   }
 
   public record CashWithdrawalItem(Long id, Long statementId, LocalDate transDate,
@@ -1636,7 +1060,8 @@ public class BankStatementController {
    * @param excludedSelfTransferCount   同名内部划转剔除笔数
    * @param excludedSelfTransferAmount  同名内部划转剔除金额
    * @param matchedExpenseTotal         命中对手的支出金额合计
-   * @param items                       对手明细，按支出金额降序
+   * @param items                       对手明细，按支出金额降序（当前页）
+   * @param total                       命中阈值的对手总数（用于分页）
    */
   public record FrequentExpenseAnalysis(String accountHolder, int minCount,
                                         BigDecimal minAmount, int counterpartyCount,
@@ -1645,7 +1070,7 @@ public class BankStatementController {
                                         long excludedSelfTransferCount,
                                         BigDecimal excludedSelfTransferAmount,
                                         BigDecimal matchedExpenseTotal,
-                                        List<FrequentExpenseRow> items) {
+                                        List<FrequentExpenseRow> items, long total) {
   }
 
   public record FrequentExpenseRow(String name, String displayName, int expenseCount,
@@ -1911,6 +1336,8 @@ public class BankStatementController {
     share.setGrantedByName(currentUser == null ? null : currentUser.username());
     share.setCreateTime(LocalDateTime.now());
     shareRepository.save(share);
+    // 分享会改变被分享用户的可见范围，清分析缓存
+    analysisCacheService.invalidate();
     return ResponseEntity.ok().build();
   }
 
@@ -1921,6 +1348,7 @@ public class BankStatementController {
   @RequiresPermissions("bankStatement:share")
   public ResponseEntity<?> revokeShare(@PathVariable Long id, @PathVariable Long granteeUserId) {
     shareRepository.deleteByStatementIdAndGranteeUserId(id, granteeUserId);
+    analysisCacheService.invalidate();
     return ResponseEntity.ok().build();
   }
 }

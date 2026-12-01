@@ -1,31 +1,20 @@
 package tech.wetech.admin3.keyword.service;
 
-import jakarta.persistence.criteria.Predicate;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tech.wetech.admin3.keyword.model.KeywordGroup;
 import tech.wetech.admin3.keyword.repository.KeywordGroupRepository;
-import tech.wetech.admin3.ocrApi.model.BankStatement;
-import tech.wetech.admin3.ocrApi.repository.BankStatementRepository;
+import tech.wetech.admin3.ocrApi.repository.TxnAggregationRepository;
+import tech.wetech.admin3.ocrApi.service.AnalysisCacheService;
+import tech.wetech.admin3.ocrApi.service.AnalysisScopeService;
 import tech.wetech.admin3.ocrApi.service.BankStatementScopeService;
-import tech.wetech.admin3.ocrApi.service.TransactionLiteQueryService;
-import tech.wetech.admin3.ocrApi.service.TransactionLiteQueryService.TxnLite;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.YearMonth;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 
 /**
  * 关键词分组维护与命中分析。
@@ -35,23 +24,27 @@ import java.util.TreeMap;
 @Service
 public class KeywordAnalysisService {
 
-  private static final DateTimeFormatter MONTH_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM");
-  /** 单组命中明细最多返回条数，汇总/月度/命中率仍按全量命中计算。 */
-  private static final int MAX_DETAILS = 500;
+  /**
+   * 关键词命中结果缓存时间：命中统计要按分组各扫一遍，取 120s。
+   */
+  private static final long CACHE_MILLIS = 120_000L;
 
   private final KeywordGroupRepository groupRepository;
-  private final BankStatementRepository statementRepository;
-  private final TransactionLiteQueryService transactionLiteQueryService;
+  private final TxnAggregationRepository aggregationRepository;
+  private final AnalysisScopeService analysisScopeService;
   private final BankStatementScopeService scopeService;
+  private final AnalysisCacheService cacheService;
 
   public KeywordAnalysisService(KeywordGroupRepository groupRepository,
-                                BankStatementRepository statementRepository,
-                                TransactionLiteQueryService transactionLiteQueryService,
-                                BankStatementScopeService scopeService) {
+                                TxnAggregationRepository aggregationRepository,
+                                AnalysisScopeService analysisScopeService,
+                                BankStatementScopeService scopeService,
+                                AnalysisCacheService cacheService) {
     this.groupRepository = groupRepository;
-    this.statementRepository = statementRepository;
-    this.transactionLiteQueryService = transactionLiteQueryService;
+    this.aggregationRepository = aggregationRepository;
+    this.analysisScopeService = analysisScopeService;
     this.scopeService = scopeService;
+    this.cacheService = cacheService;
   }
 
   /**
@@ -123,7 +116,10 @@ public class KeywordAnalysisService {
     applyGroup(group, source);
     group.setOwnerUserId(userId);
     group.setBuiltin(Boolean.FALSE);
-    return groupRepository.save(group);
+    KeywordGroup saved = groupRepository.save(group);
+    // 分组变更会改变命中结果，清分析缓存
+    cacheService.invalidate();
+    return saved;
   }
 
   @Transactional
@@ -135,7 +131,9 @@ public class KeywordAnalysisService {
       }
     });
     applyGroup(group, source);
-    return groupRepository.save(group);
+    KeywordGroup saved = groupRepository.save(group);
+    cacheService.invalidate();
+    return saved;
   }
 
   private void applyGroup(KeywordGroup target, KeywordGroup source) {
@@ -152,7 +150,9 @@ public class KeywordAnalysisService {
   public KeywordGroup setEnabled(Long id, boolean enabled, Long userId) {
     KeywordGroup group = getGroup(id, userId);
     group.setEnabled(enabled);
-    return groupRepository.save(group);
+    KeywordGroup saved = groupRepository.save(group);
+    cacheService.invalidate();
+    return saved;
   }
 
   @Transactional
@@ -162,144 +162,98 @@ public class KeywordAnalysisService {
       throw new IllegalArgumentException("预置分组不可删除，可停用");
     }
     groupRepository.delete(group);
+    cacheService.invalidate();
   }
 
   /**
    * 按当前可见范围（可再按户名收窄）计算各启用分组的命中情况。
+   *
+   * <p>命中统计、逐月统计、命中明细都由库内聚合完成，明细按分页返回。
    */
-  public AnalysisResult analyze(Long userId, String accountHolder) {
+  public AnalysisResult analyze(Long userId, String accountHolder, int page, int size) {
     String holderFilter = accountHolder == null ? "" : accountHolder.trim();
-    List<BankStatement> statements = visibleStatements(userId, holderFilter);
-    List<KeywordGroup> groups = listEnabledGroups(userId);
-    if (statements.isEmpty() || groups.isEmpty()) {
+    if (userId == null) {
       return new AnalysisResult(holderFilter, 0, List.of());
     }
-
-    Map<Long, BankStatement> statementById = new HashMap<>();
-    for (BankStatement s : statements) {
-      statementById.put(s.getId(), s);
+    AnalysisScopeService.Scope scope = analysisScopeService.scope(userId);
+    if (scope.empty()) {
+      return new AnalysisResult(holderFilter, 0, List.of());
     }
-    List<Long> ids = statements.stream().map(BankStatement::getId).toList();
-    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(ids);
+    String key = cacheService.key("keyword-analysis", userId, scope.hash(), holderFilter, page, size);
+    return cacheService.get(key, CACHE_MILLIS,
+      () -> computeAnalysis(userId, scope, holderFilter, page, size));
+  }
 
-    int totalScanned = 0;
-    for (TxnLite t : txns) {
-      if (isFlow(t)) {
-        totalScanned++;
-      }
+  private AnalysisResult computeAnalysis(Long userId, AnalysisScopeService.Scope scope,
+                                         String holderFilter, int page, int size) {
+    List<KeywordGroup> groups = listEnabledGroups(userId);
+    if (groups.isEmpty()) {
+      return new AnalysisResult(holderFilter, 0, List.of());
     }
+    String holderExact = holderFilter.isEmpty() ? null : holderFilter;
+    int effectiveSize = Math.min(Math.max(size, 1), 500);
+    int offset = (Math.max(page, 1) - 1) * effectiveSize;
+    long totalScanned = aggregationRepository.keywordScanned(scope, holderExact);
 
     List<GroupResult> results = new ArrayList<>();
     for (KeywordGroup group : groups) {
-      results.add(analyzeGroup(group, txns, statementById, totalScanned));
+      results.add(analyzeGroup(group, scope, holderExact, totalScanned, effectiveSize, offset));
     }
-    return new AnalysisResult(holderFilter, totalScanned, results);
+    return new AnalysisResult(holderFilter, (int) totalScanned, results);
   }
 
-  private GroupResult analyzeGroup(KeywordGroup group, List<TxnLite> txns,
-                                   Map<Long, BankStatement> statementById, int totalScanned) {
+  private GroupResult analyzeGroup(KeywordGroup group, AnalysisScopeService.Scope scope,
+                                   String holderExact, long totalScanned, int size, int offset) {
     List<String> keywordList = split(group.getKeywords());
     Set<String> fields = Set.copyOf(split(group.getFields()));
     boolean allowIncome = !"OUT".equals(group.getDirection());
     boolean allowExpense = !"IN".equals(group.getDirection());
+    boolean useRemark = fields.contains("remark");
+    boolean useSummary = fields.contains("summary");
 
-    List<TxnRow> details = new ArrayList<>();
-    Map<String, KwAcc> keywordStats = new LinkedHashMap<>();
-    for (String keyword : keywordList) {
-      keywordStats.put(keyword, new KwAcc());
-    }
-    Map<YearMonth, MonthAcc> months = new TreeMap<>();
+    var agg = aggregationRepository.keywordAggregate(scope, holderExact, keywordList,
+      allowIncome, allowExpense, useRemark, useSummary);
+    List<KeywordStat> stats = agg.perKeyword().stream()
+      .map(k -> new KeywordStat(k.keyword(), k.count(), k.amount()))
+      .toList();
 
-    for (TxnLite t : txns) {
-      if (!isFlow(t)) {
-        continue;
-      }
-      boolean income = "入".equals(t.direction());
-      if (income && !allowIncome) {
-        continue;
-      }
-      if (!income && !allowExpense) {
-        continue;
-      }
-      List<String> matched = matchKeywords(t, keywordList, fields);
-      if (matched.isEmpty()) {
-        continue;
-      }
-      BankStatement statement = statementById.get(t.statementId());
-      BigDecimal amount = t.amount() == null ? BigDecimal.ZERO : t.amount().abs();
-      BigDecimal signed = income ? amount : amount.negate();
-      details.add(new TxnRow(t.id(), statement == null ? null : statement.getId(), t.transDate(),
-        t.direction(), signed, t.counterpartyName(), t.summary(), t.remark(),
-        statement == null ? null : statement.getBankName(),
-        statement == null ? null : statement.getAccountNo(),
-        statement == null ? null : statement.getAccountHolder(), matched));
-
-      for (String keyword : matched) {
-        KwAcc stat = keywordStats.get(keyword);
-        if (stat != null) {
-          stat.count++;
-          stat.amount = stat.amount.add(amount);
-        }
-      }
-      if (income && t.transDate() != null) {
-        YearMonth month = YearMonth.from(t.transDate());
-        MonthAcc acc = months.computeIfAbsent(month, m -> new MonthAcc());
-        acc.count++;
-        acc.amount = acc.amount.add(amount);
-        for (String keyword : matched) {
-          KwAcc stat = acc.keywords.computeIfAbsent(keyword, k -> new KwAcc());
-          stat.count++;
-          stat.amount = stat.amount.add(amount);
-        }
-      }
-    }
-
-    details.sort(Comparator.comparing((TxnRow row) ->
-        row.counterpartyName() == null ? "" : row.counterpartyName().trim())
-      .thenComparing(TxnRow::transDate, Comparator.nullsLast(Comparator.naturalOrder()))
-      .thenComparing(TxnRow::id));
-
-    int matchedCount = details.size();
-    List<TxnRow> limitedDetails = matchedCount > MAX_DETAILS
-      ? new ArrayList<>(details.subList(0, MAX_DETAILS))
-      : details;
-
-    List<KeywordStat> stats = keywordList.stream()
-      .map(keyword -> {
-        KwAcc acc = keywordStats.get(keyword);
-        return new KeywordStat(keyword, acc == null ? 0 : acc.count,
-          acc == null ? BigDecimal.ZERO : acc.amount);
+    // 明细按页取，命中关键词在 Java 侧按同一份字段/词表还原，避免 SQL 回传拼接字符串
+    List<TxnRow> details = aggregationRepository.keywordDetails(scope, holderExact, keywordList,
+        allowIncome, allowExpense, useRemark, useSummary, size, offset).stream()
+      .map(row -> {
+        BigDecimal amount = row.amount() == null ? BigDecimal.ZERO : row.amount();
+        BigDecimal signed = "入".equals(row.direction()) ? amount : amount.negate();
+        return new TxnRow(row.id(), row.statementId(), row.transDate(), row.direction(), signed,
+          row.counterpartyName(), row.summary(), row.remark(), row.bankName(), row.accountNo(),
+          row.accountHolder(), matchedKeywords(row.remark(), row.summary(), keywordList, fields));
       })
       .toList();
 
-    BigDecimal hitAmount = BigDecimal.ZERO;
-    for (TxnRow row : details) {
-      hitAmount = hitAmount.add(row.amount().abs());
-    }
     double hitRate = totalScanned == 0 ? 0
-      : BigDecimal.valueOf(matchedCount * 100.0 / totalScanned)
+      : BigDecimal.valueOf(agg.matchedCount() * 100.0 / totalScanned)
       .setScale(2, RoundingMode.HALF_UP).doubleValue();
 
-    List<MonthRow> monthRows = months.entrySet().stream()
-      .map(entry -> new MonthRow(entry.getKey().format(MONTH_FORMAT), entry.getValue().amount,
-        entry.getValue().count,
-        entry.getValue().keywords.entrySet().stream()
-          .map(e -> new KeywordStat(e.getKey(), e.getValue().count, e.getValue().amount))
+    List<MonthRow> monthRows = aggregationRepository.keywordMonthly(scope, holderExact, keywordList,
+        useRemark, useSummary).stream()
+      .map(row -> new MonthRow(row.month(), row.amount(), row.count(),
+        row.perKeyword().stream()
+          .map(k -> new KeywordStat(k.keyword(), k.count(), k.amount()))
           .toList()))
       .toList();
 
     return new GroupResult(group.getId(), group.getName(), group.getKeywords(), group.getFields(),
-      keywordList, group.getDirection(), matchedCount, hitRate, hitAmount, stats, limitedDetails, monthRows,
-      matchedCount > limitedDetails.size());
+      keywordList, group.getDirection(), agg.matchedCount(), hitRate, agg.hitAmount(), stats,
+      details, monthRows, agg.matchedCount());
   }
 
-  private List<String> matchKeywords(TxnLite t, List<String> keywords, Set<String> fields) {
+  private static List<String> matchedKeywords(String remark, String summary,
+                                              List<String> keywords, Set<String> fields) {
     StringBuilder haystack = new StringBuilder();
-    if (fields.contains("remark") && t.remark() != null) {
-      haystack.append(t.remark().toLowerCase(Locale.ROOT)).append('\u0001');
+    if (fields.contains("remark") && remark != null) {
+      haystack.append(remark.toLowerCase(Locale.ROOT)).append('\u0001');
     }
-    if (fields.contains("summary") && t.summary() != null) {
-      haystack.append(t.summary().toLowerCase(Locale.ROOT)).append('\u0001');
+    if (fields.contains("summary") && summary != null) {
+      haystack.append(summary.toLowerCase(Locale.ROOT)).append('\u0001');
     }
     if (haystack.isEmpty()) {
       return List.of();
@@ -328,50 +282,6 @@ public class KeywordAnalysisService {
     return items;
   }
 
-  private static boolean isFlow(TxnLite t) {
-    return "入".equals(t.direction()) || "出".equals(t.direction());
-  }
-
-  private List<BankStatement> visibleStatements(Long userId, String accountHolder) {
-    if (userId == null) {
-      return List.of();
-    }
-    BankStatementScopeService.Visibility visibility = scopeService.visibilityOf(userId);
-    if (visibility.nothing()) {
-      return List.of();
-    }
-    Specification<BankStatement> spec = (root, query, cb) -> {
-      List<Predicate> visible = new ArrayList<>();
-      if (!visibility.orgIds().isEmpty()) {
-        visible.add(cb.coalesce(root.get("orgId"), BankStatementScopeService.ROOT_ORG_ID)
-          .in(visibility.orgIds()));
-      }
-      if (!visibility.sharedIds().isEmpty()) {
-        visible.add(root.get("id").in(visibility.sharedIds()));
-      }
-      Predicate visiblePredicate = visible.isEmpty()
-        ? cb.disjunction()
-        : cb.or(visible.toArray(new Predicate[0]));
-      if (accountHolder == null || accountHolder.isEmpty()) {
-        return visiblePredicate;
-      }
-      // 户名过滤下推到 SQL，避免先加载全部可见流水单再在内存中筛选
-      return cb.and(visiblePredicate, cb.equal(root.get("accountHolder"), accountHolder));
-    };
-    return statementRepository.findAll(spec);
-  }
-
-  private static final class MonthAcc {
-    private long count;
-    private BigDecimal amount = BigDecimal.ZERO;
-    private final Map<String, KwAcc> keywords = new LinkedHashMap<>();
-  }
-
-  private static final class KwAcc {
-    private long count;
-    private BigDecimal amount = BigDecimal.ZERO;
-  }
-
   public record AnalysisResult(String scopeHolder, int totalScanned, List<GroupResult> groups) {
   }
 
@@ -379,7 +289,7 @@ public class KeywordAnalysisService {
                             List<String> keywordList, String direction,
                             long hitCount, double hitRate, BigDecimal hitAmount,
                             List<KeywordStat> keywordStats, List<TxnRow> details, List<MonthRow> months,
-                            boolean detailsTruncated) {
+                            long total) {
   }
 
   public record KeywordStat(String keyword, long count, BigDecimal amount) {

@@ -10,6 +10,7 @@
 --   deploy/sql/org_scope_isolation_20261120.sql   组织隔离字段、唯一键、存量归属
 --   deploy/sql/keyword_analysis_index_20261122.sql 关键词分析索引
 --   deploy/sql/personal_bookkeeping_copy_20261129.sql 菜单/标签文案同步
+--   deploy/sql/p0_analysis_flags_20261201.sql      分析聚合派生列/索引/归一化回填
 --   admin3-server/src/main/resources/schema.sql   征信、网贷平台/命中表补建
 --   admin3-server/src/main/resources/data.sql     组织、账号、角色、菜单、存储配置
 --
@@ -309,6 +310,8 @@ CREATE TABLE IF NOT EXISTS `stored_event` (
 CREATE TABLE IF NOT EXISTS `bank_statement` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `account_holder` varchar(128) DEFAULT NULL COMMENT '账户户名',
+  `account_holder_norm` varchar(128) DEFAULT NULL COMMENT '户名归一化（去空白 + 小写），用于户名筛选与分析口径判定',
+  `account_no_digits` varchar(64) DEFAULT NULL COMMENT '账号仅数字，用于可见账户字典与自转判定',
   `account_no` varchar(64) DEFAULT NULL COMMENT '账号/卡号',
   `apply_time` varchar(64) DEFAULT NULL COMMENT '流水申请/导出时间（PDF 显示的查询时间）',
   `bank_code` varchar(32) DEFAULT NULL COMMENT '银行编码：PSBC=邮储银行 GXRCB=广西农商联合银行 ABCHX=农行 GLYH=桂林银行 GLGMCZYH=桂林国民村镇银行',
@@ -332,7 +335,8 @@ CREATE TABLE IF NOT EXISTS `bank_statement` (
   UNIQUE KEY `uk_bank_statement_identity` (`bank_code`,`account_no`,`start_date`,`end_date`),
   KEY `idx_bank_statement_bank_code` (`bank_code`),
   KEY `idx_bank_statement_account_no` (`account_no`),
-  KEY `idx_bank_statement_org_id` (`org_id`)
+  KEY `idx_bank_statement_org_id` (`org_id`),
+  KEY `idx_bs_holder_norm` (`account_holder_norm`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='银行流水单：一条记录=某银行某账号某账期的一份对账单解析结果，判重键=银行编码+账号+起止日期';
 
 -- 2.13 流水单分享
@@ -357,7 +361,12 @@ CREATE TABLE IF NOT EXISTS `bank_statement_transaction` (
   `balance` decimal(18,2) DEFAULT NULL COMMENT '交易后账户余额',
   `channel` varchar(64) DEFAULT NULL COMMENT '交易渠道（如网银/手机银行/柜面/ATM）',
   `counterparty_account` varchar(64) DEFAULT NULL COMMENT '对方账号',
+  `counterparty_account_digits` varchar(64) DEFAULT NULL COMMENT '对方账号仅数字（自转账号比对用）',
   `counterparty_name` varchar(128) DEFAULT NULL COMMENT '对方户名',
+  `counterparty_name_norm` varchar(128) DEFAULT NULL COMMENT '对手户名归一化（去空白 + 小写），等价分析接口的 normalizeCounterpartyName',
+  `cash_flag` tinyint NOT NULL DEFAULT '0' COMMENT '取现标志：0=非取现 1=取现 2=钱包提现排除',
+  `cash_keywords` varchar(64) DEFAULT NULL COMMENT '命中的取现关键词，逗号分隔',
+  `summary_category` varchar(32) DEFAULT NULL COMMENT '摘要分类：工资/利息/手续费/转账/消费/其他',
   `direction` varchar(8) DEFAULT NULL COMMENT '借贷标志：出=支出，入=收入',
   `raw_direction` varchar(8) DEFAULT NULL COMMENT '数据源原始方向（如微信证明的「其他」）',
   `ocr_direction` varchar(8) DEFAULT NULL COMMENT 'OCR 原始识别出的借贷标志（用于和 direction 比对校验）',
@@ -375,6 +384,10 @@ CREATE TABLE IF NOT EXISTS `bank_statement_transaction` (
   KEY `idx_bank_statement_tx_date` (`trans_date`),
   KEY `idx_bank_statement_tx_statement_date` (`statement_id`,`trans_date`),
   KEY `idx_bank_statement_tx_statement_seq` (`statement_id`,`seq_no`),
+  KEY `idx_tx_norm_name` (`counterparty_name_norm`),
+  KEY `idx_tx_cash` (`cash_flag`,`statement_id`),
+  KEY `idx_tx_stmt_dir_date` (`statement_id`,`direction`,`trans_date`),
+  KEY `idx_tx_stmt_norm` (`statement_id`,`counterparty_name_norm`),
   CONSTRAINT `FKj5swi14pomd2jpwyevkl5q7l1` FOREIGN KEY (`statement_id`) REFERENCES `bank_statement` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='银行流水交易明细：一份对账单下的逐笔交易记录';
 
@@ -599,6 +612,15 @@ CALL init_add_column('bank_statement_transaction', 'ocr_direction', 'varchar(8) 
 CALL init_add_column('bank_statement_transaction', 'trans_date_time', 'datetime(6) DEFAULT NULL COMMENT ''完整交易时间（交易日期+交易时间合并）''');
 CALL init_add_column('bank_statement_transaction', 'seq_no', 'int DEFAULT NULL COMMENT ''交易序号（PDF 明细中的行号）''');
 
+-- 3.3.1 分析聚合派生列（P0：分析接口改为库内聚合）
+CALL init_add_column('bank_statement', 'account_holder_norm', 'varchar(128) DEFAULT NULL COMMENT ''户名归一化（去空白 + 小写），用于户名筛选与分析口径判定''');
+CALL init_add_column('bank_statement', 'account_no_digits', 'varchar(64) DEFAULT NULL COMMENT ''账号仅数字，用于可见账户字典与自转判定''');
+CALL init_add_column('bank_statement_transaction', 'counterparty_name_norm', 'varchar(128) DEFAULT NULL COMMENT ''对手户名归一化（去空白 + 小写），等价分析接口的 normalizeCounterpartyName''');
+CALL init_add_column('bank_statement_transaction', 'counterparty_account_digits', 'varchar(64) DEFAULT NULL COMMENT ''对方账号仅数字（自转账号比对用）''');
+CALL init_add_column('bank_statement_transaction', 'summary_category', 'varchar(32) DEFAULT NULL COMMENT ''摘要分类：工资/利息/手续费/转账/消费/其他''');
+CALL init_add_column('bank_statement_transaction', 'cash_flag', 'tinyint NOT NULL DEFAULT 0 COMMENT ''取现标志：0=非取现 1=取现 2=钱包提现排除''');
+CALL init_add_column('bank_statement_transaction', 'cash_keywords', 'varchar(64) DEFAULT NULL COMMENT ''命中的取现关键词，逗号分隔''');
+
 -- 3.4 关键词分组：归属创建人
 CALL init_add_column('keyword_group', 'owner_user_id', 'bigint DEFAULT NULL');
 
@@ -643,6 +665,13 @@ DEALLOCATE PREPARE stmt;
 -- 4.1 流水单：户名筛选索引、组织归属索引
 CALL init_add_index('bank_statement', 'idx_bs_account_holder', '`account_holder`', 0);
 CALL init_add_index('bank_statement', 'idx_bank_statement_org_id', '`org_id`', 0);
+
+-- 4.1.1 分析聚合：归一化列与取现/对手/方向索引
+CALL init_add_index('bank_statement', 'idx_bs_holder_norm', '`account_holder_norm`', 0);
+CALL init_add_index('bank_statement_transaction', 'idx_tx_norm_name', '`counterparty_name_norm`', 0);
+CALL init_add_index('bank_statement_transaction', 'idx_tx_cash', '`cash_flag`,`statement_id`', 0);
+CALL init_add_index('bank_statement_transaction', 'idx_tx_stmt_dir_date', '`statement_id`,`direction`,`trans_date`', 0);
+CALL init_add_index('bank_statement_transaction', 'idx_tx_stmt_norm', '`statement_id`,`counterparty_name_norm`', 0);
 
 -- 4.2 交易对手：旧 (owner_user_id, name_key) -> 新 (org_id, name_key)
 CALL init_drop_unique_by_cols('risk_counterparty', 'name_key,owner_user_id');
@@ -1100,6 +1129,20 @@ DELETE FROM `lending_platform` WHERE `org_id` IS NULL;
 DELETE FROM `risk_counterparty`;
 DELETE FROM `lending_transaction_match`;
 
+-- 8.7 分析聚合派生列：归一化回填（纯 SQL 可算的部分，可重复执行）
+--     口径：去掉 ASCII 空格与全角空格后转小写，与 Java normalizeCounterpartyName 一致。
+--     summary_category / cash_flag / cash_keywords 依赖摘要分类词表与表头银行编码，
+--     由应用启动时的 AnalysisFieldBackfillRunner 用同一套 Java 规则补齐。
+UPDATE `bank_statement_transaction`
+SET `counterparty_name_norm` = LOWER(REPLACE(REPLACE(`counterparty_name`, ' ', ''), '　', '')),
+    `counterparty_account_digits` = REGEXP_REPLACE(`counterparty_account`, '[^0-9]', '')
+WHERE `counterparty_name_norm` IS NULL OR `counterparty_account_digits` IS NULL;
+
+UPDATE `bank_statement`
+SET `account_holder_norm` = LOWER(REPLACE(REPLACE(`account_holder`, ' ', ''), '　', '')),
+    `account_no_digits`   = REGEXP_REPLACE(`account_no`, '[^0-9]', '')
+WHERE `account_holder_norm` IS NULL OR `account_no_digits` IS NULL;
+
 -- =============================================================================
 -- 9. 展示文案同步（金融口径 -> 个人记账口径）
 -- -----------------------------------------------------------------------------
@@ -1264,6 +1307,14 @@ SELECT '10.9 归属空值' AS item,
        (SELECT COUNT(*) FROM `lending_transaction_match`)             AS lending_match_rows,
        (SELECT COUNT(*) FROM `lending_platform` WHERE `org_id` IS NULL) AS platform_null_org,
        (SELECT COUNT(*) FROM `risk_tag_link` WHERE `source` = 'MANUAL' AND `org_id` IS NULL) AS manual_tag_null_org;
+
+-- 10.10 分析聚合派生列：归一化列预期 0；摘要分类/取现标志需应用启动回填后为 0
+SELECT '10.10 分析派生列' AS item,
+       (SELECT COUNT(*) FROM `bank_statement_transaction`
+         WHERE `counterparty_name_norm` IS NULL OR `counterparty_account_digits` IS NULL) AS tx_norm_pending,
+       (SELECT COUNT(*) FROM `bank_statement`
+         WHERE `account_holder_norm` IS NULL OR `account_no_digits` IS NULL) AS statement_norm_pending,
+       (SELECT COUNT(*) FROM `bank_statement_transaction` WHERE `summary_category` IS NULL) AS summary_pending;
 
 -- =============================================================================
 -- 11. 清理临时对象并恢复会话设置

@@ -25,9 +25,15 @@ import java.util.Set;
 public class BankStatementService {
 
   private final BankStatementRepository bankStatementRepository;
+  private final TransactionDerivedFieldService derivedFieldService;
+  private final AnalysisCacheService analysisCacheService;
 
-  public BankStatementService(BankStatementRepository bankStatementRepository) {
+  public BankStatementService(BankStatementRepository bankStatementRepository,
+                              TransactionDerivedFieldService derivedFieldService,
+                              AnalysisCacheService analysisCacheService) {
     this.bankStatementRepository = bankStatementRepository;
+    this.derivedFieldService = derivedFieldService;
+    this.analysisCacheService = analysisCacheService;
   }
 
   @Transactional
@@ -89,8 +95,11 @@ public class BankStatementService {
     statement.setSourceFileKey(sourceFileKey);
     statement.setOrgId(orgId);
     statement.setOrgName(orgName);
+    derivedFieldService.applyAll(statement);
 
-    return bankStatementRepository.save(statement);
+    BankStatement saved = bankStatementRepository.save(statement);
+    analysisCacheService.invalidate();
+    return saved;
   }
 
   @Transactional(readOnly = true)
@@ -175,7 +184,10 @@ public class BankStatementService {
     // 每页解析时序号都从 1 开始，合并后必须按交易日期/时间重排，否则序号重复
     renumberByDateTime(target);
     recalcTotals(target);
-    return bankStatementRepository.save(target);
+    derivedFieldService.applyAll(target);
+    BankStatement saved = bankStatementRepository.save(target);
+    analysisCacheService.invalidate();
+    return saved;
   }
 
   /**

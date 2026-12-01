@@ -27,6 +27,7 @@ import tech.wetech.admin3.ocrApi.model.CreditReport;
 import tech.wetech.admin3.ocrApi.repository.BankStatementRepository;
 import tech.wetech.admin3.ocrApi.repository.BankStatementTransactionRepository;
 import tech.wetech.admin3.ocrApi.repository.CreditReportRepository;
+import tech.wetech.admin3.ocrApi.service.AnalysisCacheService;
 import tech.wetech.admin3.risk.model.RiskCounterparty;
 import tech.wetech.admin3.risk.model.RiskExclusionRule;
 import tech.wetech.admin3.risk.model.RiskTag;
@@ -109,6 +110,7 @@ public class RiskDatabaseService {
   private final OrgScopeService orgScope;
   private final TransactionTemplate transactionTemplate;
   private final JdbcTemplate jdbcTemplate;
+  private final AnalysisCacheService analysisCacheService;
 
   private final Map<Long, LocalDateTime> lastSyncByOrg = new ConcurrentHashMap<>();
   /** 按组织串行化重建，避免同组织并发 delete+insert */
@@ -123,7 +125,8 @@ public class RiskDatabaseService {
                              CreditReportRepository creditReportRepository,
                              OrgScopeService orgScope,
                              PlatformTransactionManager transactionManager,
-                             JdbcTemplate jdbcTemplate) {
+                             JdbcTemplate jdbcTemplate,
+                             AnalysisCacheService analysisCacheService) {
     this.counterpartyRepository = counterpartyRepository;
     this.tagRepository = tagRepository;
     this.tagLinkRepository = tagLinkRepository;
@@ -134,6 +137,7 @@ public class RiskDatabaseService {
     this.orgScope = orgScope;
     this.transactionTemplate = new TransactionTemplate(transactionManager);
     this.jdbcTemplate = jdbcTemplate;
+    this.analysisCacheService = analysisCacheService;
   }
 
   // ==================== 预置数据 ====================
@@ -471,6 +475,8 @@ public class RiskDatabaseService {
     }
     counterpartyRepository.saveAll(entities);
     syncSystemTag();
+    // 消费型对手集合变了，往来对手分析结果需要重算
+    analysisCacheService.invalidate();
     return new SyncResult(entities.size(), (int) entities.stream().filter(RiskCounterparty::getConsumer).count(),
       (int) entities.stream().filter(e -> !e.getConsumer()).count(), consumerTxn, now,
       buildRuleStats(groups, rules), consumerSamples(entities));

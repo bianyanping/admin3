@@ -23,7 +23,12 @@ import java.time.LocalDateTime;
   // 分析/看板：按流水单 + 日期区间过滤
   @Index(name = "idx_bank_statement_tx_statement_date", columnList = "statement_id,transDate"),
   // 明细列表：按流水单排序分页、导出
-  @Index(name = "idx_bank_statement_tx_statement_seq", columnList = "statement_id,seqNo")
+  @Index(name = "idx_bank_statement_tx_statement_seq", columnList = "statement_id,seqNo"),
+  // 分析聚合：对手名分组、取现筛选、按方向/日期收窄
+  @Index(name = "idx_tx_norm_name", columnList = "counterparty_name_norm"),
+  @Index(name = "idx_tx_cash", columnList = "cashFlag,statement_id"),
+  @Index(name = "idx_tx_stmt_dir_date", columnList = "statement_id,direction,transDate"),
+  @Index(name = "idx_tx_stmt_norm", columnList = "statement_id,counterparty_name_norm")
 })
 @Comment("银行流水交易明细：一份对账单下的逐笔交易记录")
 public class BankStatementTransaction extends BaseEntity {
@@ -124,4 +129,29 @@ public class BankStatementTransaction extends BaseEntity {
    */
   @Comment("金额正负号是否由 PDF 显式给出（false=靠借贷标志推导）")
   private Boolean amountSignExplicit;
+
+  // ==================== 分析派生列（写入时计算，供库内聚合直接分组/过滤） ====================
+
+  @Comment("对手户名归一化（去空白 + 小写），等价分析接口的 normalizeCounterpartyName")
+  @Column(name = "counterparty_name_norm", length = 128)
+  private String counterpartyNameNorm;
+
+  @Comment("对方账号仅数字（自转账号比对用）")
+  @Column(name = "counterparty_account_digits", length = 64)
+  private String counterpartyAccountDigits;
+
+  @Comment("摘要分类：工资/利息/手续费/转账/消费/其他")
+  @Column(name = "summary_category", length = 32)
+  private String summaryCategory;
+
+  /**
+   * 取现标志：0=非取现 1=取现 2=命中取现词但属于第三方钱包提现（排除）
+   */
+  @Comment("取现标志：0=非取现 1=取现 2=钱包提现排除")
+  @Column(name = "cash_flag", nullable = false)
+  private Integer cashFlag = 0;
+
+  @Comment("命中的取现关键词，逗号分隔")
+  @Column(name = "cash_keywords", length = 64)
+  private String cashKeywords;
 }

@@ -35,14 +35,14 @@
         <el-col :xs="12" :sm="12" :md="6">
           <div class="stat-card">
             <div class="stat-label">总收入</div>
-            <div class="stat-value income">{{ formatMoney(analysis.totalIncome) }}</div>
+            <div class="stat-value income"><MoneyText :value="analysis.totalIncome" /></div>
             <div class="stat-sub">共 {{ analysis.incomeCount }} 笔 · 全部账户收入合计</div>
           </div>
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
           <div class="stat-card">
             <div class="stat-label">总支出</div>
-            <div class="stat-value expense">{{ formatMoney(analysis.totalExpense) }}</div>
+            <div class="stat-value expense"><MoneyText :value="analysis.totalExpense" /></div>
             <div class="stat-sub">共 {{ analysis.expenseCount }} 笔 · 全部账户支出合计</div>
           </div>
         </el-col>
@@ -50,7 +50,7 @@
           <div class="stat-card">
             <div class="stat-label">净额</div>
             <div class="stat-value" :class="analysis.netAmount >= 0 ? 'income' : 'expense'">
-              {{ formatMoney(analysis.netAmount) }}
+              <MoneyText :value="analysis.netAmount" />
             </div>
             <div class="stat-sub">收入 - 支出</div>
           </div>
@@ -70,13 +70,13 @@
         口径：已剔除同名内部划转（对方户名 = 本流水户名）
         <template v-if="analysis.excludedSelfTransferCount">
           ，共剔除 {{ analysis.excludedSelfTransferCount }} 笔 /
-          {{ formatMoney(analysis.excludedSelfTransferAmount || 0) }}
+          <MoneyText :value="analysis.excludedSelfTransferAmount || 0" />
         </template>
       </div>
 
-      <div class="card" ref="overviewCard">
+      <div class="card" :class="{'is-collapsed': isCardCollapsed('overview')}" ref="overviewCard">
         <div class="card-head">
-          <span class="card-title">账户概览</span>
+          <span class="card-title collapse-head" @click="toggleCard('overview')">账户概览</span>
           <span class="card-sub">
             <template v-if="holder">
               <span>当前户名：{{ holder }}</span>
@@ -105,8 +105,8 @@
                   <div class="expand-title">
                     利息明细
                     <span v-if="row.overview && row.overview.interestCount > 0">
-                      （收入 {{ row.overview.interestCount }} 笔 / {{ formatMoney(row.overview.interestTotal) }}<template
-                        v-if="row.overview.interestExpenseCount > 0">，支出 {{ row.overview.interestExpenseCount }} 笔 / {{ formatMoney(row.overview.interestExpenseTotal) }}</template>）
+                      （收入 {{ row.overview.interestCount }} 笔 / <MoneyText :value="row.overview.interestTotal" /><template
+                        v-if="row.overview.interestExpenseCount > 0">，支出 {{ row.overview.interestExpenseCount }} 笔 / <MoneyText :value="row.overview.interestExpenseTotal" /></template>）
                     </span>
                   </div>
                   <template v-if="row.overview && (row.overview.interests.length || row.overview.interestExpenses.length)">
@@ -140,7 +140,7 @@
                           >{{ tagText(counterpartyTags.tagsFor(item.counterpartyName)) }}</span>
                         </td>
                           <td>{{ item.summary || '--' }}</td>
-                          <td class="ta-r income">+{{ formatMoney(item.amount) }}</td>
+                          <td class="ta-r income">+<MoneyText :value="item.amount" /></td>
                         </tr>
                         <tr v-for="item in row.overview.interestExpenses" :key="'expense-' + item.transactionId">
                           <td>{{ item.transDate }}</td>
@@ -154,7 +154,7 @@
                           >{{ tagText(counterpartyTags.tagsFor(item.counterpartyName)) }}</span>
                         </td>
                           <td>{{ item.summary || '--' }}</td>
-                          <td class="ta-r expense">{{ formatMoney(item.amount) }}</td>
+                          <td class="ta-r expense"><MoneyText :value="item.amount" /></td>
                         </tr>
                       </tbody>
                     </table>
@@ -183,26 +183,32 @@
           </el-table-column>
           <el-table-column label="期初 / 期末余额" min-width="105" align="right">
             <template #default="{ row }">
-              <div>{{ moneyOrDash(row.overview?.openingBalance) }}</div>
-              <div class="sub">{{ moneyOrDash(row.overview?.closingBalance) }}</div>
+              <div>
+                <MoneyText v-if="hasMoney(row.overview?.openingBalance)" :value="row.overview?.openingBalance" />
+                <template v-else>—</template>
+              </div>
+              <div class="sub">
+                <MoneyText v-if="hasMoney(row.overview?.closingBalance)" :value="row.overview?.closingBalance" />
+                <template v-else>—</template>
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="收入 / 支出合计" min-width="118" align="right">
             <template #default="{ row }">
-              <div class="income">{{ formatMoney(row.totalIncome) }}</div>
-              <div class="expense">{{ formatMoney(row.totalExpense) }}</div>
+              <div class="income"><MoneyText :value="row.totalIncome" /></div>
+              <div class="expense"><MoneyText :value="row.totalExpense" /></div>
             </template>
           </el-table-column>
           <el-table-column label="日均余额" min-width="100" align="right">
             <template #default="{ row }">
-              <span v-if="row.overview?.balanceAvailable">{{ formatMoney(row.overview.avgDailyBalance) }}</span>
+              <span v-if="row.overview?.balanceAvailable"><MoneyText :value="row.overview.avgDailyBalance" /></span>
               <span v-else class="muted">无余额数据</span>
             </template>
           </el-table-column>
           <el-table-column label="最高余额" min-width="115" align="right">
             <template #default="{ row }">
               <template v-if="row.overview?.balanceAvailable">
-                <div class="income">{{ formatMoney(row.overview.maxBalance) }}</div>
+                <div class="income"><MoneyText :value="row.overview.maxBalance" /></div>
                 <div class="sub">{{ row.overview.maxBalanceDate }}</div>
               </template>
               <span v-else class="muted">无余额数据</span>
@@ -222,7 +228,7 @@
                     <span class="sub"
                           :class="row.overview.maxBalanceTxn.direction === '入' ? 'income' : 'expense'">
                       {{ row.overview.maxBalanceTxn.direction === '入' ? '收入' : (row.overview.maxBalanceTxn.direction || '') }}
-                      {{ formatMoney(row.overview.maxBalanceTxn.amount) }}
+                      <MoneyText :value="row.overview.maxBalanceTxn.amount" />
                     </span>
                   </div>
                   <div class="sub">{{ row.overview.maxBalanceTxn.summary || '--' }}</div>
@@ -240,10 +246,10 @@
               <template v-if="row.overview && (row.overview.interestCount > 0 || row.overview.interestExpenseCount > 0)">
                 <div v-if="row.overview.interestCount > 0">
                   {{ row.overview.interestCount }} 笔
-                  <span class="income">{{ formatMoney(row.overview.interestTotal) }}</span>
+                  <span class="income"><MoneyText :value="row.overview.interestTotal" /></span>
                 </div>
                 <div class="sub expense" v-if="row.overview.interestExpenseCount > 0">
-                  支出 {{ row.overview.interestExpenseCount }} 笔 {{ formatMoney(row.overview.interestExpenseTotal) }}
+                  支出 {{ row.overview.interestExpenseCount }} 笔 <MoneyText :value="row.overview.interestExpenseTotal" />
                 </div>
               </template>
               <span v-else>无利息记录</span>
@@ -271,23 +277,36 @@
               </div>
               <div class="kv">
                 <span class="k">期初 / 期末</span>
-                <span class="v">{{ moneyOrDash(row.overview?.openingBalance) }} / {{ moneyOrDash(row.overview?.closingBalance) }}</span>
+                <span class="v">
+                  <MoneyText v-if="hasMoney(row.overview?.openingBalance)" :value="row.overview?.openingBalance" />
+                  <template v-else>—</template> /
+                  <MoneyText v-if="hasMoney(row.overview?.closingBalance)" :value="row.overview?.closingBalance" />
+                  <template v-else>—</template>
+                </span>
               </div>
               <div class="kv">
                 <span class="k">收入</span>
-                <span class="v income">{{ formatMoney(row.totalIncome) }}</span>
+                <span class="v income"><MoneyText :value="row.totalIncome" /></span>
               </div>
               <div class="kv">
                 <span class="k">支出</span>
-                <span class="v expense">{{ formatMoney(row.totalExpense) }}</span>
+                <span class="v expense"><MoneyText :value="row.totalExpense" /></span>
               </div>
               <div class="kv kv-strong">
                 <span class="k">日均余额</span>
-                <span class="v income">{{ row.overview?.balanceAvailable ? formatMoney(row.overview.avgDailyBalance) : '无余额数据' }}</span>
+                <span class="v income">
+                  <MoneyText v-if="row.overview?.balanceAvailable" :value="row.overview.avgDailyBalance" />
+                  <template v-else>无余额数据</template>
+                </span>
               </div>
               <div class="kv kv-strong">
                 <span class="k">最高余额</span>
-                <span class="v">{{ row.overview?.balanceAvailable ? formatMoney(row.overview.maxBalance) + '（' + row.overview.maxBalanceDate + '）' : '无余额数据' }}</span>
+                <span class="v">
+                  <template v-if="row.overview?.balanceAvailable">
+                    <MoneyText :value="row.overview.maxBalance" />（{{ row.overview.maxBalanceDate }}）
+                  </template>
+                  <template v-else>无余额数据</template>
+                </span>
               </div>
               <div class="kv" v-if="row.overview?.balanceAvailable">
                 <span class="k">最高对应</span>
@@ -311,10 +330,10 @@
               <span class="v">
                 <template v-if="row.overview && (row.overview.interestCount > 0 || row.overview.interestExpenseCount > 0)">
                   <template v-if="row.overview.interestCount > 0">
-                    收入 {{ row.overview.interestCount }} 笔 / {{ formatMoney(row.overview.interestTotal) }}
+                    收入 {{ row.overview.interestCount }} 笔 / <MoneyText :value="row.overview.interestTotal" />
                   </template>
                   <template v-if="row.overview.interestExpenseCount > 0">
-                    <span class="expense">　支出 {{ row.overview.interestExpenseCount }} 笔 / {{ formatMoney(row.overview.interestExpenseTotal) }}</span>
+                    <span class="expense">　支出 {{ row.overview.interestExpenseCount }} 笔 / <MoneyText :value="row.overview.interestExpenseTotal" /></span>
                   </template>
                 </template>
                 <template v-else>无利息记录</template>
@@ -350,14 +369,14 @@
                   <td>{{ item.direction || '入' }}</td>
                   <td>{{ item.counterpartyName || '--' }}</td>
                   <td>{{ item.summary || '--' }}</td>
-                  <td class="ta-r income">+{{ formatMoney(item.amount) }}</td>
+                  <td class="ta-r income">+<MoneyText :value="item.amount" /></td>
                 </tr>
                 <tr v-for="item in row.overview.interestExpenses" :key="'expense-' + item.transactionId">
                   <td>{{ item.transDate }}</td>
                   <td>{{ item.direction || '出' }}</td>
                   <td>{{ item.counterpartyName || '--' }}</td>
                   <td>{{ item.summary || '--' }}</td>
-                  <td class="ta-r expense">{{ formatMoney(item.amount) }}</td>
+                  <td class="ta-r expense"><MoneyText :value="item.amount" /></td>
                 </tr>
               </tbody>
             </table>
@@ -372,9 +391,9 @@
       description="请选择户名查看账户概览；往来分析默认统计全部户名"
     ></el-empty>
 
-    <div class="card">
+    <div class="card" :class="{'is-collapsed': isCardCollapsed('cp')}">
         <div class="card-head">
-          <span class="card-title">往来对象</span>
+          <span class="card-title collapse-head" @click="toggleCard('cp')">往来对象</span>
           <span class="card-sub" v-if="counterparties">
             {{ holder ? '当前户名：' + holder : '全部户名（未选择户名）' }} · 往来对象
             {{ counterparties.counterpartyCount }} 个 · 既有收入又有支出 {{ counterparties.dualCount }} 个 ·
@@ -383,11 +402,11 @@
         </div>
 
         <div class="cp-stats" v-if="counterparties">
-          <span class="cp-stat">收入 <b class="income">{{ formatMoney(counterparties.totalIncome) }}</b></span>
-          <span class="cp-stat">支出 <b class="expense">{{ formatMoney(counterparties.totalExpense) }}</b></span>
+          <span class="cp-stat">收入 <b class="income"><MoneyText :value="counterparties.totalIncome" /></b></span>
+          <span class="cp-stat">支出 <b class="expense"><MoneyText :value="counterparties.totalExpense" /></b></span>
           <span class="cp-stat" :class="{ 'cp-warn': selfSharePercent >= 10 }">
             本人账户互转 {{ counterparties.selfTransferCount }} 笔 /
-            {{ formatMoney(counterparties.selfTransferAmount) }}
+            <MoneyText :value="counterparties.selfTransferAmount" />
             <template v-if="selfSharePercent > 0">（占往来总额 {{ selfSharePercent }}%）</template>
           </span>
         </div>
@@ -447,9 +466,9 @@
                   />
                   <span class="card-sub" v-if="cpDetail[row.name].summary">
                     共 {{ cpDetail[row.name].rows.length }} 笔 · 收入
-                    {{ cpDetail[row.name].summary?.incomeCount }} 笔 / {{ formatMoney(cpDetail[row.name].summary?.incomeTotal) }}
+                    {{ cpDetail[row.name].summary?.incomeCount }} 笔 / <MoneyText :value="cpDetail[row.name].summary?.incomeTotal" />
                     · 支出 {{ cpDetail[row.name].summary?.expenseCount }} 笔 /
-                    {{ formatMoney(cpDetail[row.name].summary?.expenseTotal) }}
+                    <MoneyText :value="cpDetail[row.name].summary?.expenseTotal" />
                   </span>
                 </div>
 
@@ -483,7 +502,7 @@
                           {{ item.direction === '入' ? '收入' : '支出' }}
                         </td>
                         <td class="ta-r" :class="item.direction === '入' ? 'income' : 'expense'">
-                          {{ item.amount >= 0 ? '+' : '' }}{{ formatMoney(item.amount) }}
+                          <MoneyText signed :value="item.amount" />
                         </td>
                         <td>
                           {{ item.summary || '--' }}
@@ -550,25 +569,26 @@
                     >重点关注</span>
                   </template>
                 </el-popconfirm>
+                <span class="cp-quick" @click="openTagDialog(row)">标签</span>
               </div>
             </template>
           </el-table-column>
           <el-table-column label="收入" min-width="118" align="right">
             <template #default="{ row }">
-              <div class="income">{{ formatMoney(row.incomeTotal) }}</div>
+              <div class="income"><MoneyText :value="row.incomeTotal" /></div>
               <div class="sub">{{ row.incomeCount }} 笔</div>
             </template>
           </el-table-column>
           <el-table-column label="支出" min-width="118" align="right">
             <template #default="{ row }">
-              <div class="expense">{{ formatMoney(row.expenseTotal) }}</div>
+              <div class="expense"><MoneyText :value="row.expenseTotal" /></div>
               <div class="sub">{{ row.expenseCount }} 笔</div>
             </template>
           </el-table-column>
           <el-table-column label="净额" min-width="108" align="right">
             <template #default="{ row }">
               <span :class="row.netAmount >= 0 ? 'income' : 'expense'">
-                {{ formatMoney(row.netAmount) }}
+                <MoneyText :value="row.netAmount" />
               </span>
             </template>
           </el-table-column>
@@ -582,9 +602,190 @@
         <el-empty v-else-if="!cpLoading" description="暂无同时存在收入与支出的往来对象"></el-empty>
       </div>
 
-      <div class="card" v-loading="kwLoading">
+      <div class="card" v-loading="cashLoading" :class="{'is-collapsed': isCardCollapsed('cash')}">
         <div class="card-head">
-          <span class="card-title">关键词分析</span>
+          <span class="card-title collapse-head" @click="toggleCard('cash')">取现记录</span>
+          <span class="card-sub">
+            {{ holder ? '当前户名：' + holder : '全部户名（未选择户名）' }}
+            <template v-if="cashWithdrawals">
+              · 取现 {{ cashWithdrawals.count }} 笔 /
+              <MoneyText :value="cashWithdrawals.totalAmount" />
+            </template>
+          </span>
+        </div>
+
+        <div class="cp-stats" v-if="cashWithdrawals">
+          <span class="cp-stat">取现笔数 <b>{{ cashWithdrawals.count }}</b></span>
+          <span class="cp-stat">
+            取现总额 <b class="expense"><MoneyText :value="cashWithdrawals.totalAmount" /></b>
+          </span>
+          <span class="cp-stat" v-if="cashWithdrawals.largestAmount > 0">
+            单笔最大 <b><MoneyText :value="cashWithdrawals.largestAmount" /></b>
+          </span>
+          <span class="cp-stat" v-if="cashWithdrawals.startDate">
+            区间 {{ cashWithdrawals.startDate }} ~ {{ cashWithdrawals.endDate }}
+          </span>
+          <span class="cp-stat" v-if="cashWithdrawals.excludedWalletCount > 0">
+            微信/支付宝「提现」排除 {{ cashWithdrawals.excludedWalletCount }} 笔（钱包转回银行卡，非取现）
+          </span>
+        </div>
+
+        <template v-if="cashWithdrawals && cashWithdrawals.items.length">
+          <table class="interest-table cash-table">
+            <colgroup>
+              <col style="width: 96px" />
+              <col style="width: 118px" />
+              <col />
+              <col style="width: 24%" />
+              <col style="width: 18%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th class="ta-r">金额</th>
+                <th>摘要 / 附言</th>
+                <th>账户</th>
+                <th>户名</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in cashPreviewRows" :key="item.id">
+                <td>{{ item.transDate || '--' }}</td>
+                <td class="ta-r expense"><MoneyText :value="item.amount" /></td>
+                <td>{{ item.summary || '--' }}</td>
+                <td>{{ item.bankName || '未知银行' }} {{ item.accountNo }}</td>
+                <td>
+                  {{ item.accountHolder }}
+                  <span
+                    v-if="tagText(customerTags.tagsFor(item.accountHolder))"
+                    class="risk-chip"
+                    :class="tagClass(customerTags.tagsFor(item.accountHolder))"
+                  >{{ tagText(customerTags.tagsFor(item.accountHolder)) }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="cash-foot">
+            <span class="card-sub">
+              共 {{ cashWithdrawals.items.length }} 笔，按日期倒序；取现判定：
+              {{ (cashWithdrawals.keywords || []).join(' / ') }}
+            </span>
+            <el-button
+              v-if="cashWithdrawals.items.length > CASH_PREVIEW_SIZE"
+              text
+              type="primary"
+              size="small"
+              @click="openCashDialog"
+            >
+              查看全部 {{ cashWithdrawals.items.length }} 笔
+            </el-button>
+          </div>
+        </template>
+        <el-empty v-else-if="!cashLoading" description="未识别到取现类交易"></el-empty>
+      </div>
+
+      <div class="card" v-loading="feLoading" :class="{'is-collapsed': isCardCollapsed('fe')}">
+        <div class="card-head">
+          <span class="card-title collapse-head" @click="toggleCard('fe')">高频支出</span>
+          <span class="card-sub">
+            {{ holder ? '当前户名：' + holder : '全部户名（未选择户名）' }}
+            <template v-if="frequentExpenses">
+              · 命中 {{ frequentExpenses.counterpartyCount }} 个对手 / 合计
+              <MoneyText :value="frequentExpenses.matchedExpenseTotal" />
+            </template>
+          </span>
+        </div>
+
+        <div class="fe-filters">
+          <span class="cp-stat">
+            笔数 &gt;
+            <el-input-number
+              v-model="feMinCount"
+              size="small"
+              :min="0"
+              :step="1"
+              :precision="0"
+              controls-position="right"
+              class="fe-num"
+              @change="onFeThresholdChange"
+            />
+          </span>
+          <span class="cp-stat">
+            且 支出金额 &gt;
+            <el-input-number
+              v-model="feMinAmount"
+              size="small"
+              :min="0"
+              :step="500"
+              controls-position="right"
+              class="fe-num fe-num-wide"
+              @change="onFeThresholdChange"
+            />
+          </span>
+          <span class="card-sub">默认 笔数 &gt; 3 且 金额 &gt; 1000，修改后即时生效</span>
+        </div>
+
+        <div class="cp-stats" v-if="frequentExpenses">
+          <span class="cp-stat">
+            支出笔数 <b>{{ frequentExpenses.scannedExpenseCount }}</b>
+          </span>
+          <span class="cp-stat">
+            空户名排除 <b>{{ frequentExpenses.excludedBlankCount }}</b> 笔
+          </span>
+          <span class="cp-stat">
+            同名内部划转剔除 <b>{{ frequentExpenses.excludedSelfTransferCount }}</b> 笔 /
+            <MoneyText :value="frequentExpenses.excludedSelfTransferAmount" />
+          </span>
+        </div>
+
+        <el-table
+          v-if="frequentExpenses && frequentExpenses.items.length"
+          :data="frequentExpenses.items"
+          border
+          size="small"
+          max-height="520"
+          class="table fe-table"
+          @row-click="openFrequentDetail"
+        >
+          <el-table-column label="对手名" min-width="200">
+            <template #default="{ row }">
+              <div class="cp-name">
+                {{ row.displayName }}
+                <RiskTags :tags="counterpartyTags.tagsFor(row.displayName)" />
+              </div>
+              <div class="sub" v-if="row.holderCount > 1">{{ row.holderCount }} 个户名</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="支出笔数" width="100" align="right">
+            <template #default="{ row }">{{ row.expenseCount }}</template>
+          </el-table-column>
+          <el-table-column label="支出金额" min-width="140" align="right">
+            <template #default="{ row }">
+              <div class="expense"><MoneyText :value="row.expenseTotal" /></div>
+              <div class="sub">笔均 <MoneyText :value="row.avgAmount" /></div>
+            </template>
+          </el-table-column>
+          <el-table-column label="最近支出" width="110">
+            <template #default="{ row }">{{ row.lastDate || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="账户数" width="80" align="right">
+            <template #default="{ row }">{{ row.accountCount }}</template>
+          </el-table-column>
+          <el-table-column label="" width="76" align="center">
+            <template #default>
+              <el-button text type="primary" size="small">明细</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty
+          v-else-if="!feLoading"
+          description="没有满足当前阈值的高频支出对手，可调低「笔数 >」或「金额 >」"
+        ></el-empty>
+      </div>
+
+      <div class="card" v-loading="kwLoading" :class="{'is-collapsed': isCardCollapsed('kw')}">
+        <div class="card-head">
+          <span class="card-title collapse-head" @click="toggleCard('kw')">关键词分析</span>
           <span class="card-sub">
             {{ holder ? '当前户名：' + holder : '全部户名（未选择户名）' }}
             <template v-if="keywordAnalysis">· 匹配范围 {{ keywordAnalysis.totalScanned }} 笔（收入/支出）</template>
@@ -602,7 +803,7 @@
               <el-tag size="small" type="info">字段：{{ fieldsLabel(g.fields) }}</el-tag>
               <span class="kw-summary">
                 匹配 <b>{{ g.hitCount }}</b> 笔 · 匹配率 <b>{{ g.hitRate }}%</b> ·
-                合计 <b>{{ formatMoney(g.hitAmount) }}</b>
+                合计 <b><MoneyText :value="g.hitAmount" /></b>
               </span>
             </div>
 
@@ -611,13 +812,13 @@
                 <el-table-column prop="month" label="月份" width="96"></el-table-column>
                 <el-table-column label="收入合计" min-width="120" align="right">
                   <template #default="{ row }">
-                    <span class="income">{{ formatMoney(row.incomeAmount) }}</span>
+                    <span class="income"><MoneyText :value="row.incomeAmount" /></span>
                   </template>
                 </el-table-column>
                 <el-table-column prop="incomeCount" label="笔数" width="64" align="right"></el-table-column>
                 <el-table-column v-for="kw in g.keywordList" :key="kw" :label="kw" min-width="118" align="right">
                   <template #default="{ row }">
-                    <div>{{ formatMoney(keywordMonthAmount(row, kw)) }}</div>
+                    <div><MoneyText :value="keywordMonthAmount(row, kw)" /></div>
                     <div class="sub">{{ keywordMonthCount(row, kw) }} 笔</div>
                   </template>
                 </el-table-column>
@@ -660,7 +861,7 @@
                       {{ row.direction === '入' ? '收入' : '支出' }}
                     </td>
                     <td class="ta-r" :class="row.direction === '入' ? 'income' : 'expense'">
-                      {{ row.amount >= 0 ? '+' : '' }}{{ formatMoney(row.amount) }}
+                      <MoneyText signed :value="row.amount" />
                     </td>
                     <td>
                       <div>{{ row.summary || '--' }}</div>
@@ -789,27 +990,114 @@
         </el-form>
         <template #footer>
           <el-button @click="kwFormVisible = false">取消</el-button>
-          <el-button type="primary" @click="saveKeywordGroup">保存</el-button>
+          <el-button type="primary" :loading="kwSaving" :disabled="kwSaving" @click="saveKeywordGroup">保存</el-button>
         </template>
       </el-dialog>
 
+      <el-dialog v-model="cashDialogVisible" title="取现明细" width="820px">
+        <div class="card-sub cash-dialog-sub">
+          {{ holder ? '当前户名：' + holder : '全部户名' }} · 共
+          {{ cashWithdrawals?.items.length || 0 }} 笔 / 合计
+          <MoneyText :value="cashWithdrawals?.totalAmount || 0" />；含「取现 / 现金支取 / ATM取款 / 提现 /
+          取款」等字样，已排除现金存入、取现手续费与微信/支付宝钱包提现
+        </div>
+        <el-table :data="cashDialogRows" border size="small" max-height="460" class="table">
+          <el-table-column prop="transDate" label="日期" width="100"></el-table-column>
+          <el-table-column label="金额" width="130" align="right">
+            <template #default="{ row }">
+              <span class="expense"><MoneyText :value="row.amount" /></span>
+            </template>
+          </el-table-column>
+          <el-table-column label="摘要 / 附言" min-width="220">
+            <template #default="{ row }">{{ row.summary || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="匹配关键词" width="130">
+            <template #default="{ row }">
+              {{ (row.matchedKeywords || []).join('、') || '--' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="账户" min-width="180">
+            <template #default="{ row }">{{ row.bankName || '未知银行' }} {{ row.accountNo }}</template>
+          </el-table-column>
+          <el-table-column prop="accountHolder" label="户名" min-width="120" show-overflow-tooltip></el-table-column>
+          <el-table-column label="" width="76" align="center">
+            <template #default="{ row }">
+              <el-button text type="primary" size="small" @click="goStatementPage(row.statementId)">
+                查看账单
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div class="kw-pager" v-if="(cashWithdrawals?.items.length || 0) > CASH_PAGE_SIZE">
+          <el-pagination
+            small
+            layout="prev, pager, next"
+            :page-size="CASH_PAGE_SIZE"
+            :total="cashWithdrawals?.items.length || 0"
+            v-model:current-page="cashPage"
+          />
+          <span class="card-sub">按日期倒序，每页 {{ CASH_PAGE_SIZE }} 笔</span>
+        </div>
+      </el-dialog>
+
+      <el-drawer v-model="feDetailVisible" :title="feDetailTitle" size="760px">
+        <div class="cp-filters">
+          <span class="card-sub" v-if="feDetailSummary">
+            该对手全部往来：收入 {{ feDetailSummary.incomeCount }} 笔 /
+            <MoneyText :value="feDetailSummary.incomeTotal" /> · 支出
+            {{ feDetailSummary.expenseCount }} 笔 /
+            <MoneyText :value="feDetailSummary.expenseTotal" />
+          </span>
+          <span class="card-sub">下列仅展示支出笔，按日期倒序</span>
+        </div>
+        <div v-if="feDetailLoading" class="cp-empty">加载中…</div>
+        <el-table v-else-if="feDetailRows.length" :data="feDetailRows" border size="small" max-height="620" class="table">
+          <el-table-column prop="transDate" label="日期" width="100"></el-table-column>
+          <el-table-column label="金额" width="130" align="right">
+            <template #default="{ row }">
+              <span class="expense"><MoneyText :value="row.amount" /></span>
+            </template>
+          </el-table-column>
+          <el-table-column label="摘要 / 备注" min-width="200">
+            <template #default="{ row }">{{ row.summary || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="账户" min-width="180">
+            <template #default="{ row }">{{ row.bankName || '未知银行' }} {{ row.accountNo }}</template>
+          </el-table-column>
+          <el-table-column prop="accountHolder" label="户名" min-width="120" show-overflow-tooltip></el-table-column>
+          <el-table-column label="" width="76" align="center">
+            <template #default="{ row }">
+              <el-button
+                text
+                type="primary"
+                size="small"
+                @click="goStatementById(row.statementId, feDetailSummary?.displayName || '')"
+              >
+                查看账单
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-else class="cp-empty">无支出明细</div>
+      </el-drawer>
+
       <div v-if="analysis" class="analysis-footer">
-        <div class="card">
+        <div class="card" :class="{'is-collapsed': isCardCollapsed('monthly')}">
           <div class="card-head">
-            <span class="card-title">月度收支</span>
+            <span class="card-title collapse-head" @click="toggleCard('monthly')">月度收支</span>
             <span class="card-sub">共 {{ analysis.monthly.length }} 个月</span>
           </div>
           <el-table v-if="!isMobile" :data="analysis.monthly" border size="small" class="table">
             <el-table-column prop="month" label="月份" width="110"></el-table-column>
             <el-table-column label="收入" align="right">
-              <template #default="{ row }"><span class="income">{{ formatMoney(row.income) }}</span></template>
+              <template #default="{ row }"><span class="income"><MoneyText :value="row.income" /></span></template>
             </el-table-column>
             <el-table-column label="支出" align="right">
-              <template #default="{ row }"><span class="expense">{{ formatMoney(row.expense) }}</span></template>
+              <template #default="{ row }"><span class="expense"><MoneyText :value="row.expense" /></span></template>
             </el-table-column>
             <el-table-column label="净额" align="right">
               <template #default="{ row }">
-                <span :class="row.net >= 0 ? 'income' : 'expense'">{{ formatMoney(row.net) }}</span>
+                <span :class="row.net >= 0 ? 'income' : 'expense'"><MoneyText :value="row.net" /></span>
               </template>
             </el-table-column>
             <el-table-column prop="count" label="笔数" width="90" align="right"></el-table-column>
@@ -820,17 +1108,26 @@
                 <span class="ic-title">{{ row.month }}</span>
                 <span class="ic-sub">{{ row.count }} 笔</span>
               </div>
-              <div class="ic-row"><span class="k">收入</span><span class="v income">{{ formatMoney(row.income) }}</span></div>
-              <div class="ic-row"><span class="k">支出</span><span class="v expense">{{ formatMoney(row.expense) }}</span></div>
+              <div class="ic-row"><span class="k">收入</span><span class="v income"><MoneyText :value="row.income" /></span></div>
+              <div class="ic-row"><span class="k">支出</span><span class="v expense"><MoneyText :value="row.expense" /></span></div>
               <div class="ic-row">
                 <span class="k">净额</span>
-                <span class="v" :class="row.net >= 0 ? 'income' : 'expense'">{{ formatMoney(row.net) }}</span>
+                <span class="v" :class="row.net >= 0 ? 'income' : 'expense'"><MoneyText :value="row.net" /></span>
               </div>
             </div>
             <el-empty v-if="analysis.monthly.length === 0" description="暂无月度数据"></el-empty>
           </div>
         </div>
       </div>
+
+    <RiskTagDialog
+      v-model="tagDialogVisible"
+      :subject-type="tagDialogType"
+      :subject-key="tagDialogKey"
+      :current-tags="counterpartyTags.tagsFor(tagDialogKey)"
+      :can-manage="canTagBlacklist"
+      @changed="onTagDialogChanged"
+    />
   </div>
 </template>
 
@@ -842,8 +1139,10 @@ import {Refresh, Search} from '@element-plus/icons-vue';
 import {
   createKeywordGroup,
   deleteKeywordGroup,
+  getCashWithdrawals,
   getCounterparties,
   getCounterpartyDetail,
+  getFrequentExpenses,
   getHolderAnalysis,
   getKeywordAnalysis,
   getRiskAlerts,
@@ -852,13 +1151,16 @@ import {
   setKeywordGroupEnabled,
   updateKeywordGroup
 } from '../api/bankStatement';
+import {useCardCollapse} from '../composables/useCardCollapse';
 import {useIsMobile} from '../composables/useIsMobile';
 import {useRiskTags} from '../composables/useRiskTags';
 import type {RiskTagItem} from '../composables/useRiskTags';
 import type {RiskAlertSummary} from '../api/bankStatement';
 import {linkRiskTag, unlinkRiskTag} from '../api/risk';
 import RiskTags from '../components/RiskTags.vue';
+import RiskTagDialog from '../components/RiskTagDialog.vue';
 import RiskAlertPanel from '../components/RiskAlertPanel.vue';
+import MoneyText from '../components/MoneyText.vue';
 import {useBasicStore} from '../store/basic';
 
 interface AccountHolderOption {
@@ -999,6 +1301,8 @@ interface CounterpartyTxn {
 }
 
 interface CounterpartyDetailSummary {
+  name: string;
+  displayName: string;
   incomeCount: number;
   incomeTotal: number;
   expenseCount: number;
@@ -1013,6 +1317,56 @@ interface CpDetailState {
   loading: boolean;
   rows: CounterpartyTxn[];
   summary: CounterpartyDetailSummary | null;
+}
+
+interface CashWithdrawalItem {
+  id: number;
+  statementId: number;
+  transDate: string;
+  amount: number;
+  summary: string;
+  matchedKeywords: string[];
+  bankName: string;
+  accountNo: string;
+  accountHolder: string;
+}
+
+interface CashWithdrawalAnalysis {
+  accountHolder: string;
+  count: number;
+  totalAmount: number;
+  largestAmount: number;
+  startDate: string | null;
+  endDate: string | null;
+  /** 第三方钱包账单中「提现」（钱包转回银行卡）被排除的笔数 */
+  excludedWalletCount: number;
+  keywords: string[];
+  items: CashWithdrawalItem[];
+}
+
+interface FrequentExpenseRow {
+  name: string;
+  displayName: string;
+  expenseCount: number;
+  expenseTotal: number;
+  avgAmount: number;
+  lastDate: string | null;
+  accountCount: number;
+  holderCount: number;
+}
+
+interface FrequentExpenseAnalysis {
+  accountHolder: string;
+  minCount: number;
+  minAmount: number;
+  counterpartyCount: number;
+  scannedCounterpartyCount: number;
+  scannedExpenseCount: number;
+  excludedBlankCount: number;
+  excludedSelfTransferCount: number;
+  excludedSelfTransferAmount: number;
+  matchedExpenseTotal: number;
+  items: FrequentExpenseRow[];
 }
 
 interface KeywordStat {
@@ -1084,6 +1438,10 @@ let holdersController: AbortController | null = null;
 let holderAnalysisController: AbortController | null = null;
 let counterpartiesController: AbortController | null = null;
 let keywordController: AbortController | null = null;
+let cashController: AbortController | null = null;
+let feController: AbortController | null = null;
+let feDetailController: AbortController | null = null;
+let feThresholdTimer: ReturnType<typeof setTimeout> | null = null;
 let riskAlertsController: AbortController | null = null;
 const cpDetailControllers = new Map<string, AbortController>();
 let holderChangeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1119,6 +1477,9 @@ const overviewCard = ref<HTMLElement | null>(null);
 const overviewTableAllowed = ref(false);
 let overviewObserver: ResizeObserver | null = null;
 
+// ========== 卡片折叠（状态存本地，重进页面保留；沿用原有 key） ==========
+const {isCardCollapsed, toggleCard} = useCardCollapse('BANK_ANALYSIS_COLLAPSED_CARDS');
+
 onMounted(() => {
   const el = overviewCard.value;
   if (!el) return;
@@ -1136,10 +1497,14 @@ onUnmounted(() => {
   overviewObserver?.disconnect();
   overviewObserver = null;
   if (holderChangeTimer) clearTimeout(holderChangeTimer);
+  if (feThresholdTimer) clearTimeout(feThresholdTimer);
   holdersController?.abort();
   holderAnalysisController?.abort();
   counterpartiesController?.abort();
   keywordController?.abort();
+  cashController?.abort();
+  feController?.abort();
+  feDetailController?.abort();
   riskAlertsController?.abort();
   for (const controller of cpDetailControllers.values()) controller.abort();
   cpDetailControllers.clear();
@@ -1158,11 +1523,7 @@ const sortedAccounts = computed(() => {
   });
 });
 
-const formatMoney = (value: any) =>
-  Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-
-const moneyOrDash = (value: any) =>
-  value === null || value === undefined ? '—' : formatMoney(value);
+const hasMoney = (value: any) => value !== null && value !== undefined;
 
 // 卡片模式下展开逐笔结息明细的账户
 const expandedInterest = reactive(new Set<number>());
@@ -1296,6 +1657,143 @@ const goStatementById = (statementId: number, counterpartyName: string) => {
   router.push({path: `/bank-statements/${statementId}/transactions`, query: {keyword: counterpartyName}});
 };
 
+/** 打开流水单明细（不带关键词过滤） */
+const goStatementPage = (statementId: number) => {
+  router.push(`/bank-statements/${statementId}/transactions`);
+};
+
+// ========== 取现记录 ==========
+/** 取现卡片默认展示条数，超出后提供「查看全部」分页弹窗 */
+const CASH_PREVIEW_SIZE = 8;
+const CASH_PAGE_SIZE = 10;
+const cashWithdrawals = ref<CashWithdrawalAnalysis | null>(null);
+const cashLoading = ref(false);
+const cashDialogVisible = ref(false);
+const cashPage = ref(1);
+
+const cashPreviewRows = computed(() => (cashWithdrawals.value?.items || []).slice(0, CASH_PREVIEW_SIZE));
+const cashDialogRows = computed(() => {
+  const items = cashWithdrawals.value?.items || [];
+  const start = (cashPage.value - 1) * CASH_PAGE_SIZE;
+  return items.slice(start, start + CASH_PAGE_SIZE);
+});
+
+const openCashDialog = () => {
+  cashPage.value = 1;
+  cashDialogVisible.value = true;
+};
+
+const loadCashWithdrawals = () => {
+  cashController?.abort();
+  const controller = new AbortController();
+  cashController = controller;
+  cashLoading.value = true;
+  withOneRetry(() => getCashWithdrawals(holder.value || undefined, {signal: controller.signal, silent: true}))
+    .then((res) => {
+      if (cashController !== controller) return;
+      cashWithdrawals.value = res.data || null;
+      customerTags.load((res.data?.items || []).map((item: CashWithdrawalItem) => item.accountHolder));
+    })
+    .catch((err: any) => {
+      if (!isCanceled(err) && cashController === controller) {
+        ElMessage.error('取现记录加载失败，请重试');
+      }
+    })
+    .finally(() => {
+      if (cashController === controller) {
+        cashLoading.value = false;
+        cashController = null;
+      }
+    });
+};
+
+// ========== 交易对手高频支出 ==========
+/** 阈值默认值：笔数 > 3 且 支出金额 > 1000，可通过接口参数覆盖 */
+const DEFAULT_FE_MIN_COUNT = 3;
+const DEFAULT_FE_MIN_AMOUNT = 1000;
+const feMinCount = ref(DEFAULT_FE_MIN_COUNT);
+const feMinAmount = ref(DEFAULT_FE_MIN_AMOUNT);
+const frequentExpenses = ref<FrequentExpenseAnalysis | null>(null);
+const feLoading = ref(false);
+const feDetailVisible = ref(false);
+const feDetailLoading = ref(false);
+const feDetailTitle = ref('');
+const feDetailRows = ref<CounterpartyTxn[]>([]);
+const feDetailSummary = ref<CounterpartyDetailSummary | null>(null);
+
+const loadFrequentExpenses = () => {
+  feController?.abort();
+  const controller = new AbortController();
+  feController = controller;
+  feLoading.value = true;
+  withOneRetry(() => getFrequentExpenses({
+    accountHolder: holder.value || undefined,
+    minCount: feMinCount.value,
+    minAmount: feMinAmount.value
+  }, {signal: controller.signal, silent: true}))
+    .then((res) => {
+      if (feController !== controller) return;
+      frequentExpenses.value = res.data || null;
+      counterpartyTags.load((res.data?.items || []).map((row: FrequentExpenseRow) => row.displayName));
+    })
+    .catch((err: any) => {
+      if (!isCanceled(err) && feController === controller) {
+        ElMessage.error('高频支出加载失败，请重试');
+      }
+    })
+    .finally(() => {
+      if (feController === controller) {
+        feLoading.value = false;
+        feController = null;
+      }
+    });
+};
+
+/** 阈值调整后防抖刷新，避免连续输入触发多次请求 */
+const onFeThresholdChange = () => {
+  if (feThresholdTimer) clearTimeout(feThresholdTimer);
+  feThresholdTimer = setTimeout(() => {
+    feThresholdTimer = null;
+    loadFrequentExpenses();
+  }, 400);
+};
+
+/** 点击对手行：拉取该对手逐笔明细，只展示支出笔 */
+const openFrequentDetail = (row: FrequentExpenseRow) => {
+  feDetailVisible.value = true;
+  feDetailTitle.value = `${row.displayName} · 支出明细`;
+  feDetailRows.value = [];
+  feDetailSummary.value = null;
+  feDetailLoading.value = true;
+  feDetailController?.abort();
+  const controller = new AbortController();
+  feDetailController = controller;
+  withOneRetry(() => getCounterpartyDetail({
+    name: row.name,
+    accountHolder: holder.value || undefined
+  }, {signal: controller.signal, silent: true}))
+    .then((res) => {
+      if (feDetailController !== controller) return;
+      const items: CounterpartyTxn[] = res.data?.items || [];
+      feDetailRows.value = items
+        .filter((item) => item.direction === '出')
+        .sort((a, b) => String(b.transDate || '').localeCompare(String(a.transDate || '')));
+      feDetailSummary.value = res.data || null;
+      customerTags.load(items.map((item) => item.accountHolder));
+    })
+    .catch((err: any) => {
+      if (!isCanceled(err) && feDetailController === controller) {
+        ElMessage.error('对手支出明细加载失败，请重试');
+      }
+    })
+    .finally(() => {
+      if (feDetailController === controller) {
+        feDetailLoading.value = false;
+        feDetailController = null;
+      }
+    });
+};
+
 // ========== 关键词分析 ==========
 const KW_PAGE_SIZE = 10;
 const keywordAnalysis = ref<KeywordAnalysisResult | null>(null);
@@ -1304,6 +1802,7 @@ const kwLoading = ref(false);
 const kwPage = reactive<Partial<Record<number, number>>>({});
 const kwConfigVisible = ref(false);
 const kwFormVisible = ref(false);
+const kwSaving = ref(false);
 const kwForm = reactive({
   id: null as number | null,
   name: '',
@@ -1314,7 +1813,29 @@ const kwForm = reactive({
   remark: ''
 });
 
-const splitKeywords = (value: string) => (value || '').split(/[,，;；\s]+/).filter(Boolean);
+const splitKeywords = (value: string) => Array.from(
+  new Set((value || '').split(/[,，;；\s]+/).filter(Boolean))
+);
+
+/** 同一分组内容的判定键：分组名 + 关键词集合（顺序无关）+ 字段 + 方向 */
+const keywordGroupContentKey = (row: KeywordGroupConfig) => [
+  (row.name || '').trim(),
+  splitKeywords(row.keywords || '').sort().join(','),
+  splitKeywords(row.fields || '').sort().join(','),
+  (row.direction || '').trim()
+].join('|');
+
+/** 同一内容只保留一条：优先启用，其次最早创建，避免接口返回重复行时页面重复展示 */
+const dedupeKeywordGroups = (rows: KeywordGroupConfig[]) => {
+  const kept = new Map<string, KeywordGroupConfig>();
+  [...rows]
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.id - b.id)
+    .forEach((row) => {
+      const key = keywordGroupContentKey(row);
+      if (!kept.has(key)) kept.set(key, row);
+    });
+  return Array.from(kept.values()).sort((a, b) => a.id - b.id);
+};
 const directionLabel = (direction: string) =>
   direction === 'IN' ? '仅收入' : direction === 'OUT' ? '仅支出' : '全部';
 const fieldsLabel = (fields: string) =>
@@ -1366,7 +1887,7 @@ const keywordMonthCount = (row: KeywordMonthRow, keyword: string) =>
 
 const loadKeywordGroups = () => {
   listKeywordGroups().then((res) => {
-    keywordGroups.value = res.data || [];
+    keywordGroups.value = dedupeKeywordGroups(res.data || []);
   });
 };
 
@@ -1387,6 +1908,9 @@ const openGroupForm = (row: KeywordGroupConfig | null) => {
 };
 
 const saveKeywordGroup = () => {
+  if (kwSaving.value) {
+    return;
+  }
   if (!kwForm.name.trim()) {
     ElMessage.warning('请填写分组名称');
     return;
@@ -1408,11 +1932,14 @@ const saveKeywordGroup = () => {
     remark: kwForm.remark
   };
   const request = kwForm.id ? updateKeywordGroup(kwForm.id, payload) : createKeywordGroup(payload);
+  kwSaving.value = true;
   request.then(() => {
     ElMessage.success('保存成功');
     kwFormVisible.value = false;
     loadKeywordGroups();
     loadKeywordAnalysis();
+  }).finally(() => {
+    kwSaving.value = false;
   });
 };
 
@@ -1454,6 +1981,8 @@ const loadHolders = () => {
       }
       loadCounterparties();
       loadKeywordAnalysis();
+      loadCashWithdrawals();
+      loadFrequentExpenses();
       loadRiskAlerts();
     })
     .catch((err: any) => {
@@ -1544,6 +2073,24 @@ const toggleTag = (row: CounterpartyRow, code: string) => {
     });
 };
 
+/** 标签弹窗：支持预置与自定义标签的选择/新建 */
+const tagDialogVisible = ref(false);
+const tagDialogType = ref<'COUNTERPARTY' | 'CUSTOMER'>('COUNTERPARTY');
+const tagDialogKey = ref('');
+
+const openTagDialog = (row: CounterpartyRow) => {
+  tagDialogType.value = 'COUNTERPARTY';
+  tagDialogKey.value = row.displayName;
+  tagDialogVisible.value = true;
+};
+
+/** 打标结果回写：重新取该对手的标签，保证行内 RiskTags 与风险警示同步刷新 */
+const onTagDialogChanged = () => {
+  counterpartyTags.refresh([tagDialogKey.value]).then(() => {
+    loadRiskAlerts();
+  });
+};
+
 const loadAnalysis = () => {
   holderAnalysisController?.abort();
   if (!holder.value) {
@@ -1596,6 +2143,8 @@ const onHolderChange = () => {
     loadAnalysis();
     loadCounterparties();
     loadKeywordAnalysis();
+    loadCashWithdrawals();
+    loadFrequentExpenses();
     loadRiskAlerts();
   }, 300);
 };
@@ -1696,6 +2245,8 @@ onMounted(loadHolders);
   font-size: 12px;
   color: #909399;
 }
+
+/* 卡片折叠样式见全局 src/assets/css/main.css */
 
 .table {
   width: 100%;
@@ -2109,6 +2660,61 @@ onMounted(loadHolders);
 .cp-detail-table td,
 .cp-detail-table th {
   padding: 3px 6px;
+}
+
+/* ========== 取现记录 / 高频支出 ========== */
+.cash-table {
+  margin-top: 0;
+  font-size: 13px;
+}
+
+.cash-table td,
+.cash-table th {
+  padding: 3px 6px;
+}
+
+.cash-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.cash-dialog-sub {
+  display: block;
+  margin-bottom: 8px;
+  line-height: 1.6;
+}
+
+.fe-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #606266;
+}
+
+.fe-num {
+  width: 100px;
+}
+
+.fe-num-wide {
+  width: 130px;
+}
+
+.fe-table {
+  font-size: 13px;
+}
+
+.fe-table :deep(.el-table__row) {
+  cursor: pointer;
+}
+
+.fe-table :deep(.el-table__cell) {
+  padding: 3px 0;
 }
 
 /* ========== 关键词分析 ========== */

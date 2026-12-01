@@ -767,6 +767,323 @@ public class BankStatementController {
   }
 
   /**
+   * 取现关键词（小写匹配）：命中摘要/用途/附言/备注任一字段即视为取现类交易。
+   */
+  private static final List<String> CASH_WITHDRAW_KEYWORDS = List.of(
+    "现金支取", "支取现金", "柜面取款", "atm取款", "atm取现", "atm取钱", "现金取款",
+    "取现", "取款", "提现", "现支", "卡取");
+
+  /**
+   * 现金存入类关键词：不视为取现。
+   */
+  private static final List<String> CASH_DEPOSIT_KEYWORDS = List.of("存入", "存款", "存现", "存钞");
+
+  /**
+   * 费用类关键词：取现手续费等单独扣费记录不计入取现笔数与金额。
+   */
+  private static final List<String> CASH_FEE_KEYWORDS = List.of("手续费", "服务费", "工本费", "扣费");
+
+  /**
+   * 第三方钱包关键词：银行流水摘要里的「微信零钱提现」等是银行卡与钱包之间的划转，不是取现。
+   */
+  private static final List<String> CASH_WALLET_KEYWORDS = List.of("零钱提现", "微信", "支付宝", "财付通", "余额宝");
+
+  /**
+   * 取现记录：从流水中识别取现类支出，统计笔数、金额并列出逐笔明细。
+   *
+   * <p>判定口径：
+   * <ul>
+   *   <li>方向必须为支出；入账的「提现」（如零钱提现到卡）不计入</li>
+   *   <li>摘要 / 用途 / 附言 / 备注命中取现关键词（取现、现金支取、ATM取款、提现、取款等）</li>
+   *   <li>含现金存入字样（存入/存款/存现/存钞）的记录不计入</li>
+   *   <li>含手续费/服务费等费用字样的记录不计入，避免把取现手续费算成取现</li>
+   *   <li>微信支付/支付宝等第三方钱包账单不计入：其「提现」是钱包余额转回银行卡，不是银行取现</li>
+   * </ul>
+   *
+   * @param accountHolder 可选，按户名收窄；不传则统计全部可见流水
+   */
+  @GetMapping("/cash-withdrawals")
+  @RequiresPermissions("bankStatement:analysis")
+  public ResponseEntity<CashWithdrawalAnalysis> cashWithdrawals(
+    @RequestParam(value = "accountHolder", required = false) String accountHolder) {
+    String holder = accountHolder == null ? "" : accountHolder.trim();
+    List<Long> visibleIds = visibleStatementIds(currentUserId());
+    if (visibleIds.isEmpty()) {
+      return ResponseEntity.ok(emptyCashWithdrawal(holder));
+    }
+    Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
+    List<BankStatement> statements = bankStatementRepository.findAll(statementSpec);
+    if (!holder.isEmpty()) {
+      String holderKey = normalizeCounterpartyName(holder);
+      statements = statements.stream()
+        .filter(s -> holderKey.equals(normalizeCounterpartyName(s.getAccountHolder())))
+        .toList();
+    }
+    if (statements.isEmpty()) {
+      return ResponseEntity.ok(emptyCashWithdrawal(holder));
+    }
+
+    Map<Long, BankStatement> statementById = new HashMap<>();
+    for (BankStatement s : statements) {
+      statementById.put(s.getId(), s);
+    }
+    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(
+      statements.stream().map(BankStatement::getId).toList());
+
+    List<CashWithdrawalItem> items = new ArrayList<>();
+    BigDecimal totalAmount = BigDecimal.ZERO;
+    BigDecimal largestAmount = BigDecimal.ZERO;
+    LocalDate startDate = null;
+    LocalDate endDate = null;
+    long excludedWalletCount = 0;
+    for (TxnLite t : txns) {
+      String direction = t.direction();
+      boolean outgoing = "出".equals(direction)
+        || (direction == null && nz(t.amount()).signum() < 0);
+      if (!outgoing || "其他".equals(direction)) {
+        continue;
+      }
+      String text = cashText(t);
+      if (containsAny(text, CASH_DEPOSIT_KEYWORDS) || containsAny(text, CASH_FEE_KEYWORDS)) {
+        continue;
+      }
+      List<String> matched = matchedKeywords(text, CASH_WITHDRAW_KEYWORDS);
+      if (matched.isEmpty()) {
+        continue;
+      }
+      // 钱包类「提现」：微信零钱提现/支付宝提现等属于钱包与银行卡之间的划转，不是取现
+      if (containsAny(text, CASH_WALLET_KEYWORDS)) {
+        excludedWalletCount++;
+        continue;
+      }
+      BankStatement statement = statementById.get(t.statementId());
+      if (statement == null) {
+        continue;
+      }
+      if (isThirdPartyWallet(statement)) {
+        excludedWalletCount++;
+        continue;
+      }
+      BigDecimal amount = nz(t.amount()).abs();
+      totalAmount = totalAmount.add(amount);
+      if (amount.compareTo(largestAmount) > 0) {
+        largestAmount = amount;
+      }
+      if (t.transDate() != null) {
+        if (startDate == null || t.transDate().isBefore(startDate)) {
+          startDate = t.transDate();
+        }
+        if (endDate == null || t.transDate().isAfter(endDate)) {
+          endDate = t.transDate();
+        }
+      }
+      items.add(new CashWithdrawalItem(t.id(), statement.getId(), t.transDate(), amount,
+        firstNonBlank(t.summary(), t.purpose(), t.postscript(), t.remark()),
+        matched, statement.getBankName(), statement.getAccountNo(), statement.getAccountHolder()));
+    }
+    items.sort(Comparator.comparing(CashWithdrawalItem::transDate,
+        Comparator.nullsLast(Comparator.reverseOrder()))
+      .thenComparing(CashWithdrawalItem::id, Comparator.reverseOrder()));
+
+    return ResponseEntity.ok(new CashWithdrawalAnalysis(holder, items.size(), totalAmount,
+      largestAmount, startDate, endDate, excludedWalletCount, CASH_WITHDRAW_KEYWORDS, items));
+  }
+
+  /**
+   * 是否为微信支付/支付宝等第三方钱包账单（其「提现」为钱包转出到银行卡，不是银行取现）。
+   */
+  private static boolean isThirdPartyWallet(BankStatement statement) {
+    String code = statement.getBankCode() == null ? "" : statement.getBankCode().toUpperCase(Locale.ROOT);
+    if ("WECHAT".equals(code) || "ALIPAY".equals(code)) {
+      return true;
+    }
+    String name = statement.getBankName() == null ? "" : statement.getBankName();
+    return name.contains("微信") || name.contains("支付宝");
+  }
+
+  /**
+   * 交易对手高频支出：按对方户名聚合支出笔数与金额，筛选「笔数 &gt; minCount 且 金额 &gt; minAmount」的对手。
+   *
+   * <p>剔除口径与户名分析一致：对方户名为本流水户名，或对方账号属于同一客户的可见账户（同名内部划转）
+   * 不计入支出统计；对方户名为空的记录单独计数。
+   *
+   * @param accountHolder 可选，按户名收窄；不传则统计全部可见流水
+   * @param minCount      笔数阈值（不含），默认 3，即笔数 &gt; 3
+   * @param minAmount     金额阈值（不含，元），默认 1000，即支出金额 &gt; 1000
+   */
+  @GetMapping("/frequent-expenses")
+  @RequiresPermissions("bankStatement:analysis")
+  public ResponseEntity<FrequentExpenseAnalysis> frequentExpenses(
+    @RequestParam(value = "accountHolder", required = false) String accountHolder,
+    @RequestParam(value = "minCount", defaultValue = "3") int minCount,
+    @RequestParam(value = "minAmount", defaultValue = "1000") BigDecimal minAmount) {
+    int effectiveMinCount = Math.max(minCount, 0);
+    BigDecimal effectiveMinAmount = minAmount == null || minAmount.signum() < 0
+      ? BigDecimal.ZERO : minAmount;
+    String holder = accountHolder == null ? "" : accountHolder.trim();
+    List<Long> visibleIds = visibleStatementIds(currentUserId());
+    if (visibleIds.isEmpty()) {
+      return ResponseEntity.ok(emptyFrequentExpense(holder, effectiveMinCount, effectiveMinAmount));
+    }
+
+    Specification<BankStatement> statementSpec = (root, query, cb) -> root.get("id").in(visibleIds);
+    List<BankStatement> allStatements = bankStatementRepository.findAll(statementSpec);
+    // 账号 -> 客户：识别自有账户互转需要全量可见账户，避免跨户名时漏剔
+    Map<String, String> accountOwner = new HashMap<>();
+    for (BankStatement s : allStatements) {
+      String accountNo = digitsOnly(s.getAccountNo());
+      if (!accountNo.isEmpty()) {
+        accountOwner.put(accountNo, normalizeCounterpartyName(s.getAccountHolder()));
+      }
+    }
+    List<BankStatement> statements = allStatements;
+    if (!holder.isEmpty()) {
+      String holderKey = normalizeCounterpartyName(holder);
+      statements = allStatements.stream()
+        .filter(s -> holderKey.equals(normalizeCounterpartyName(s.getAccountHolder())))
+        .toList();
+    }
+    if (statements.isEmpty()) {
+      return ResponseEntity.ok(emptyFrequentExpense(holder, effectiveMinCount, effectiveMinAmount));
+    }
+    Map<Long, BankStatement> statementById = new HashMap<>();
+    for (BankStatement s : statements) {
+      statementById.put(s.getId(), s);
+    }
+    List<TxnLite> txns = transactionLiteQueryService.findByStatementIds(
+      statements.stream().map(BankStatement::getId).toList());
+
+    Map<String, FreqAgg> groups = new HashMap<>();
+    long scannedExpenseCount = 0;
+    long excludedBlankCount = 0;
+    long excludedSelfTransferCount = 0;
+    BigDecimal excludedSelfTransferAmount = BigDecimal.ZERO;
+    for (TxnLite t : txns) {
+      if (!"出".equals(t.direction())) {
+        continue;
+      }
+      scannedExpenseCount++;
+      String key = normalizeCounterpartyName(t.counterpartyName());
+      if (key.isEmpty()) {
+        excludedBlankCount++;
+        continue;
+      }
+      BankStatement statement = statementById.get(t.statementId());
+      if (statement == null) {
+        continue;
+      }
+      BigDecimal amount = nz(t.amount()).abs();
+      String ownHolder = normalizeCounterpartyName(statement.getAccountHolder());
+      if (isSelfTransfer(t, key, ownHolder, accountOwner)) {
+        excludedSelfTransferCount++;
+        excludedSelfTransferAmount = excludedSelfTransferAmount.add(amount);
+        continue;
+      }
+      FreqAgg agg = groups.computeIfAbsent(key, k -> new FreqAgg());
+      if (agg.displayName == null) {
+        agg.displayName = displayCounterpartyName(t.counterpartyName());
+      }
+      agg.expenseCount++;
+      agg.expenseTotal = agg.expenseTotal.add(amount);
+      agg.statementIds.add(statement.getId());
+      if (statement.getAccountHolder() != null && !statement.getAccountHolder().isBlank()) {
+        agg.holders.add(statement.getAccountHolder().trim());
+      }
+      if (t.transDate() != null && (agg.lastDate == null || t.transDate().isAfter(agg.lastDate))) {
+        agg.lastDate = t.transDate();
+      }
+    }
+
+    List<FrequentExpenseRow> rows = new ArrayList<>();
+    BigDecimal matchedExpenseTotal = BigDecimal.ZERO;
+    for (Map.Entry<String, FreqAgg> entry : groups.entrySet()) {
+      FreqAgg agg = entry.getValue();
+      if (agg.expenseCount <= effectiveMinCount
+        || agg.expenseTotal.compareTo(effectiveMinAmount) <= 0) {
+        continue;
+      }
+      BigDecimal avgAmount = agg.expenseTotal.divide(BigDecimal.valueOf(agg.expenseCount),
+        2, RoundingMode.HALF_UP);
+      rows.add(new FrequentExpenseRow(entry.getKey(), agg.displayName, agg.expenseCount,
+        agg.expenseTotal, avgAmount, agg.lastDate, agg.statementIds.size(), agg.holders.size()));
+      matchedExpenseTotal = matchedExpenseTotal.add(agg.expenseTotal);
+    }
+    rows.sort(Comparator.comparing(FrequentExpenseRow::expenseTotal).reversed()
+      .thenComparing(FrequentExpenseRow::name));
+
+    return ResponseEntity.ok(new FrequentExpenseAnalysis(holder, effectiveMinCount,
+      effectiveMinAmount, rows.size(), groups.size(), scannedExpenseCount,
+      excludedBlankCount, excludedSelfTransferCount, excludedSelfTransferAmount,
+      matchedExpenseTotal, rows));
+  }
+
+  private static CashWithdrawalAnalysis emptyCashWithdrawal(String holder) {
+    return new CashWithdrawalAnalysis(holder, 0, BigDecimal.ZERO, BigDecimal.ZERO,
+      null, null, 0, CASH_WITHDRAW_KEYWORDS, List.of());
+  }
+
+  private static FrequentExpenseAnalysis emptyFrequentExpense(String holder, int minCount,
+                                                              BigDecimal minAmount) {
+    return new FrequentExpenseAnalysis(holder, minCount, minAmount, 0, 0, 0, 0, 0,
+      BigDecimal.ZERO, BigDecimal.ZERO, List.of());
+  }
+
+  /**
+   * 取现判定文本：摘要、用途、附言、备注合并后转小写。
+   */
+  private static String cashText(TxnLite t) {
+    StringBuilder sb = new StringBuilder();
+    for (String value : new String[]{t.summary(), t.purpose(), t.postscript(), t.remark()}) {
+      if (value != null && !value.isBlank()) {
+        sb.append(value).append(' ');
+      }
+    }
+    return sb.toString().toLowerCase(Locale.ROOT);
+  }
+
+  private static boolean containsAny(String text, List<String> keywords) {
+    for (String keyword : keywords) {
+      if (text.contains(keyword)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 命中的关键词：去掉被更长命中词包含的短词（如「ATM取款」命中时不再重复返回「取款」），
+   * 并把 atm 显示为大写。
+   */
+  private static List<String> matchedKeywords(String text, List<String> keywords) {
+    List<String> matched = new ArrayList<>();
+    for (String keyword : keywords) {
+      if (!text.contains(keyword)) {
+        continue;
+      }
+      boolean covered = false;
+      for (String other : keywords) {
+        if (other.length() > keyword.length() && other.contains(keyword) && text.contains(other)) {
+          covered = true;
+          break;
+        }
+      }
+      if (!covered) {
+        matched.add(keyword.replace("atm", "ATM"));
+      }
+    }
+    return matched;
+  }
+
+  private static String firstNonBlank(String... values) {
+    for (String value : values) {
+      if (value != null && !value.isBlank()) {
+        return value.trim();
+      }
+    }
+    return "";
+  }
+
+  /**
    * 对手户名清洗：去掉所有空白（含全角空格），英文转小写；不做近似合并。
    */
   private static String normalizeCounterpartyName(String raw) {
@@ -822,6 +1139,18 @@ public class BankStatementController {
     }
     String owner = accountOwner.get(cpAccount);
     return owner != null && owner.equals(ownHolder);
+  }
+
+  /**
+   * 高频支出手累积加器。
+   */
+  private static final class FreqAgg {
+    private String displayName;
+    private int expenseCount;
+    private BigDecimal expenseTotal = BigDecimal.ZERO;
+    private LocalDate lastDate;
+    private final Set<Long> statementIds = new HashSet<>();
+    private final Set<String> holders = new HashSet<>();
   }
 
   /**
@@ -1270,6 +1599,58 @@ public class BankStatementController {
   public record CounterpartyTxn(Long id, Long statementId, LocalDate transDate, String direction,
                                 BigDecimal amount, String summary, String bankName,
                                 String accountNo, String accountHolder, boolean selfTransfer) {
+  }
+
+  /**
+   * 取现记录统计结果。
+   *
+   * @param count        取现笔数
+   * @param totalAmount  取现总额
+   * @param largestAmount 单笔最大取现额
+   * @param excludedWalletCount 第三方钱包账单中「提现」被排除的笔数（非银行取现）
+   * @param keywords     取现判定关键词（便于前端展示口径）
+   * @param items        取现明细（按日期倒序）
+   */
+  public record CashWithdrawalAnalysis(String accountHolder, long count, BigDecimal totalAmount,
+                                       BigDecimal largestAmount, LocalDate startDate,
+                                       LocalDate endDate, long excludedWalletCount,
+                                       List<String> keywords,
+                                       List<CashWithdrawalItem> items) {
+  }
+
+  public record CashWithdrawalItem(Long id, Long statementId, LocalDate transDate,
+                                   BigDecimal amount, String summary,
+                                   List<String> matchedKeywords, String bankName,
+                                   String accountNo, String accountHolder) {
+  }
+
+  /**
+   * 交易对手高频支出统计结果。
+   *
+   * @param minCount                    生效的笔数阈值（不含）
+   * @param minAmount                   生效的金额阈值（不含）
+   * @param counterpartyCount           命中阈值的对手数
+   * @param scannedCounterpartyCount    参与聚合的对手数（未套阈值）
+   * @param scannedExpenseCount         范围内的支出笔数（含被剔除的空户名/同名内部划转）
+   * @param excludedBlankCount          对方户名为空、未参与聚合的笔数
+   * @param excludedSelfTransferCount   同名内部划转剔除笔数
+   * @param excludedSelfTransferAmount  同名内部划转剔除金额
+   * @param matchedExpenseTotal         命中对手的支出金额合计
+   * @param items                       对手明细，按支出金额降序
+   */
+  public record FrequentExpenseAnalysis(String accountHolder, int minCount,
+                                        BigDecimal minAmount, int counterpartyCount,
+                                        long scannedCounterpartyCount, long scannedExpenseCount,
+                                        long excludedBlankCount,
+                                        long excludedSelfTransferCount,
+                                        BigDecimal excludedSelfTransferAmount,
+                                        BigDecimal matchedExpenseTotal,
+                                        List<FrequentExpenseRow> items) {
+  }
+
+  public record FrequentExpenseRow(String name, String displayName, int expenseCount,
+                                   BigDecimal expenseTotal, BigDecimal avgAmount,
+                                   LocalDate lastDate, int accountCount, int holderCount) {
   }
 
   /**

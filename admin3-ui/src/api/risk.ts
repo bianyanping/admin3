@@ -52,6 +52,62 @@ export function listRiskTags(subjectType?: string) {
   });
 }
 
+// 新建自定义标签（对手/客户共用，重名由后端校验；color/description 不传时后端自动分配颜色）
+export function createRiskTag(data: {
+  subjectType: string;
+  name: string;
+  color?: string;
+  description?: string;
+}) {
+  return request({
+    url: `${BASE_URI}/risk/tags`,
+    method: 'post',
+    data
+  });
+}
+
+// 修改自定义标签（仅 builtin=false 可改，重名由后端校验）
+export function updateRiskTag(id: number, data: {name: string; color?: string; description?: string}) {
+  return request({
+    url: `${BASE_URI}/risk/tags/${id}`,
+    method: 'put',
+    data
+  });
+}
+
+// 删除自定义标签（级联移除该标签的全部打标关联）
+export function deleteRiskTag(id: number) {
+  return request({
+    url: `${BASE_URI}/risk/tags/${id}`,
+    method: 'delete'
+  });
+}
+
+// 标签统计：只含当前用户可见标签，subjectCount = 可见打标主体数
+export function getRiskTagStats(subjectType?: string) {
+  return request({
+    url: `${BASE_URI}/risk/tags/stats`,
+    method: 'get',
+    params: {subjectType}
+  });
+}
+
+// 标签下的打标主体明细，按时间倒序
+export function getRiskTagSubjects(tagId: number) {
+  return request({
+    url: `${BASE_URI}/risk/tags/${tagId}/subjects`,
+    method: 'get'
+  });
+}
+
+// 标签使用情况：linkCount = 被多少条手工打标使用
+export function getRiskTagUsage(id: number) {
+  return request({
+    url: `${BASE_URI}/risk/tags/${id}/usage`,
+    method: 'get'
+  });
+}
+
 // 批量取标签（页面内出现户名的地方一次性取回）
 export function batchRiskTags(subjectType: string, names: string[]) {
   return request({

@@ -75,6 +75,7 @@ import 'cropperjs/dist/cropper.css';
 import {ElMessage} from "element-plus";
 import {changePassword, updateIntro} from "../api/user";
 import {useBasicStore} from "../store/basic";
+import {resolveUserAvatar} from "../utils/avatar";
 
 // 未设置简介时的兜底文案（语池以服务端 InspirationalQuotes 为准，新用户由后端随机分配）
 const defaultIntro = '保持热爱，奔赴山海。';
@@ -114,7 +115,7 @@ const onSubmit = async () => {
   }
 };
 const username = ref(userinfo.username);
-const avatarImg = ref(userinfo.avatar || 'avatar.jpg');
+const avatarImg = ref(resolveUserAvatar(userinfo.avatar, userinfo.userId));
 const imgSrc = ref('');
 const cropImg = ref('');
 const dialogVisible = ref(false);

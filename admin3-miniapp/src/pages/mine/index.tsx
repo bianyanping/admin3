@@ -1,9 +1,19 @@
 import React, { useState } from 'react';
-import { Image, Text, View } from '@tarojs/components';
+import { Image, Input, Text, View } from '@tarojs/components';
 import Taro, { useDidShow } from '@tarojs/taro';
 import styles from './index.module.scss';
-import { getStatements, isNeedBindError, login } from '@/services/api';
+import {
+  changePassword,
+  getStatements,
+  isNeedBindError,
+  login,
+  resolveAvatarUrl,
+  updateAvatar,
+  uploadAvatarFile
+} from '@/services/api';
+import { useCardCollapse } from '@/hooks/useCardCollapse';
 import { useAuthStore } from '@/store/auth';
+import { defaultAvatarPath } from '@/utils/defaultAvatar';
 import type { Statement } from '@/types';
 
 /** 组织名可能是「根节点-广东-深圳」这样的路径，只取最后一级 */
@@ -95,7 +105,30 @@ const MinePage: React.FC = () => {
   const [overview, setOverview] = useState<MyOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  /** 加载失败的头像地址：地址变化后自动重试加载 */
+  const [brokenAvatar, setBrokenAvatar] = useState('');
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  /** 修改密码弹层 */
+  const [pwdVisible, setPwdVisible] = useState(false);
+  const [oldPwd, setOldPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
+  const [pwdSubmitting, setPwdSubmitting] = useState(false);
+  const avatarUrl = resolveAvatarUrl(profile?.avatar);
+  /** 没有头像或头像加载失败时，固定使用默认头像库中的一张（按用户 ID 分配，不会每次变） */
+  const defaultAvatar = defaultAvatarPath(profile?.userId, profile?.username);
+  const showAvatarImage = Boolean(avatarUrl) && avatarUrl !== brokenAvatar;
+  const avatarSrc = showAvatarImage ? avatarUrl : defaultAvatar;
   const orgLevel = lastOrgLevel(profile?.orgName);
+  /** 标签统计入口：任一风险库查看权限或超管可见 */
+  const permissions = profile?.permissions || [];
+  const canViewTagStats =
+    permissions.includes('*') ||
+    permissions.includes('risk:funder:view') ||
+    permissions.includes('risk:blacklist:view') ||
+    permissions.includes('risk:counterparty:view');
+  /** 概览、说明卡片折叠状态，按页面记忆 */
+  const { isCardCollapsed, toggleCard } = useCardCollapse('mine');
 
   const loadOverview = async () => {
     // 未登录时等待应用层完成微信登录，避免无 token 请求触发 401
@@ -161,6 +194,105 @@ const MinePage: React.FC = () => {
     });
   };
 
+  /** 标签统计：小程序无抽屉，直接用页面跳转承载标签列表与明细 */
+  const handleTagStats = () => {
+    Taro.navigateTo({ url: '/pages/tag-stats/index' });
+  };
+
+  /** 更换头像：选图 → 上传后端存储 → 保存到用户资料 → 刷新本地登录态 */
+  const handleChangeAvatar = async () => {
+    if (avatarUploading) return;
+    if (!profile) {
+      Taro.showToast({ title: '请先登录', icon: 'none' });
+      return;
+    }
+    let filePath = '';
+    try {
+      const picked = await Taro.chooseImage({
+        count: 1,
+        sizeType: ['compressed'],
+        sourceType: ['album', 'camera']
+      });
+      filePath = picked.tempFilePaths?.[0] || '';
+    } catch (err) {
+      // 用户取消选图
+      return;
+    }
+    if (!filePath) return;
+
+    setAvatarUploading(true);
+    Taro.showLoading({ title: '上传中', mask: true });
+    try {
+      const fileName = filePath.split('/').pop() || 'avatar.png';
+      const url = await uploadAvatarFile(filePath, fileName);
+      await updateAvatar(url);
+      setProfile({ ...profile, avatar: url });
+      Taro.showToast({ title: '头像已更新', icon: 'success' });
+    } catch (err) {
+      console.error('[Mine] 头像更新失败', err);
+      Taro.showToast({ title: (err as Error)?.message || '头像更新失败', icon: 'none' });
+    } finally {
+      Taro.hideLoading();
+      setAvatarUploading(false);
+    }
+  };
+
+  const closePwdDialog = () => {
+    if (pwdSubmitting) return;
+    setPwdVisible(false);
+    setOldPwd('');
+    setNewPwd('');
+    setConfirmPwd('');
+  };
+
+  /**
+   * 修改密码。
+   *
+   * <p>改密成功后清除本地登录态并回到登录页，与 Web 端保持一致，
+   * 避免旧会话继续带着旧密码的授权状态使用。
+   */
+  const handleSubmitPassword = async () => {
+    if (pwdSubmitting) return;
+    const oldPassword = oldPwd.trim();
+    const newPassword = newPwd.trim();
+    const confirmPassword = confirmPwd.trim();
+    if (!oldPassword || !newPassword || !confirmPassword) {
+      Taro.showToast({ title: '请填写完整', icon: 'none' });
+      return;
+    }
+    if (newPassword.length < 6) {
+      Taro.showToast({ title: '新密码至少 6 位', icon: 'none' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      Taro.showToast({ title: '两次输入的新密码不一致', icon: 'none' });
+      return;
+    }
+    if (newPassword === oldPassword) {
+      Taro.showToast({ title: '新密码不能与旧密码相同', icon: 'none' });
+      return;
+    }
+    setPwdSubmitting(true);
+    try {
+      await changePassword(oldPassword, newPassword);
+      setPwdVisible(false);
+      setOldPwd('');
+      setNewPwd('');
+      setConfirmPwd('');
+      Taro.showToast({ title: '密码已修改，请重新登录', icon: 'none' });
+      // 清掉本地登录态再回登录页，避免继续使用改密前的会话
+      clear();
+      setTimeout(() => {
+        Taro.reLaunch({ url: '/pages/login/index' });
+      }, 800);
+    } catch (err) {
+      console.error('[Mine] 密码修改失败', err);
+      Taro.showToast({ title: (err as Error)?.message || '密码修改失败', icon: 'none' });
+    } finally {
+      setPwdSubmitting(false);
+    }
+  };
+
   const hasData = overview !== null && overview.statementCount > 0;
   const lastUploadText = overview && hasData
     ? formatDateTime(overview.lastUploadTime) || '--'
@@ -170,7 +302,20 @@ const MinePage: React.FC = () => {
     <View className={styles.page}>
       {/* 用户卡片 */}
       <View className={styles.profileCard}>
-        <Image className={styles.avatar} src={profile?.avatar || ''} mode="aspectFill" />
+        <View className={styles.avatarWrap} onClick={handleChangeAvatar}>
+          <Image
+            className={styles.avatar}
+            src={avatarSrc}
+            mode="aspectFill"
+            onError={() => {
+              // 已上传的头像加载失败时退回默认头像，默认头像自身不再回退
+              if (showAvatarImage) {
+                setBrokenAvatar(avatarUrl);
+              }
+            }}
+          />
+          <Text className={styles.avatarEdit}>换头像</Text>
+        </View>
         <View className={styles.profileInfo}>
           <Text className={styles.nickname}>{profile?.nickname || '未登录'}</Text>
           <Text className={styles.identity}>
@@ -182,48 +327,65 @@ const MinePage: React.FC = () => {
       {/* 数据概览：只展示真实可统计的流水汇总，加载失败或为空时不显示 0 */}
       <View className={styles.overviewCard}>
         <View className={styles.overviewHead}>
-          <Text className={styles.overviewTitle}>数据概览</Text>
+          <Text className={styles.overviewTitle} onClick={() => toggleCard('overview')}>
+            数据概览
+          </Text>
           {overview && overview.statementCount > 0 ? (
             <Text className={styles.overviewHint}>共 {overview.statementCount} 份账单</Text>
           ) : null}
         </View>
 
-        {loading ? (
-          <Text className={styles.overviewStatus}>正在汇总...</Text>
-        ) : loadError ? (
-          <View className={styles.overviewStatus} onClick={loadOverview}>
-            <Text className={styles.retryText}>汇总加载失败，点击重试</Text>
-          </View>
-        ) : !hasData ? (
-          <Text className={styles.overviewStatus}>暂无收支数据，上传账单后这里会自动汇总</Text>
-        ) : overview ? (
-          <>
-            <View className={styles.metricRow}>
-              <View className={styles.metricItem}>
-                <Text className={styles.metricValue}>{overview.statementCount}</Text>
-                <Text className={styles.metricLabel}>账单</Text>
-              </View>
-              <View className={styles.metricItem}>
-                <Text className={styles.metricValue}>
-                  {overview.accountCount > 0 ? overview.accountCount : '--'}
-                </Text>
-                <Text className={styles.metricLabel}>涉及账户</Text>
-              </View>
-              <View className={styles.metricItem}>
-                <Text className={styles.metricValue}>
-                  {overview.transactionCount > 0
-                    ? overview.transactionCount.toLocaleString('zh-CN')
-                    : '--'}
-                </Text>
-                <Text className={styles.metricLabel}>收支明细</Text>
-              </View>
+        {!isCardCollapsed('overview') &&
+          (loading ? (
+            <Text className={styles.overviewStatus}>正在汇总...</Text>
+          ) : loadError ? (
+            <View className={styles.overviewStatus} onClick={loadOverview}>
+              <Text className={styles.retryText}>汇总加载失败，点击重试</Text>
             </View>
-          </>
-        ) : null}
+          ) : !hasData ? (
+            <Text className={styles.overviewStatus}>暂无收支数据，上传账单后这里会自动汇总</Text>
+          ) : overview ? (
+            <>
+              <View className={styles.metricRow}>
+                <View className={styles.metricItem}>
+                  <Text className={styles.metricValue}>{overview.statementCount}</Text>
+                  <Text className={styles.metricLabel}>账单</Text>
+                </View>
+                <View className={styles.metricItem}>
+                  <Text className={styles.metricValue}>
+                    {overview.accountCount > 0 ? overview.accountCount : '--'}
+                  </Text>
+                  <Text className={styles.metricLabel}>涉及账户</Text>
+                </View>
+                <View className={styles.metricItem}>
+                  <Text className={styles.metricValue}>
+                    {overview.transactionCount > 0
+                      ? overview.transactionCount.toLocaleString('zh-CN')
+                      : '--'}
+                  </Text>
+                  <Text className={styles.metricLabel}>收支明细</Text>
+                </View>
+              </View>
+            </>
+          ) : null)}
       </View>
 
       {/* 功能列表 */}
       <View className={styles.menuCard}>
+        {canViewTagStats ? (
+          <View className={styles.menuItem} onClick={handleTagStats}>
+            <Text className={styles.menuText}>标签统计</Text>
+            <Text className={styles.menuArrow}>›</Text>
+          </View>
+        ) : null}
+        <View className={styles.menuItem} onClick={handleChangeAvatar}>
+          <Text className={styles.menuText}>更换头像</Text>
+          <Text className={styles.menuArrow}>›</Text>
+        </View>
+        <View className={styles.menuItem} onClick={() => setPwdVisible(true)}>
+          <Text className={styles.menuText}>修改密码</Text>
+          <Text className={styles.menuArrow}>›</Text>
+        </View>
         <View className={styles.menuItem} onClick={handleRelogin}>
           <Text className={styles.menuText}>重新登录</Text>
           <Text className={styles.menuArrow}>›</Text>
@@ -239,25 +401,72 @@ const MinePage: React.FC = () => {
       </View>
 
       <View className={styles.tipCard}>
-        <Text className={styles.tipTitle}>数据说明</Text>
-        <View className={styles.infoRow}>
-          <Text className={styles.infoLabel}>最近上传</Text>
-          <Text className={styles.infoValue}>{lastUploadText}</Text>
-        </View>
-        <View className={styles.infoRow}>
-          <Text className={styles.infoLabel}>最近登录</Text>
-          <Text className={styles.infoValue}>{profile?.lastLoginTime || '--'}</Text>
-        </View>
-        <Text className={styles.tipText}>
-          仅统计你当前可查看的账单。
+        <Text className={styles.tipTitle} onClick={() => toggleCard('tip')}>
+          数据说明
         </Text>
-        {overview && overview.statementCount > 0 && overview.partial ? (
-          <Text className={styles.tipText}>
-            当前已汇总前 {overview.fetchedCount} 份（共 {overview.statementCount} 份），
-            除账单数外的指标仅代表已汇总部分。
-          </Text>
-        ) : null}
+        {!isCardCollapsed('tip') && (
+          <>
+            <View className={styles.infoRow}>
+              <Text className={styles.infoLabel}>最近上传</Text>
+              <Text className={styles.infoValue}>{lastUploadText}</Text>
+            </View>
+            <View className={styles.infoRow}>
+              <Text className={styles.infoLabel}>最近登录</Text>
+              <Text className={styles.infoValue}>{profile?.lastLoginTime || '--'}</Text>
+            </View>
+            <Text className={styles.tipText}>
+              仅统计你当前可查看的账单。
+            </Text>
+            {overview && overview.statementCount > 0 && overview.partial ? (
+              <Text className={styles.tipText}>
+                当前已汇总前 {overview.fetchedCount} 份（共 {overview.statementCount} 份），
+                除账单数外的指标仅代表已汇总部分。
+              </Text>
+            ) : null}
+          </>
+        )}
       </View>
+
+      {/* 修改密码弹层 */}
+      {pwdVisible ? (
+        <View className={styles.pwdMask}>
+          <View className={styles.pwdDialog}>
+            <Text className={styles.pwdTitle}>修改密码</Text>
+            <Input
+              className={styles.pwdInput}
+              password
+              value={oldPwd}
+              placeholder="当前密码"
+              onInput={(e) => setOldPwd(e.detail.value)}
+            />
+            <Input
+              className={styles.pwdInput}
+              password
+              value={newPwd}
+              placeholder="新密码（至少 6 位）"
+              onInput={(e) => setNewPwd(e.detail.value)}
+            />
+            <Input
+              className={styles.pwdInput}
+              password
+              value={confirmPwd}
+              placeholder="再次输入新密码"
+              onInput={(e) => setConfirmPwd(e.detail.value)}
+            />
+            <View className={styles.pwdActions}>
+              <Text className={styles.pwdCancel} onClick={closePwdDialog}>
+                取消
+              </Text>
+              <Text
+                className={`${styles.pwdConfirm} ${pwdSubmitting ? styles.pwdConfirmDisabled : ''}`}
+                onClick={handleSubmitPassword}
+              >
+                {pwdSubmitting ? '提交中...' : '确认修改'}
+              </Text>
+            </View>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 };

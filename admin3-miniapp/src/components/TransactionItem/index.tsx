@@ -2,8 +2,8 @@ import React from 'react';
 import { Text, View } from '@tarojs/components';
 import styles from './index.module.scss';
 import type { Transaction, RiskTagItem } from '@/types';
-import { formatCompactMoney, formatCompactSignedMoney } from '@/utils/format';
 import RiskTags from '@/components/RiskTags';
+import MoneyText from '@/components/MoneyText';
 
 export interface TransactionItemProps {
   transaction: Transaction;
@@ -55,12 +55,18 @@ const TransactionItem: React.FC<TransactionItemProps> = ({
         </Text>
       </View>
       <View className={styles.right}>
-        <Text className={isIncome ? styles.income : styles.expense}>
-          {formatCompactSignedMoney(transaction.amount)}
-        </Text>
+        <MoneyText
+          signed
+          value={transaction.amount}
+          className={isIncome ? styles.income : styles.expense}
+        />
         <Text className={styles.balance}>
           余额{' '}
-          {transaction.balance != null ? formatCompactMoney(transaction.balance) : '--'}
+          {transaction.balance != null ? (
+            <MoneyText value={transaction.balance} />
+          ) : (
+            '--'
+          )}
         </Text>
       </View>
     </View>

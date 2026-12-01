@@ -93,6 +93,37 @@ export interface RiskTagItem {
   color?: string;
   subjectType: string;
   source: 'MANUAL' | 'SYSTEM';
+  /** 是否为系统内置标签（标签定义接口返回） */
+  builtin?: boolean;
+  /** 标签说明（标签定义接口返回） */
+  description?: string;
+}
+
+/** 标签统计一项：标签定义 + 当前用户可见的打标主体数 */
+export interface RiskTagStat {
+  id: number;
+  code: string;
+  name: string;
+  color?: string;
+  subjectType: string;
+  builtin?: boolean;
+  /** 标签说明 */
+  description?: string;
+  subjectCount: number;
+}
+
+/** 标签下的打标主体明细 */
+export interface RiskTagSubject {
+  subjectKey: string;
+  /** MANUAL 手工标记 / SYSTEM 系统规则标记 */
+  source: 'MANUAL' | 'SYSTEM' | string;
+  orgId?: number | null;
+  /** 标记组织；系统关联为「系统」 */
+  orgName?: string | null;
+  /** 标记人；系统关联为 system */
+  createUser?: string | null;
+  /** 标记时间，yyyy-MM-dd HH:mm:ss 或 ISO */
+  createTime?: string | null;
 }
 
 /** 首页看板数据 */
@@ -246,6 +277,60 @@ export interface CounterpartyAnalysis {
   holders: string[];
   accounts: CounterpartyAccountOption[];
   items: CounterpartyRow[];
+}
+
+/** 取现记录一条 */
+export interface CashWithdrawalItem {
+  id: number;
+  statementId: number;
+  transDate: string;
+  amount: number;
+  summary: string;
+  matchedKeywords: string[];
+  bankName: string;
+  accountNo: string;
+  accountHolder: string;
+}
+
+/** 取现记录统计 */
+export interface CashWithdrawalAnalysis {
+  accountHolder: string;
+  count: number;
+  totalAmount: number;
+  largestAmount: number;
+  startDate: string | null;
+  endDate: string | null;
+  /** 第三方钱包账单中「提现」（钱包转回银行卡）被排除的笔数 */
+  excludedWalletCount: number;
+  keywords: string[];
+  items: CashWithdrawalItem[];
+}
+
+/** 高频支出对手一行 */
+export interface FrequentExpenseRow {
+  name: string;
+  displayName: string;
+  expenseCount: number;
+  expenseTotal: number;
+  avgAmount: number;
+  lastDate: string | null;
+  accountCount: number;
+  holderCount: number;
+}
+
+/** 交易对手高频支出统计 */
+export interface FrequentExpenseAnalysis {
+  accountHolder: string;
+  minCount: number;
+  minAmount: number;
+  counterpartyCount: number;
+  scannedCounterpartyCount: number;
+  scannedExpenseCount: number;
+  excludedBlankCount: number;
+  excludedSelfTransferCount: number;
+  excludedSelfTransferAmount: number;
+  matchedExpenseTotal: number;
+  items: FrequentExpenseRow[];
 }
 
 /** 流水 PDF 上传导入结果 */

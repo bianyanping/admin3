@@ -35,14 +35,14 @@
       <el-col :xs="12" :sm="12" :md="6">
         <div class="stat-card">
           <div class="stat-label">借款到账合计</div>
-          <div class="stat-value income">{{ formatMoney(stats?.totalReceived?.amount) }}</div>
+          <div class="stat-value income"><MoneyText :value="stats?.totalReceived?.amount" /></div>
           <div class="stat-sub">{{ stats?.totalReceived?.count || 0 }} 笔 · 涉及 {{ stats?.totalReceived?.platformCount || 0 }} 家</div>
         </div>
       </el-col>
       <el-col :xs="12" :sm="12" :md="6">
         <div class="stat-card">
           <div class="stat-label">还款扣款合计</div>
-          <div class="stat-value expense">{{ formatMoney(stats?.totalDeducted?.amount) }}</div>
+          <div class="stat-value expense"><MoneyText :value="stats?.totalDeducted?.amount" /></div>
           <div class="stat-sub">{{ stats?.totalDeducted?.count || 0 }} 笔 · 涉及 {{ stats?.totalDeducted?.platformCount || 0 }} 家</div>
         </div>
       </el-col>
@@ -62,9 +62,9 @@
       </el-col>
     </el-row>
 
-    <div class="card">
+    <div class="card" :class="{'is-collapsed': isCardCollapsed('customers')}">
       <div class="card-head">
-        <span class="card-title">按户名汇总</span>
+        <span class="card-title collapse-head" @click="toggleCard('customers')">按户名汇总</span>
         <span class="card-sub">点击行可按该户名筛选；未命名户主表示账单本身没有户名</span>
       </div>
       <el-table :data="stats?.customers || []" border size="small" class="table"
@@ -81,13 +81,13 @@
         <el-table-column prop="matchCount" label="匹配笔数" width="100" align="center"></el-table-column>
         <el-table-column label="借款到账" align="right" min-width="160">
           <template #default="{ row }">
-            <span class="income">{{ formatMoney(row.received.amount) }}</span>
+            <span class="income"><MoneyText :value="row.received.amount" /></span>
             <span class="sub">（{{ row.received.count }} 笔 / {{ row.received.platformCount }} 家）</span>
           </template>
         </el-table-column>
         <el-table-column label="还款扣款" align="right" min-width="160">
           <template #default="{ row }">
-            <span class="expense">{{ formatMoney(row.deducted.amount) }}</span>
+            <span class="expense"><MoneyText :value="row.deducted.amount" /></span>
             <span class="sub">（{{ row.deducted.count }} 笔 / {{ row.deducted.platformCount }} 家）</span>
           </template>
         </el-table-column>
@@ -95,9 +95,9 @@
       <el-empty v-if="stats && stats.customers.length === 0" description="暂无匹配户名"></el-empty>
     </div>
 
-    <div class="card">
+    <div class="card" :class="{'is-collapsed': isCardCollapsed('months')}">
       <div class="card-head">
-        <span class="card-title">月度借款统计</span>
+        <span class="card-title collapse-head" @click="toggleCard('months')">月度借款统计</span>
         <span class="card-sub">借款到账 = 收入方向，还款扣款 = 支出方向；同一笔匹配多个关键词时只计一次</span>
       </div>
       <el-table :data="stats?.months || []" border size="small" class="table">
@@ -108,7 +108,7 @@
                 <div class="expand-title income">借款到账 · {{ row.received.platformCount }} 家</div>
                 <div v-for="p in row.received.platforms" :key="'r' + p.platformId" class="expand-row">
                   <span>{{ p.platformName }}</span>
-                  <span>{{ formatMoney(p.amount) }}（{{ p.count }} 笔）</span>
+                  <span><MoneyText :value="p.amount" />（{{ p.count }} 笔）</span>
                 </div>
                 <div v-if="!row.received.platforms.length" class="muted">无</div>
               </div>
@@ -116,7 +116,7 @@
                 <div class="expand-title expense">还款扣款 · {{ row.deducted.platformCount }} 家</div>
                 <div v-for="p in row.deducted.platforms" :key="'d' + p.platformId" class="expand-row">
                   <span>{{ p.platformName }}</span>
-                  <span>{{ formatMoney(p.amount) }}（{{ p.count }} 笔）</span>
+                  <span><MoneyText :value="p.amount" />（{{ p.count }} 笔）</span>
                 </div>
                 <div v-if="!row.deducted.platforms.length" class="muted">无</div>
               </div>
@@ -126,7 +126,7 @@
         <el-table-column prop="month" label="月份" width="110"></el-table-column>
         <el-table-column label="借款到账" align="right" min-width="150">
           <template #default="{ row }">
-            <span class="income">{{ formatMoney(row.received.amount) }}</span>
+            <span class="income"><MoneyText :value="row.received.amount" /></span>
             <span class="sub">（{{ row.received.count }} 笔）</span>
           </template>
         </el-table-column>
@@ -135,7 +135,7 @@
         </el-table-column>
         <el-table-column label="还款扣款" align="right" min-width="150">
           <template #default="{ row }">
-            <span class="expense">{{ formatMoney(row.deducted.amount) }}</span>
+            <span class="expense"><MoneyText :value="row.deducted.amount" /></span>
             <span class="sub">（{{ row.deducted.count }} 笔）</span>
           </template>
         </el-table-column>
@@ -149,9 +149,9 @@
       <el-empty v-if="stats && stats.months.length === 0" description="暂无匹配数据，请先初始化关键词库并重新匹配"></el-empty>
     </div>
 
-    <div class="card">
+    <div class="card" :class="{'is-collapsed': isCardCollapsed('detail')}">
       <div class="card-head">
-        <span class="card-title">借款匹配明细</span>
+        <span class="card-title collapse-head" @click="toggleCard('detail')">借款匹配明细</span>
         <span class="card-sub">户名筛选见页面顶部；点击「查看账单」可跳转到对应账单明细</span>
       </div>
       <div class="handle-box detail-filter">
@@ -205,7 +205,7 @@
         <el-table-column label="金额" width="130" align="right">
           <template #default="{ row }">
             <span :class="row.direction === '出' ? 'expense' : 'income'">
-              {{ formatMoney(Math.abs(Number(row.amount || 0))) }}
+              <MoneyText :value="Math.abs(Number(row.amount || 0))" />
             </span>
           </template>
         </el-table-column>
@@ -248,8 +248,10 @@ import {
   listPlatformOptions,
   refreshMatches,
 } from '../api/lending';
+import {useCardCollapse} from '../composables/useCardCollapse';
 import {useRiskTags} from '../composables/useRiskTags';
 import RiskTags from '../components/RiskTags.vue';
+import MoneyText from '../components/MoneyText.vue';
 
 interface PlatformAmount {
   platformId: number;
@@ -327,6 +329,8 @@ const customer = ref('');
 const stats = ref<MonthlyStats | null>(null);
 const refreshing = ref(false);
 const customerTags = useRiskTags('CUSTOMER');
+// 区块卡片折叠：点击标题收展，状态按页面存本地
+const {isCardCollapsed, toggleCard} = useCardCollapse('PAGE_CARDS_COLLAPSED_lending-analysis');
 const counterpartyTags = useRiskTags('COUNTERPARTY');
 
 const platformOptions = ref<PlatformOption[]>([]);
@@ -340,9 +344,6 @@ const detail = ref({
   page: 1,
   size: 20,
 });
-
-const formatMoney = (value: any) =>
-  Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
 const fieldLabel = (field: string) =>
   field === 'COUNTERPARTY_NAME' ? '户名' : field === 'SUMMARY' ? '摘要' : (field || '-');

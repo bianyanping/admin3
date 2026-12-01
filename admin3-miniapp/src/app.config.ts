@@ -14,6 +14,7 @@ export default defineAppConfig({
     'pages/analysis/index',
     'pages/mine/index',
     'pages/statement-detail/index',
+    'pages/tag-stats/index',
     'pages/login/index'
   ],
   window: {

@@ -23,6 +23,27 @@
   background: $color-bg-hover;
 }
 
+.avatarWrap {
+  position: relative;
+  width: 112rpx;
+  height: 112rpx;
+  flex-shrink: 0;
+}
+
+.avatarEdit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36rpx;
+  line-height: 36rpx;
+  border-radius: 0 0 $radius-round $radius-round;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 18rpx;
+  color: $color-text-white;
+  text-align: center;
+}
+
 .profileInfo {
   flex: 1;
   min-width: 0;
@@ -180,4 +201,80 @@
 .infoValue {
   font-size: $font-size-xs;
   color: $color-text-primary;
+}
+
+/* ===== 修改密码弹层 ===== */
+.pwdMask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.45);
+  @include flex-center;
+}
+
+.pwdDialog {
+  width: 560rpx;
+  padding: $spacing-lg;
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-popup;
+}
+
+.pwdTitle {
+  display: block;
+  margin-bottom: $spacing-md;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  text-align: center;
+}
+
+.pwdInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 84rpx;
+  padding: 0 $spacing-md;
+  margin-bottom: $spacing-sm;
+  background: $color-bg-hover;
+  border: 1rpx solid $color-border;
+  border-radius: $radius-sm;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+}
+
+.pwdActions {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-md;
+}
+
+.pwdCancel {
+  flex: 1;
+  height: $button-height-md;
+  line-height: $button-height-md;
+  margin-right: $spacing-sm;
+  border: 1rpx solid $color-border;
+  border-radius: $radius-button;
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+  text-align: center;
+}
+
+.pwdConfirm {
+  flex: 1.4;
+  height: $button-height-md;
+  line-height: $button-height-md;
+  margin-left: $spacing-sm;
+  border-radius: $radius-button;
+  background: $color-primary;
+  font-size: $font-size-md;
+  color: $color-text-white;
+  text-align: center;
+}
+
+.pwdConfirmDisabled {
+  opacity: 0.6;
 }

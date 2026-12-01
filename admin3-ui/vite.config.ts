@@ -7,6 +7,12 @@ import {ElementPlusResolver} from 'unplugin-vue-components/resolvers';
 
 export default defineConfig({
 	base: './',
+	resolve: {
+		alias: {
+			// src 别名：统一使用 @/xxx 引入工具与组件
+			'@': '/src',
+		},
+	},
 	plugins: [
 		vue(),
 		VueSetupExtend(),

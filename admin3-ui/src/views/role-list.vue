@@ -73,9 +73,9 @@
                   <template #default="scope">
                     <el-image
                       class="table-td-thumb"
-                      :src="scope.row.avatar"
+                      :src="resolveUserAvatar(scope.row.avatar, scope.row.id)"
                       :z-index="10"
-                      :preview-src-list="[scope?.row?.avatar]"
+                      :preview-src-list="[resolveUserAvatar(scope.row.avatar, scope.row.id)]"
                       preview-teleported
                     >
                     </el-image>
@@ -221,6 +221,7 @@ import {ElMessage, ElMessageBox, TabsPaneContext} from "element-plus";
 import {getResourceTree as reqResourceTree} from "../api/resource";
 import {Delete, Edit} from '@element-plus/icons-vue';
 import OrgSelect, {OrgSelectedData} from "../components/OrgSelect.vue";
+import {resolveUserAvatar} from "../utils/avatar";
 
 const isOrgSelectShow = ref(false)
 

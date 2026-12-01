@@ -34,13 +34,17 @@ public class RiskTag extends BaseEntity {
   @Column(name = "subject_type", nullable = false, length = 16)
   private String subjectType;
 
-  @Comment("标签颜色（Element Plus 语义色：danger/warning/success/info/primary）")
+  @Comment("标签颜色（十六进制，如 #409eff；历史语义色 danger/warning/success/info/primary 自动映射）")
   @Column(length = 32)
   private String color;
 
   @Comment("是否系统预置标签")
   @Column(nullable = false)
   private Boolean builtin = Boolean.FALSE;
+
+  @Comment("自定义标签归属组织 id；预置标签为 NULL 表示全局可见")
+  @Column(name = "org_id")
+  private Long orgId;
 
   @Comment("说明")
   @Column(length = 255)

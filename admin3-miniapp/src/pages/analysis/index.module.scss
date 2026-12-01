@@ -517,6 +517,49 @@
   color: $color-text-tertiary;
 }
 
+/* ===== 取现记录 / 高频支出 ===== */
+.cashSummary {
+  flex: 1;
+  min-width: 0;
+  margin-right: $spacing-sm;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.cashKeywords {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: $color-text-tertiary;
+}
+
+.feFilter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $spacing-xs;
+  padding: $spacing-xs 0;
+  margin-bottom: 4rpx;
+}
+
+.feFilterLabel {
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+}
+
+.feInput {
+  width: 130rpx;
+  height: 56rpx;
+  padding: 0 12rpx;
+  font-size: $font-size-xs;
+  color: $color-text-primary;
+  background: $color-bg-page;
+  border: 1rpx solid $color-divider;
+  border-radius: $radius-xs;
+  text-align: center;
+}
+
 /* ===== 核心指标（4 项，两列） ===== */
 .statGrid {
   display: flex;

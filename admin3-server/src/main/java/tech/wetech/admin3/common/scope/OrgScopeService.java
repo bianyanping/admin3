@@ -215,6 +215,17 @@ public class OrgScopeService {
     return orgId == null ? ROOT_ORG_ID : orgId;
   }
 
+  /**
+   * 组织名称：用于展示数据归属，查不到返回 null。
+   */
+  @Transactional(readOnly = true)
+  public String orgName(Long orgId) {
+    if (orgId == null) {
+      return null;
+    }
+    return organizationRepository.findById(orgId).map(Organization::getName).orElse(null);
+  }
+
   private Set<Long> allOrgIds() {
     Set<Long> ids = new LinkedHashSet<>();
     organizationRepository.findAll().forEach(org -> ids.add(org.getId()));

@@ -8,6 +8,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import tech.wetech.admin3.common.BusinessException;
+import tech.wetech.admin3.common.CommonResultStatus;
 import tech.wetech.admin3.common.authz.RequiresPermissions;
 import tech.wetech.admin3.sys.model.StorageConfig;
 import tech.wetech.admin3.sys.model.StorageConfig.Type;
@@ -15,6 +17,7 @@ import tech.wetech.admin3.sys.model.StorageFile;
 import tech.wetech.admin3.sys.service.StorageService;
 import tech.wetech.admin3.sys.service.dto.StorageFileDTO;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +29,9 @@ import java.util.List;
 @RestController
 @RequestMapping("/storage")
 public class StorageController {
+
+  /** 二进制上传体积上限（头像等小文件，与小程序云通道 20MiB 限制留出余量） */
+  private static final int MAX_BINARY_UPLOAD_BYTES = 10 * 1024 * 1024;
 
   private final StorageService storageService;
 
@@ -94,9 +100,7 @@ public class StorageController {
                                                      @RequestParam(value = "category", required = false) String category,
                                                      @RequestParam("files") MultipartFile[] files) throws IOException {
     List<StorageFileDTO> responses = new ArrayList<>();
-    // 目前只允许客户端声明「头像」分类，其余上传保持历史 key 规则
-    String resolvedCategory = "avatar".equalsIgnoreCase(category) || "avatars".equalsIgnoreCase(category)
-      ? StorageService.CATEGORY_AVATAR : null;
+    String resolvedCategory = resolveUploadCategory(category);
     for (MultipartFile file : files) {
       String originalFilename = file.getOriginalFilename();
       StorageFileDTO storageFile = storageService.store(storageId, resolvedCategory, null,
@@ -104,6 +108,39 @@ public class StorageController {
       responses.add(storageFile);
     }
     return ResponseEntity.ok(responses);
+  }
+
+  /**
+   * 二进制上传（小程序云开发 AnyService 通道）。
+   *
+   * <p>请求体为文件原始字节（application/octet-stream），元信息走 query：
+   * category、fileName、contentType。走 callContainer 与其它业务接口同一条鉴权链路，
+   * 避免小程序直连公网域名时 multipart 请求头丢失导致「未授权」。
+   */
+  @PostMapping(path = "/upload-binary", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+  public ResponseEntity<List<StorageFileDTO>> uploadBinary(
+    @RequestParam(value = "category", required = false) String category,
+    @RequestParam(value = "fileName", required = false) String fileName,
+    @RequestParam(value = "contentType", required = false) String contentType,
+    @RequestBody byte[] body) {
+    if (body == null || body.length == 0) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "上传内容不能为空");
+    }
+    if (body.length > MAX_BINARY_UPLOAD_BYTES) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "文件不能超过 10MB");
+    }
+    String name = fileName == null || fileName.isBlank() ? "upload" : fileName;
+    String type = contentType == null || contentType.isBlank()
+      ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType;
+    StorageFileDTO storageFile = storageService.store(null, resolveUploadCategory(category), null,
+      new ByteArrayInputStream(body), body.length, type, name);
+    return ResponseEntity.ok(List.of(storageFile));
+  }
+
+  /** 目前只允许客户端声明「头像」分类，其余上传保持历史 key 规则 */
+  private String resolveUploadCategory(String category) {
+    return "avatar".equalsIgnoreCase(category) || "avatars".equalsIgnoreCase(category)
+      ? StorageService.CATEGORY_AVATAR : null;
   }
 
   @GetMapping("/fetch/{*key}")

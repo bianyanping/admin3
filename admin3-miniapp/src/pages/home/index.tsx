@@ -9,6 +9,7 @@ import BankPicker from '@/components/BankPicker';
 import PasswordPrompt from '@/components/PasswordPrompt';
 import type { BankOption } from '@/constants/banks';
 import { deleteStatement, getStatements } from '@/services/api';
+import { useCardCollapse } from '@/hooks/useCardCollapse';
 import { useRiskTags } from '@/hooks/useRiskTags';
 import { useAuthStore } from '@/store/auth';
 import type { Statement } from '@/types';
@@ -53,6 +54,8 @@ const HomePage: React.FC = () => {
   const bankResolver = useRef<((code: string | null) => void) | null>(null);
   const customerTags = useRiskTags('CUSTOMER');
   const loadTags = customerTags.load;
+  /** 上传记录区块折叠状态，按页面记忆 */
+  const { isCardCollapsed, toggleCard } = useCardCollapse('home');
 
   const loadRecords = useCallback(async () => {
     // 未登录时等待应用层完成微信登录，避免无 token 请求触发 401 跳转
@@ -270,7 +273,9 @@ const HomePage: React.FC = () => {
         {/* 上传记录：最近 5 份，点击进入流水详情 */}
         <View className={styles.recordSection}>
           <View className={styles.cardHead}>
-            <Text className={styles.cardTitle}>上传记录</Text>
+            <Text className={styles.cardTitle} onClick={() => toggleCard('records')}>
+              上传记录
+            </Text>
             <View className={styles.cardHeadRight}>
               <Text className={styles.cardSub}>共 {total} 份</Text>
               <Text className={styles.cardAction} onClick={openAllStatements}>
@@ -279,27 +284,31 @@ const HomePage: React.FC = () => {
             </View>
           </View>
 
-          {records.length === 0 ? (
-            loading ? (
-              <Text className={styles.loading}>加载中...</Text>
-            ) : (
-              <EmptyState text="还没有上传记录，先上传一份账单" />
-            )
-          ) : (
-            records.map((item) => (
-              <StatementCard
-                key={item._id}
-                statement={item}
-                tags={customerTags.tagsFor(item.accountHolder)}
-                onClick={openDetail}
-                onDelete={handleDelete}
-              />
-            ))
-          )}
+          {!isCardCollapsed('records') && (
+            <>
+              {records.length === 0 ? (
+                loading ? (
+                  <Text className={styles.loading}>加载中...</Text>
+                ) : (
+                  <EmptyState text="还没有上传记录，先上传一份账单" />
+                )
+              ) : (
+                records.map((item) => (
+                  <StatementCard
+                    key={item._id}
+                    statement={item}
+                    tags={customerTags.tagsFor(item.accountHolder)}
+                    onClick={openDetail}
+                    onDelete={handleDelete}
+                  />
+                ))
+              )}
 
-          {loading && records.length > 0 ? (
-            <Text className={styles.loading}>加载中...</Text>
-          ) : null}
+              {loading && records.length > 0 ? (
+                <Text className={styles.loading}>加载中...</Text>
+              ) : null}
+            </>
+          )}
         </View>
       </View>
 

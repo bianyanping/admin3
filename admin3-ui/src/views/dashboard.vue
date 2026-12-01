@@ -22,15 +22,15 @@
     <!-- 第一行：核心指标 + 每日收支趋势 -->
     <el-row :gutter="16">
       <el-col :xs="24" :sm="24" :md="8">
-        <el-card shadow="hover" class="panel">
-          <template #header><span class="panel-title">收支概览</span></template>
+        <el-card shadow="hover" class="panel" :class="{'is-collapsed': isCardCollapsed('overview')}">
+          <template #header><span class="panel-title collapse-head" @click="toggleCard('overview')">收支概览</span></template>
           <div class="kpi-grid">
             <div class="kpi">
               <div class="kpi-num">{{ stats.totalCount }}</div>
               <div class="kpi-label">总笔数</div>
             </div>
             <div class="kpi">
-              <div class="kpi-num">{{ shortMoney(totalAmount) }}</div>
+              <div class="kpi-num"><MoneyText :value="totalAmount" /></div>
               <div class="kpi-label">总金额</div>
             </div>
             <div class="kpi">
@@ -39,20 +39,20 @@
             </div>
             <div class="kpi">
               <div class="kpi-num warn">{{ stats.anomalyCount }}</div>
-              <div class="kpi-label">大额笔数（≥{{ shortMoney(stats.anomalyThreshold) }}）</div>
+              <div class="kpi-label">大额笔数（≥<MoneyText :value="stats.anomalyThreshold" />）</div>
             </div>
           </div>
           <div class="kpi-extra">
-            <span class="income">收入 {{ money(stats.totalIncome) }}</span>
-            <span class="expense">支出 {{ money(stats.totalExpense) }}</span>
+            <span class="income">收入 <MoneyText :value="stats.totalIncome" /></span>
+            <span class="expense">支出 <MoneyText :value="stats.totalExpense" /></span>
           </div>
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="24" :md="16">
-        <el-card shadow="hover" class="panel">
+        <el-card shadow="hover" class="panel" :class="{'is-collapsed': isCardCollapsed('trend')}">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">收支趋势分析</span>
+              <span class="panel-title collapse-head" @click="toggleCard('trend')">收支趋势分析</span>
               <span class="panel-sub">近 {{ days }} 天 · 单位：元</span>
             </div>
           </template>
@@ -65,8 +65,8 @@
     <!-- 第二行：构成占比 + 大额流水动态 -->
     <el-row :gutter="16">
       <el-col :xs="24" :sm="24" :md="8">
-        <el-card shadow="hover" class="panel">
-          <template #header><span class="panel-title">收支构成占比</span></template>
+        <el-card shadow="hover" class="panel" :class="{'is-collapsed': isCardCollapsed('category')}">
+          <template #header><span class="panel-title collapse-head" @click="toggleCard('category')">收支构成占比</span></template>
           <div v-if="categories.length === 0" class="empty-tip">暂无数据</div>
           <div v-for="c in categories" :key="c.name" class="cat-item">
             <div class="cat-line">
@@ -83,18 +83,18 @@
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="24" :md="16">
-        <el-card shadow="hover" class="panel">
+        <el-card shadow="hover" class="panel" :class="{'is-collapsed': isCardCollapsed('large')}">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">最近大额收支</span>
-              <span class="panel-sub">金额 ≥ {{ shortMoney(stats.anomalyThreshold) }}，点击可查看明细</span>
+              <span class="panel-title collapse-head" @click="toggleCard('large')">最近大额收支</span>
+              <span class="panel-sub">金额 ≥ <MoneyText :value="stats.anomalyThreshold" />，点击可查看明细</span>
             </div>
           </template>
           <el-table :data="stats.recentLarge" size="small" height="248" @row-click="goDetail">
             <el-table-column prop="transDate" label="日期" width="110"></el-table-column>
             <el-table-column label="金额" width="140" align="right">
               <template #default="{ row }">
-                <span :class="row.amount < 0 ? 'expense' : 'income'">{{ money(row.amount) }}</span>
+                <MoneyText :class="row.amount < 0 ? 'expense' : 'income'" :value="row.amount" />
               </template>
             </el-table-column>
             <el-table-column label="对方户名" min-width="170">
@@ -113,10 +113,10 @@
     <!-- 第三行：近7天收支对比 + 对手方 TOP10 -->
     <el-row :gutter="16">
       <el-col :xs="24" :sm="24" :md="12">
-        <el-card shadow="hover" class="panel">
+        <el-card shadow="hover" class="panel" :class="{'is-collapsed': isCardCollapsed('week')}">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">最近 7 天收支对比</span>
+              <span class="panel-title collapse-head" @click="toggleCard('week')">最近 7 天收支对比</span>
               <span class="panel-sub">单位：元</span>
             </div>
           </template>
@@ -124,10 +124,10 @@
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="24" :md="12">
-        <el-card shadow="hover" class="panel">
+        <el-card shadow="hover" class="panel" :class="{'is-collapsed': isCardCollapsed('top')}">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">往来对象金额 TOP 10</span>
+              <span class="panel-title collapse-head" @click="toggleCard('top')">往来对象金额 TOP 10</span>
               <span class="panel-sub">按累计交易金额排序</span>
             </div>
           </template>
@@ -138,7 +138,7 @@
               <div class="rank-line">
                 <span class="rank-name">{{ c.name }}</span>
                 <RiskTags :tags="counterpartyTags.tagsFor(c.name)" />
-                <span class="rank-amount">{{ money(c.amount) }}</span>
+                <MoneyText class="rank-amount" :value="c.amount" />
               </div>
               <div class="rank-bar">
                 <div class="rank-bar-inner" :style="{ width: rankWidth(c.amount) + '%' }"></div>
@@ -157,10 +157,14 @@ import {useRouter} from 'vue-router';
 import {Refresh} from '@element-plus/icons-vue';
 import Schart from 'vue-schart';
 import {getDashboard} from '../api/bankStatement';
+import {useCardCollapse} from '../composables/useCardCollapse';
 import {useRiskTags} from '../composables/useRiskTags';
 import RiskTags from '../components/RiskTags.vue';
+import MoneyText from '../components/MoneyText.vue';
 
 const router = useRouter();
+// 区块卡片折叠：点击标题收展，状态按页面存本地
+const {isCardCollapsed, toggleCard} = useCardCollapse('PAGE_CARDS_COLLAPSED_dashboard');
 
 const days = ref(30);
 const accountHolder = ref('');
@@ -186,16 +190,6 @@ const categories = computed<any[]>(() => stats.categories || []);
 const topCounterparties = computed<any[]>(() => stats.topCounterparties || []);
 const counterpartyTags = useRiskTags('COUNTERPARTY');
 const totalAmount = computed(() => Number(stats.totalIncome || 0) + Number(stats.totalExpense || 0));
-
-const money = (v: any) => Number(v || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-
-/** 大额数字压缩为「万 / 亿」，用于指标卡 */
-const shortMoney = (v: any) => {
-  const n = Math.abs(Number(v || 0));
-  if (n >= 100000000) return (n / 100000000).toFixed(2) + ' 亿';
-  if (n >= 10000) return (n / 10000).toFixed(1) + ' 万';
-  return n.toLocaleString('zh-CN', {maximumFractionDigits: 0});
-};
 
 const catColor = (name: string) => {
   const map: Record<string, string> = {

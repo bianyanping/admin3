@@ -91,6 +91,33 @@ export function getCounterpartyDetail(params: Record<string, any>, options: Requ
   } as any);
 }
 
+// 取现记录：识别摘要/用途/附言/备注中的取现类支出，返回笔数、金额与明细
+export function getCashWithdrawals(accountHolder?: string, options: RequestOptions = {}) {
+  return request({
+    url: `${BASE_URI}/bank-statements/cash-withdrawals`,
+    method: 'get',
+    params: {accountHolder: accountHolder || undefined},
+    timeout: 60000,
+    signal: options.signal,
+    silent: options.silent
+  } as any);
+}
+
+// 交易对手高频支出：按对方户名聚合支出，阈值笔数/金额可调（默认 3 / 1000）
+export function getFrequentExpenses(
+  params: {accountHolder?: string; minCount?: number; minAmount?: number},
+  options: RequestOptions = {}
+) {
+  return request({
+    url: `${BASE_URI}/bank-statements/frequent-expenses`,
+    method: 'get',
+    params,
+    timeout: 60000,
+    signal: options.signal,
+    silent: options.silent
+  } as any);
+}
+
 // ==================== 关键词分组 ====================
 
 // 关键词分组列表

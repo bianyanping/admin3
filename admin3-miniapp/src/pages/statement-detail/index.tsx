@@ -6,13 +6,15 @@ import styles from './index.module.scss';
 import TransactionItem from '@/components/TransactionItem';
 import TransactionDetailSheet from '@/components/TransactionDetailSheet';
 import EmptyState from '@/components/EmptyState';
+import MoneyText from '@/components/MoneyText';
 import { getStatementDetail, getTransactions } from '@/services/api';
 import { useAuthStore } from '@/store/auth';
+import { useCardCollapse } from '@/hooks/useCardCollapse';
 import { useRiskTags } from '@/hooks/useRiskTags';
 import RiskTags from '@/components/RiskTags';
 import RiskTagSheet, { type RiskSubjectType } from '@/components/RiskTagSheet';
 import type { RiskTagItem, Statement, Transaction } from '@/types';
-import { formatCompactMoney, formatMoney, maskAccount } from '@/utils/format';
+import { maskAccount } from '@/utils/format';
 
 /** 首屏与每次加载条数 */
 const PAGE_SIZE = 10;
@@ -49,8 +51,6 @@ const StatementDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   /** 点击明细行打开的完整详情 */
   const [detailTx, setDetailTx] = useState<Transaction | null>(null);
-  /** 汇总金额是否展开为完整数字 */
-  const [showExactTotal, setShowExactTotal] = useState(false);
   /** 风险标记弹层目标：交易对手或客户（户名） */
   const [tagTarget, setTagTarget] = useState<{
     subjectType: RiskSubjectType;
@@ -62,6 +62,8 @@ const StatementDetailPage: React.FC = () => {
   const loadingRef = useRef(false);
   const customerTags = useRiskTags('CUSTOMER');
   const counterpartyTags = useRiskTags('COUNTERPARTY');
+  /** 汇总卡片折叠状态，按页面记忆 */
+  const { isCardCollapsed, toggleCard } = useCardCollapse('statement-detail');
   const profile = useAuthStore((state) => state.profile);
   const permissions = profile?.permissions || [];
   // 与流水页顶部入口保持一致的权限判断
@@ -196,60 +198,56 @@ const StatementDetailPage: React.FC = () => {
     <View className={styles.page}>
       <View className={styles.summaryCard}>
         <View className={styles.cardHead}>
-          <Text className={styles.bank}>{statement?.bankName || '--'}</Text>
+          <Text className={styles.bank} onClick={() => toggleCard('summary')}>
+            {statement?.bankName || '--'}
+          </Text>
           {canAnalysis ? (
             <View className={styles.analysisLink} onClick={handleAnalysis}>
               <Text className={styles.analysisLinkText}>收支分析</Text>
             </View>
           ) : null}
         </View>
-        <View className={styles.holderRow}>
-          <Text className={styles.holder}>{statement?.accountHolder || '--'}</Text>
-          <RiskTags tags={customerTags.tagsFor(statement?.accountHolder)} />
-          {canTagCustomer && statement?.accountHolder ? (
-            <Text
-              className={styles.tagEntry}
-              onClick={() =>
-                setTagTarget({
-                  subjectType: 'CUSTOMER',
-                  subjectKey: statement.accountHolder,
-                  tags: customerTags.tagsFor(statement.accountHolder)
-                })
-              }
-            >
-              {customerTags.tagsFor(statement.accountHolder).length > 0 ? '改标' : '标记'}
-            </Text>
-          ) : null}
-        </View>
-        <Text className={styles.account}>{maskAccount(statement?.accountNo)}</Text>
-        <View className={styles.periodRow}>
-          <Text className={styles.period}>
-            {statement?.startDate || '--'} ~ {statement?.endDate || '--'}
-          </Text>
-          <Text className={styles.count}>{statement?.transactionCount ?? 0} 笔</Text>
-        </View>
-        <View className={styles.amountRow} onClick={() => setShowExactTotal((prev) => !prev)}>
-          <View className={styles.amountItem}>
-            <Text className={styles.amountLabel}>总收入</Text>
-            <Text className={styles.income}>
-              {showExactTotal
-                ? formatMoney(statement?.totalIncome)
-                : formatCompactMoney(statement?.totalIncome)}
-            </Text>
-          </View>
-          <View className={styles.amountLine} />
-          <View className={styles.amountItem}>
-            <Text className={styles.amountLabel}>总支出</Text>
-            <Text className={styles.expense}>
-              {showExactTotal
-                ? formatMoney(statement?.totalExpense)
-                : formatCompactMoney(statement?.totalExpense)}
-            </Text>
-          </View>
-        </View>
-        <Text className={styles.amountHint} onClick={() => setShowExactTotal((prev) => !prev)}>
-          {showExactTotal ? '点击收起完整金额' : '金额已缩写，点击查看完整数字'}
-        </Text>
+        {!isCardCollapsed('summary') && (
+          <>
+            <View className={styles.holderRow}>
+              <Text className={styles.holder}>{statement?.accountHolder || '--'}</Text>
+              <RiskTags tags={customerTags.tagsFor(statement?.accountHolder)} />
+              {canTagCustomer && statement?.accountHolder ? (
+                <Text
+                  className={styles.tagEntry}
+                  onClick={() =>
+                    setTagTarget({
+                      subjectType: 'CUSTOMER',
+                      subjectKey: statement.accountHolder,
+                      tags: customerTags.tagsFor(statement.accountHolder)
+                    })
+                  }
+                >
+                  {customerTags.tagsFor(statement.accountHolder).length > 0 ? '改标' : '标记'}
+                </Text>
+              ) : null}
+            </View>
+            <Text className={styles.account}>{maskAccount(statement?.accountNo)}</Text>
+            <View className={styles.periodRow}>
+              <Text className={styles.period}>
+                {statement?.startDate || '--'} ~ {statement?.endDate || '--'}
+              </Text>
+              <Text className={styles.count}>{statement?.transactionCount ?? 0} 笔</Text>
+            </View>
+            <View className={styles.amountRow}>
+              <View className={styles.amountItem}>
+                <Text className={styles.amountLabel}>总收入</Text>
+                <MoneyText value={statement?.totalIncome} className={styles.income} />
+              </View>
+              <View className={styles.amountLine} />
+              <View className={styles.amountItem}>
+                <Text className={styles.amountLabel}>总支出</Text>
+                <MoneyText value={statement?.totalExpense} className={styles.expense} />
+              </View>
+            </View>
+            <Text className={styles.amountHint}>金额已缩写，点击金额查看完整数字</Text>
+          </>
+        )}
       </View>
 
       <View className={styles.filterRow}>
@@ -350,12 +348,16 @@ const StatementDetailPage: React.FC = () => {
       </View>
 
       <View className={styles.listHead}>
-        <Text className={styles.listTitle}>收支明细</Text>
+        <Text className={styles.listTitle} onClick={() => toggleCard('list')}>
+          收支明细
+        </Text>
         <Text className={styles.listCount}>
           已加载 {list.length} / 共 {total} 笔
         </Text>
       </View>
 
+      {!isCardCollapsed('list') && (
+        <>
       <View className={styles.listCard}>
         {list.length === 0 && !loading ? (
           <EmptyState text="没有符合条件的收支记录" />
@@ -385,6 +387,8 @@ const StatementDetailPage: React.FC = () => {
       {!loading && list.length > 0 && finishedRef.current ? (
         <Text className={styles.loadingText}>没有更多了</Text>
       ) : null}
+        </>
+      )}
 
       {/* 明细详情：完整字段 + 单字段复制 */}
       <TransactionDetailSheet

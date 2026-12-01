@@ -48,8 +48,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
@@ -68,6 +70,34 @@ public class RiskDatabaseService {
 
   /** 对手沉淀缓存有效期 */
   private static final Duration SYNC_TTL = Duration.ofMinutes(10);
+
+  /** 自定义标签编码前缀，后接 UUID（去横线），长度 39 满足编码列长度 */
+  private static final String CUSTOM_TAG_CODE_PREFIX = "CUSTOM_";
+
+  /** 单个对象（交易对手 / 客户）最多可挂的标签数 */
+  public static final int MAX_TAGS_PER_SUBJECT = 5;
+
+  /** 自定义标签名称长度上限 */
+  private static final int TAG_NAME_MAX_LENGTH = 32;
+
+  /** 标签说明长度上限（与 Web / 小程序输入限制一致） */
+  private static final int TAG_DESCRIPTION_MAX_LENGTH = 100;
+
+  /** 标签配色盘：新建标签从最不常用的颜色里挑，同类标签颜色尽量不重复 */
+  private static final List<String> TAG_COLOR_PALETTE = List.of(
+    "#409eff", "#f56c6c", "#e6a23c", "#67c23a", "#8e5cf7",
+    "#00b8a9", "#eb2f96", "#fa8c16", "#2f9e44", "#4956c7");
+
+  /** 历史语义色到十六进制色的映射：兼容已落库的 danger/warning/success/info/primary */
+  private static final Map<String, String> LEGACY_TAG_COLORS = Map.of(
+    "danger", "#f56c6c", "warning", "#e6a23c", "success", "#67c23a",
+    "primary", "#409eff", "info", "#909399");
+
+  /** 缺省/非法颜色回退值 */
+  private static final String FALLBACK_TAG_COLOR = "#909399";
+
+  private static final java.util.regex.Pattern HEX_COLOR =
+    java.util.regex.Pattern.compile("^#[0-9a-f]{6}$");
 
   private final RiskCounterpartyRepository counterpartyRepository;
   private final RiskTagRepository tagRepository;
@@ -138,14 +168,16 @@ public class RiskDatabaseService {
    */
   @Transactional
   public void ensurePresets() {
-    ensureTag("FUNDER", "外部出资方", RiskTag.SUBJECT_COUNTERPARTY, "warning",
+    ensureTag("FUNDER", "外部出资方", RiskTag.SUBJECT_COUNTERPARTY, "#e6a23c",
       "手工标记的外部出资方 / 资金来源方", 10);
-    ensureTag("BLACKLIST_CP", "重点关注对象", RiskTag.SUBJECT_COUNTERPARTY, "danger",
+    ensureTag("BLACKLIST_CP", "重点关注对象", RiskTag.SUBJECT_COUNTERPARTY, "#f56c6c",
       "手工标记的重点关注往来对象", 20);
-    ensureTag("CONSUMER", "日常消费类", RiskTag.SUBJECT_COUNTERPARTY, "info",
+    ensureTag("CONSUMER", "日常消费类", RiskTag.SUBJECT_COUNTERPARTY, "#909399",
       "系统规则自动标记：抖音、美团、淘宝、京东等日常消费平台", 90);
-    ensureTag("BLACKLIST_CUSTOMER", "重点关注户名", RiskTag.SUBJECT_CUSTOMER, "danger",
+    ensureTag("BLACKLIST_CUSTOMER", "重点关注户名", RiskTag.SUBJECT_CUSTOMER, "#f56c6c",
       "手工标记的重点关注户名", 10);
+
+    alignCustomTagColors();
 
     // 支付类中性名称收窄为完全匹配，避免「支付宝支付科技有限公司」「财付通支付科技有限公司」被包含规则误剔
     alignBuiltinRule("支付宝", RiskExclusionRule.MATCH_EXACT, "支付");
@@ -179,7 +211,13 @@ public class RiskDatabaseService {
 
   private void ensureTag(String code, String name, String subjectType, String color,
                          String description, int sortOrder) {
-    if (tagRepository.findByCode(code).isPresent()) {
+    RiskTag existing = tagRepository.findByCode(code).orElse(null);
+    if (existing != null) {
+      // 历史预置标签用语义色名（danger/warning/info），统一改成十六进制色，保证两端渲染一致
+      if (!color.equals(existing.getColor())) {
+        existing.setColor(color);
+        tagRepository.save(existing);
+      }
       return;
     }
     RiskTag tag = new RiskTag();
@@ -191,6 +229,49 @@ public class RiskDatabaseService {
     tag.setDescription(description);
     tag.setSortOrder(sortOrder);
     tagRepository.save(tag);
+  }
+
+  /**
+   * 历史自定义标签的颜色都是默认语义色 info，统一补成色盘色，避免旧标签全部同色；
+   * 仅处理 builtin=false 且颜色不是十六进制的情况，已迁移过的直接跳过。
+   */
+  private void alignCustomTagColors() {
+    List<RiskTag> tags = tagRepository.findAll();
+    Map<String, Integer> usage = new HashMap<>();
+    for (RiskTag tag : tags) {
+      String color = (tag.getColor() == null ? "" : tag.getColor().trim().toLowerCase(Locale.ROOT));
+      if (HEX_COLOR.matcher(color).matches()) {
+        usage.merge(color, 1, Integer::sum);
+      }
+    }
+    List<RiskTag> pending = tags.stream()
+      .filter(tag -> !Boolean.TRUE.equals(tag.getBuiltin()))
+      .filter(tag -> {
+        String color = (tag.getColor() == null ? "" : tag.getColor().trim().toLowerCase(Locale.ROOT));
+        return !HEX_COLOR.matcher(color).matches();
+      })
+      .sorted(Comparator.comparing(RiskTag::getId))
+      .toList();
+    for (RiskTag tag : pending) {
+      String color = leastUsedTagColor(usage);
+      tag.setColor(color);
+      tagRepository.save(tag);
+      usage.merge(color, 1, Integer::sum);
+    }
+  }
+
+  /** 色盘里用得最少的颜色，同频按色盘顺序取靠前的 */
+  private String leastUsedTagColor(Map<String, Integer> usage) {
+    String picked = TAG_COLOR_PALETTE.get(0);
+    int min = Integer.MAX_VALUE;
+    for (String color : TAG_COLOR_PALETTE) {
+      int count = usage.getOrDefault(color, 0);
+      if (count < min) {
+        min = count;
+        picked = color;
+      }
+    }
+    return picked;
   }
 
   private void ensureRule(String keyword, String matchType, String category) {
@@ -641,12 +722,248 @@ public class RiskDatabaseService {
 
   // ==================== 标签 ====================
 
-  public List<TagView> listTags(String subjectType) {
+  /**
+   * 标签列表：预置标签全局可见；自定义标签只返回「本组织及其下级组织」定义的（管理员全部）。
+   */
+  public List<TagView> listTags(String subjectType, Long userId) {
     List<RiskTag> tags = subjectType == null || subjectType.isBlank()
       ? tagRepository.findAllByOrderBySortOrderAscIdAsc()
       : tagRepository.findBySubjectTypeOrderBySortOrderAscIdAsc(subjectType);
-    return tags.stream().map(t -> new TagView(t.getId(), t.getCode(), t.getName(), t.getColor(),
-      t.getSubjectType(), null, t.getBuiltin(), t.getDescription())).toList();
+    java.util.function.Predicate<RiskTag> visible = tagVisibility(userId);
+    return tags.stream().filter(visible)
+      .map(t -> new TagView(t.getId(), t.getCode(), t.getName(), normalizeTagColor(t.getColor()),
+        t.getSubjectType(), null, t.getBuiltin(), t.getDescription())).toList();
+  }
+
+  /**
+   * 标签可见性判定：预置标签全局可见，管理员全部可见；
+   * 自定义标签对本组织及其下级组织可见（上级可见并维护下级创建的标签，下级看不到上级的）。
+   */
+  private java.util.function.Predicate<RiskTag> tagVisibility(Long userId) {
+    if (orgScope.isAdmin(userId)) {
+      return tag -> true;
+    }
+    Set<Long> scopeOrgIds = orgScope.scopeOrgIds(userId);
+    return tag -> Boolean.TRUE.equals(tag.getBuiltin())
+      || scopeOrgIds.contains(orgScope.effectiveOrgId(tag.getOrgId()));
+  }
+
+  /**
+   * 校验标签对当前用户可见，不可见时抛出指定提示。
+   */
+  private void requireTagVisible(RiskTag tag, Long userId, String message) {
+    if (!tagVisibility(userId).test(tag)) {
+      throw new IllegalArgumentException(message);
+    }
+  }
+
+  /**
+   * 新建自定义标签：编码由服务端生成，归属创建人组织。
+   *
+   * <p>查重范围为「同类主体下的预置标签名 + 同组织的自定义标签名」（不区分大小写），
+   * 不同组织之间允许重名。
+   */
+  @Transactional
+  public TagView createTag(String subjectType, String rawName, String rawColor, String rawDescription) {
+    String name = rawName == null ? "" : rawName.trim();
+    if (name.isEmpty()) {
+      throw new IllegalArgumentException("标签名称不能为空");
+    }
+    if (name.length() > TAG_NAME_MAX_LENGTH) {
+      throw new IllegalArgumentException("标签名称不能超过 " + TAG_NAME_MAX_LENGTH + " 个字符");
+    }
+    if (rawDescription != null && rawDescription.trim().length() > TAG_DESCRIPTION_MAX_LENGTH) {
+      throw new IllegalArgumentException("标签说明不能超过 " + TAG_DESCRIPTION_MAX_LENGTH + " 个字符");
+    }
+    Long orgId = orgScope.writeOrgId();
+    String nameKey = name.toLowerCase(Locale.ROOT);
+    List<RiskTag> existing = tagRepository.findBySubjectTypeOrderBySortOrderAscIdAsc(subjectType);
+    boolean duplicated = existing.stream().anyMatch(t -> sameName(t, nameKey)
+      && (Boolean.TRUE.equals(t.getBuiltin())
+      || Objects.equals(orgScope.effectiveOrgId(t.getOrgId()), orgId)));
+    if (duplicated) {
+      throw new IllegalArgumentException("标签名称已存在");
+    }
+    int sortOrder = existing.stream().map(RiskTag::getSortOrder).filter(Objects::nonNull)
+      .max(Comparator.naturalOrder()).map(max -> max + 10).orElse(100);
+    RiskTag tag = new RiskTag();
+    tag.setCode(CUSTOM_TAG_CODE_PREFIX + UUID.randomUUID().toString().replace("-", ""));
+    tag.setName(name);
+    tag.setSubjectType(subjectType);
+    tag.setColor(rawColor == null || rawColor.isBlank() ? autoTagColor(subjectType)
+      : normalizeTagColor(rawColor));
+    tag.setBuiltin(Boolean.FALSE);
+    tag.setOrgId(orgId);
+    tag.setDescription(rawDescription == null || rawDescription.isBlank() ? null : rawDescription.trim());
+    tag.setSortOrder(sortOrder);
+    RiskTag saved = tagRepository.save(tag);
+    return new TagView(saved.getId(), saved.getCode(), saved.getName(), saved.getColor(),
+      saved.getSubjectType(), null, saved.getBuiltin(), saved.getDescription());
+  }
+
+  private static boolean sameName(RiskTag tag, String nameKey) {
+    return tag.getName() != null && tag.getName().trim().toLowerCase(Locale.ROOT).equals(nameKey);
+  }
+
+  /**
+   * 新建标签的默认颜色：统计同类主体下已有标签的用色，取最不常用的色盘颜色。
+   */
+  private String autoTagColor(String subjectType) {
+    Map<String, Integer> usage = new HashMap<>();
+    for (RiskTag tag : tagRepository.findBySubjectTypeOrderBySortOrderAscIdAsc(subjectType)) {
+      usage.merge(normalizeTagColor(tag.getColor()), 1, Integer::sum);
+    }
+    return leastUsedTagColor(usage);
+  }
+
+  /** 颜色归一化：合法十六进制原样返回，历史语义色按映射转换，其余回退默认灰 */
+  private String normalizeTagColor(String rawColor) {
+    String color = rawColor == null ? "" : rawColor.trim().toLowerCase(Locale.ROOT);
+    if (HEX_COLOR.matcher(color).matches()) {
+      return color;
+    }
+    return LEGACY_TAG_COLORS.getOrDefault(color, FALLBACK_TAG_COLOR);
+  }
+
+  private RiskTag requireTag(Long id) {
+    return tagRepository.findById(id)
+      .orElseThrow(() -> new IllegalArgumentException("标签不存在"));
+  }
+
+  /**
+   * 按 id 取标签并校验归属：预置标签全局可用，自定义标签要求归属组织在当前用户可见范围内，管理员全部。
+   */
+  private RiskTag requireOperableTag(Long id, Long userId) {
+    RiskTag tag = requireTag(id);
+    requireTagVisible(tag, userId, "无权操作其他组织的标签");
+    return tag;
+  }
+
+  /**
+   * 标签使用量：该标签下的手工打标关联条数；同时返回主体类型供控制层做模块权限校验。
+   */
+  public TagUsage tagUsage(Long id, Long userId) {
+    RiskTag tag = requireOperableTag(id, userId);
+    int linkCount = tagLinkRepository.findByTagIdAndSource(id, RiskTagLink.SOURCE_MANUAL).size();
+    return new TagUsage(tag.getId(), tag.getSubjectType(), linkCount);
+  }
+
+  /**
+   * 标签适用主体类型：修改/删除前由控制层据此前置校验模块权限。
+   */
+  public String tagSubjectType(Long id, Long userId) {
+    return requireOperableTag(id, userId).getSubjectType();
+  }
+
+  /**
+   * 标签使用统计：只统计当前用户可见的标签，计数口径为当前用户可见的打标关联条数。
+   *
+   * <p>系统标签（source=SYSTEM）全局计入；手工标签按组织可见性（管理员全部，普通用户本组织及下级）。
+   */
+  public List<TagStat> tagStats(String subjectType, Long userId) {
+    List<TagView> tags = listTags(subjectType, userId);
+    if (tags.isEmpty()) {
+      return List.of();
+    }
+    boolean admin = orgScope.isAdmin(userId);
+    Set<Long> scopeOrgIds = orgScope.scopeOrgIds(userId);
+    List<TagStat> stats = new ArrayList<>(tags.size());
+    for (TagView tag : tags) {
+      long count = tagLinkRepository.findByTagId(tag.id()).stream()
+        .filter(link -> tagLinkVisible(link, scopeOrgIds, admin)).count();
+      stats.add(new TagStat(tag.id(), tag.code(), tag.name(), tag.color(), tag.subjectType(),
+        tag.builtin(), tag.description(), count));
+    }
+    return stats;
+  }
+
+  /**
+   * 标签下的主体明细：只返回当前用户可见的关联，按标记时间倒序（无时间的排最后）。
+   */
+  public TagSubjects tagSubjects(Long id, Long userId) {
+    RiskTag tag = requireTag(id);
+    requireTagVisible(tag, userId, "无权查看其他组织的标签");
+    boolean admin = orgScope.isAdmin(userId);
+    Set<Long> scopeOrgIds = orgScope.scopeOrgIds(userId);
+    Map<Long, String> orgNames = new HashMap<>();
+    List<TagSubjectView> subjects = tagLinkRepository.findByTagId(id).stream()
+      .filter(link -> tagLinkVisible(link, scopeOrgIds, admin))
+      .sorted(Comparator.comparing(RiskTagLink::getCreateTime,
+        Comparator.nullsLast(Comparator.reverseOrder())))
+      .map(link -> new TagSubjectView(link.getSubjectKey(), link.getSource(),
+        link.getOrgId(), sourceOrgName(link, orgNames), link.getCreateUser(), link.getCreateTime()))
+      .toList();
+    return new TagSubjects(tag.getSubjectType(), subjects);
+  }
+
+  /**
+   * 关联的组织名称：系统规则标签不归属组织，统一展示为「系统」。
+   */
+  private String sourceOrgName(RiskTagLink link, Map<Long, String> cache) {
+    if (link.getOrgId() == null) {
+      return RiskTagLink.SOURCE_SYSTEM.equals(link.getSource()) ? "系统" : null;
+    }
+    return cache.computeIfAbsent(link.getOrgId(), orgScope::orgName);
+  }
+
+  /**
+   * 修改自定义标签：名称规则与新建一致（同类主体内不区分大小写查重，排除自身）。
+   *
+   * <p>关联关系按 tagId 挂载，改名后无需改动，打标展示自然更新。
+   */
+  @Transactional
+  public TagView updateTag(Long id, String rawName, String rawColor, String rawDescription, Long userId) {
+    RiskTag tag = requireOperableTag(id, userId);
+    if (Boolean.TRUE.equals(tag.getBuiltin())) {
+      throw new IllegalArgumentException("预置标签不允许修改");
+    }
+    String name = rawName == null ? "" : rawName.trim();
+    if (name.isEmpty()) {
+      throw new IllegalArgumentException("标签名称不能为空");
+    }
+    if (name.length() > TAG_NAME_MAX_LENGTH) {
+      throw new IllegalArgumentException("标签名称不能超过 " + TAG_NAME_MAX_LENGTH + " 个字符");
+    }
+    if (rawDescription != null && rawDescription.trim().length() > TAG_DESCRIPTION_MAX_LENGTH) {
+      throw new IllegalArgumentException("标签说明不能超过 " + TAG_DESCRIPTION_MAX_LENGTH + " 个字符");
+    }
+    Long orgId = orgScope.effectiveOrgId(tag.getOrgId());
+    String nameKey = name.toLowerCase(Locale.ROOT);
+    boolean duplicated = tagRepository.findBySubjectTypeOrderBySortOrderAscIdAsc(tag.getSubjectType())
+      .stream().anyMatch(t -> !id.equals(t.getId()) && sameName(t, nameKey)
+        && (Boolean.TRUE.equals(t.getBuiltin())
+        || Objects.equals(orgScope.effectiveOrgId(t.getOrgId()), orgId)));
+    if (duplicated) {
+      throw new IllegalArgumentException("标签名称已存在");
+    }
+    tag.setName(name);
+    // 颜色未传或空白时保留原值，传了就走同一归一化（合法十六进制原样，历史语义色映射，其余回退默认灰）
+    if (rawColor != null && !rawColor.isBlank()) {
+      tag.setColor(normalizeTagColor(rawColor));
+    }
+    // 说明未传时保留原值，传空白则清空
+    if (rawDescription != null) {
+      tag.setDescription(rawDescription.isBlank() ? null : rawDescription.trim());
+    }
+    RiskTag saved = tagRepository.save(tag);
+    return new TagView(saved.getId(), saved.getCode(), saved.getName(),
+      normalizeTagColor(saved.getColor()),
+      saved.getSubjectType(), null, saved.getBuiltin(), saved.getDescription());
+  }
+
+  /**
+   * 删除自定义标签：级联清理该标签的手工打标关联，避免留下悬空 link；返回清理的关联条数。
+   */
+  @Transactional
+  public int deleteTag(Long id, Long userId) {
+    RiskTag tag = requireOperableTag(id, userId);
+    if (Boolean.TRUE.equals(tag.getBuiltin())) {
+      throw new IllegalArgumentException("预置标签不允许删除");
+    }
+    int removedLinks = tagLinkRepository.findByTagIdAndSource(id, RiskTagLink.SOURCE_MANUAL).size();
+    tagLinkRepository.deleteByTagIdAndSource(id, RiskTagLink.SOURCE_MANUAL);
+    tagRepository.delete(tag);
+    return removedLinks;
   }
 
   /**
@@ -661,6 +978,7 @@ public class RiskDatabaseService {
     }
     boolean admin = orgScope.isAdmin(userId);
     Set<Long> scopeOrgIds = orgScope.scopeOrgIds(userId);
+    java.util.function.Predicate<RiskTag> tagVisible = tagVisibility(userId);
     Map<Long, RiskTag> tagMap = tagRepository.findAll().stream()
       .collect(Collectors.toMap(RiskTag::getId, Function.identity()));
     Map<String, List<TagView>> result = new LinkedHashMap<>();
@@ -669,11 +987,11 @@ public class RiskDatabaseService {
         continue;
       }
       RiskTag tag = tagMap.get(link.getTagId());
-      if (tag == null) {
+      if (tag == null || !tagVisible.test(tag)) {
         continue;
       }
       result.computeIfAbsent(link.getSubjectKey(), k -> new ArrayList<>())
-        .add(new TagView(tag.getId(), tag.getCode(), tag.getName(), tag.getColor(),
+        .add(new TagView(tag.getId(), tag.getCode(), tag.getName(), normalizeTagColor(tag.getColor()),
           tag.getSubjectType(), link.getSource(), tag.getBuiltin(), tag.getDescription()));
     }
     return result;
@@ -700,9 +1018,20 @@ public class RiskDatabaseService {
     if (!tag.getSubjectType().equals(subjectType)) {
       throw new IllegalArgumentException("标签主体类型不匹配");
     }
+    requireTagVisible(tag, userId, "无权使用其他组织的标签");
     String key = normalize(rawSubject);
     if (key.isEmpty()) {
       throw new IllegalArgumentException("主体名称不能为空");
+    }
+    // 打标前校验上限：按当前用户可见标签去重计数，已挂过该标签的重复操作不受限制
+    List<TagView> currentTags = tagsByNames(subjectType, List.of(key), userId)
+      .getOrDefault(key, List.of());
+    boolean alreadyLinked = currentTags.stream().anyMatch(t -> tag.getId().equals(t.id()));
+    long distinctCount = currentTags.stream().map(TagView::id).distinct().count();
+    if (!alreadyLinked && distinctCount >= MAX_TAGS_PER_SUBJECT) {
+      String label = RiskTag.SUBJECT_CUSTOMER.equals(subjectType) ? "客户" : "交易对手";
+      throw new IllegalArgumentException("每个" + label + "最多标记 " + MAX_TAGS_PER_SUBJECT
+        + " 个标签，当前已满，请先取消一个标记后再操作");
     }
     Long orgId = orgScope.writeOrgId();
     RiskTagLink link = tagLinkRepository
@@ -981,6 +1310,20 @@ public class RiskDatabaseService {
 
   public record TagView(Long id, String code, String name, String color, String subjectType,
                         String source, Boolean builtin, String description) {
+  }
+
+  public record TagUsage(Long id, String subjectType, int linkCount) {
+  }
+
+  public record TagStat(Long id, String code, String name, String color, String subjectType,
+                        Boolean builtin, String description, long subjectCount) {
+  }
+
+  public record TagSubjectView(String subjectKey, String source, Long orgId, String orgName,
+                               String createUser, LocalDateTime createTime) {
+  }
+
+  public record TagSubjects(String subjectType, List<TagSubjectView> subjects) {
   }
 
   public record CounterpartyView(Long id, String nameKey, String displayName, String accountNos,

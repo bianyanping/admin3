@@ -15,7 +15,7 @@
       <el-icon class="risk-alert-icon"><WarningFilled /></el-icon>
       <span class="risk-alert-text">
         关注往来 <b>{{ summary.totalCount }}</b> 笔，涉及 <b>{{ summary.targetCount }}</b> 个往来对象，
-        合计 <b>{{ formatMoney(summary.totalAmount) }}</b> 元
+        合计 <b><MoneyText :value="summary.totalAmount" /></b> 元
       </span>
       <el-button text type="primary" size="small" class="risk-alert-btn" @click="visible = true">
         展开逐笔
@@ -30,7 +30,7 @@
           <el-tag v-if="group.matchType === 'NAME_ACCOUNT'" size="small" type="danger" effect="dark"
                   disable-transitions>名称+卡号</el-tag>
           <span class="risk-group-sub">
-            {{ group.count }} 笔 · 合计 {{ formatMoney(group.totalAmount) }} 元
+            {{ group.count }} 笔 · 合计 <MoneyText :value="group.totalAmount" /> 元
           </span>
         </div>
         <table class="risk-table">
@@ -57,7 +57,7 @@
                 {{ row.direction === '入' ? '收入' : row.direction === '出' ? '支出' : (row.direction || '--') }}
               </td>
               <td class="ta-r" :class="row.direction === '入' ? 'income' : 'expense'">
-                {{ formatMoney(row.amount) }}
+                <MoneyText :value="row.amount" />
               </td>
               <td>
                 <div>{{ row.hint }}</div>
@@ -108,15 +108,13 @@ import {computed, ref} from 'vue';
 import {useRouter} from 'vue-router';
 import {CircleCheck, WarningFilled} from '@element-plus/icons-vue';
 import type {RiskAlertGroup, RiskAlertRow, RiskAlertSummary} from '../api/bankStatement';
+import MoneyText from './MoneyText.vue';
 
 const props = defineProps<{ summary: RiskAlertSummary | null; failed?: boolean; loading?: boolean }>();
 const emit = defineEmits<{ (e: 'retry'): void }>();
 const holderTags = computed(() => props.summary?.holderTags || []);
 const router = useRouter();
 const visible = ref(false);
-
-const formatMoney = (value: any) =>
-  Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
 const tagType = (library: RiskAlertGroup['library']) => {
   if (library === 'BLACKLIST_CP' || library === 'BLACKLIST_CUSTOMER') return 'danger';

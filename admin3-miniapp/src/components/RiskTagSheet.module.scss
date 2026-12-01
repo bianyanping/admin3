@@ -9,6 +9,9 @@
 
 .panel {
   width: 100%;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
   background: #fff;
   border-radius: 24rpx 24rpx 0 0;
   padding-bottom: calc(env(safe-area-inset-bottom) + 12rpx);
@@ -43,6 +46,17 @@
   white-space: nowrap;
 }
 
+.limit {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #86909c;
+}
+
+.limitFull {
+  color: #ff7d00;
+}
+
 .cancel {
   padding-left: 24rpx;
   font-size: 28rpx;
@@ -50,7 +64,44 @@
 }
 
 .list {
-  padding: 8rpx 0;
+  flex: 1;
+  min-height: 0;
+  max-height: 48vh;
+  padding: 4rpx 0;
+}
+
+.searchBar {
+  display: flex;
+  align-items: center;
+  padding: 0 32rpx 12rpx;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  padding: 0 24rpx;
+  font-size: 26rpx;
+  color: #1d2129;
+  background: #f2f3f5;
+  border-radius: 32rpx;
+}
+
+.searchClear {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  font-size: 24rpx;
+  color: #86909c;
+}
+
+.more {
+  padding: 20rpx 32rpx;
+  text-align: center;
+}
+
+.moreText {
+  font-size: 24rpx;
+  color: #165dff;
 }
 
 .item {
@@ -75,14 +126,6 @@
   font-weight: 600;
 }
 
-.nameDanger {
-  color: #f53f3f;
-}
-
-.nameWarning {
-  color: #ff7d00;
-}
-
 .tagged {
   margin-left: 16rpx;
   padding: 2rpx 12rpx;
@@ -99,9 +142,16 @@
   color: #86909c;
 }
 
-.action {
+.rowActions {
   flex-shrink: 0;
   margin-left: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.action {
+  flex-shrink: 0;
   min-width: 112rpx;
   height: 60rpx;
   padding: 0 24rpx;
@@ -129,11 +179,137 @@
   color: #4e5969;
 }
 
+.miniActions {
+  display: flex;
+  align-items: center;
+  margin-top: 10rpx;
+}
+
+.mini {
+  padding: 2rpx 12rpx;
+  font-size: 24rpx;
+  color: #165dff;
+}
+
+.miniDanger {
+  color: #f53f3f;
+}
+
+.miniBusy {
+  opacity: 0.6;
+}
+
 .empty {
   padding: 48rpx 32rpx;
   font-size: 26rpx;
   color: #86909c;
   text-align: center;
+}
+
+.create {
+  display: flex;
+  align-items: center;
+  padding: 8rpx 32rpx 20rpx;
+}
+
+.createInput {
+  flex: 1;
+  min-width: 0;
+  height: 68rpx;
+  padding: 0 24rpx;
+  font-size: 26rpx;
+  color: #1d2129;
+  background: #f2f3f5;
+  border-radius: 34rpx;
+}
+
+.createBtn {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  height: 68rpx;
+  padding: 0 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 34rpx;
+  background: #165dff;
+}
+
+.createBtnBusy {
+  opacity: 0.6;
+}
+
+.createBtnText {
+  font-size: 26rpx;
+  color: #fff;
+}
+
+.formBox {
+  padding-bottom: 8rpx;
+}
+
+.formTitle {
+  display: block;
+  padding: 8rpx 32rpx 0;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #1d2129;
+}
+
+.formInput {
+  margin: 12rpx 32rpx 0;
+  height: 64rpx;
+  padding: 0 24rpx;
+  font-size: 26rpx;
+  color: #1d2129;
+  background: #f2f3f5;
+  border-radius: 32rpx;
+}
+
+.colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 16rpx 32rpx 0;
+}
+
+.colorChip {
+  margin-right: 16rpx;
+  padding: 4rpx 18rpx;
+  font-size: 22rpx;
+  color: #4e5969;
+  border: 1rpx dashed #c9cdd4;
+  border-radius: 24rpx;
+}
+
+.colorChipActive {
+  color: #1d2129;
+  border-color: #1d2129;
+}
+
+.colorDot {
+  width: 34rpx;
+  height: 34rpx;
+  margin-right: 16rpx;
+  border: 1rpx solid rgba(0, 0, 0, 0.08);
+  border-radius: 50%;
+}
+
+.colorDotActive {
+  box-shadow: 0 0 0 4rpx rgba(29, 33, 41, 0.35);
+}
+
+.formActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 16rpx 32rpx 0;
+}
+
+.formCancel {
+  margin-right: 24rpx;
+  font-size: 26rpx;
+  color: #86909c;
 }
 
 .tip {

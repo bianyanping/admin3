@@ -24,7 +24,7 @@
           <span class="btn-bell-badge" v-if="message"></span>
         </div>
         <!-- 用户头像 -->
-        <el-avatar class="user-avator" :size="30" :src="avatar || 'avatar.jpg'"/>
+        <el-avatar class="user-avator" :size="30" :src="resolveUserAvatar(avatar, userinfo.userId)"/>
         <!-- 用户名下拉菜单 -->
         <el-dropdown class="user-name" trigger="click" @command="handleCommand">
 					<span class="el-dropdown-link">
@@ -53,6 +53,7 @@ import {useSidebarStore} from '../store/sidebar';
 import {useRouter} from 'vue-router';
 import {logout} from "../api/login";
 import {useBasicStore} from "../store/basic";
+import {resolveUserAvatar} from "../utils/avatar";
 
 const userinfoStore = useBasicStore();
 const userinfo = userinfoStore.userinfo;

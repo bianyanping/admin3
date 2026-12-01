@@ -41,13 +41,13 @@
       <el-table-column prop="transactionCount" label="笔数" width="80" align="center"></el-table-column>
       <el-table-column label="收入" width="140" align="right">
         <template #default="{ row }">
-          <span class="income">{{ row.totalIncome }}</span>
+          <span class="income"><MoneyText :value="row.totalIncome" /></span>
           <span class="sub">({{ row.incomeCount }})</span>
         </template>
       </el-table-column>
       <el-table-column label="支出" width="140" align="right">
         <template #default="{ row }">
-          <span class="expense">{{ row.totalExpense }}</span>
+          <span class="expense"><MoneyText :value="row.totalExpense" /></span>
           <span class="sub">({{ row.expenseCount }})</span>
         </template>
       </el-table-column>
@@ -109,8 +109,8 @@
         <div class="card-row">
           <span class="k">收支</span>
           <span class="v">
-            <span class="income">{{ row.totalIncome }}</span>
-            <span class="expense" style="margin-left: 12px">{{ row.totalExpense }}</span>
+            <span class="income"><MoneyText :value="row.totalIncome" /></span>
+            <span class="expense" style="margin-left: 12px"><MoneyText :value="row.totalExpense" /></span>
           </span>
         </div>
         <div class="card-row">
@@ -265,6 +265,7 @@ import {useIsMobile} from '../composables/useIsMobile';
 import {useFillHeight} from '../composables/useFillHeight';
 import {useRiskTags} from '../composables/useRiskTags';
 import RiskTags from '../components/RiskTags.vue';
+import MoneyText from '../components/MoneyText.vue';
 
 const router = useRouter();
 const isMobile = useIsMobile();

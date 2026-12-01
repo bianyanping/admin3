@@ -86,13 +86,11 @@ public class KeywordAnalysisService {
   }
 
   /**
-   * 分组列表：普通用户仅自己的分组；管理员看全部并可管理。
+   * 分组列表：只返回当前用户自己的分组（管理员同样只看自己的）。
+   * 预置分组按用户各存一份，若管理员聚合全部用户的分组，配置弹窗会出现多份同名分组且启停状态不一致。
    */
   public List<KeywordGroup> listGroups(Long userId) {
     ensurePresets(userId);
-    if (scopeService.isAdmin(userId)) {
-      return groupRepository.findAllByOrderByIdAsc();
-    }
     return groupRepository.findAllByOwnerUserIdOrderByIdAsc(userId);
   }
 

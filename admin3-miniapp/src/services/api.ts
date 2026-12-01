@@ -2,17 +2,28 @@ import Taro from '@tarojs/taro';
 import { callFunction } from './cloud';
 import { clearToken, getToken, redirectToLogin, request, setToken } from '@/utils/request';
 import { canUseAnyService, resolveApiBase, USE_ANY_SERVICE } from '@/config';
-import { callContainer, callContainerBinary, describeChannelError } from '@/utils/cloudContainer';
+import {
+  callContainer,
+  callContainerBinary,
+  describeChannelError,
+  isAnyServiceBroken,
+  isChannelUnavailable,
+  markAnyServiceBroken
+} from '@/utils/cloudContainer';
 import type {
   AccountHolderOption,
+  CashWithdrawalAnalysis,
   CounterpartyAnalysis,
   CounterpartyDetail,
   DashboardStats,
+  FrequentExpenseAnalysis,
   HolderAnalysis,
   KeywordAnalysisResult,
   PageResult,
   RiskAlertSummary,
   RiskTagItem,
+  RiskTagStat,
+  RiskTagSubject,
   Statement,
   StatementImportResult,
   StatementQuery,
@@ -234,6 +245,55 @@ interface RawCounterpartyAnalysis {
   items: RawCounterpartyRow[];
 }
 
+interface RawCashWithdrawalItem {
+  id: number;
+  statementId: number;
+  transDate: string | null;
+  amount: number | null;
+  summary: string | null;
+  matchedKeywords?: string[];
+  bankName: string | null;
+  accountNo: string | null;
+  accountHolder: string | null;
+}
+
+interface RawCashWithdrawalAnalysis {
+  accountHolder: string;
+  count: number;
+  totalAmount: number | null;
+  largestAmount: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  excludedWalletCount?: number;
+  keywords?: string[];
+  items?: RawCashWithdrawalItem[];
+}
+
+interface RawFrequentExpenseRow {
+  name: string;
+  displayName: string;
+  expenseCount: number;
+  expenseTotal: number | null;
+  avgAmount: number | null;
+  lastDate: string | null;
+  accountCount: number;
+  holderCount: number;
+}
+
+interface RawFrequentExpenseAnalysis {
+  accountHolder: string;
+  minCount: number;
+  minAmount: number | null;
+  counterpartyCount: number;
+  scannedCounterpartyCount: number;
+  scannedExpenseCount: number;
+  excludedBlankCount: number;
+  excludedSelfTransferCount: number;
+  excludedSelfTransferAmount: number | null;
+  matchedExpenseTotal: number | null;
+  items?: RawFrequentExpenseRow[];
+}
+
 interface RawMonthlyFlow {
   month: string;
   income: number;
@@ -452,6 +512,145 @@ export async function bindAccount(
   return { user: toProfile(result.user) };
 }
 
+/**
+ * 头像地址解析。
+ *
+ * <p>后端本地存储返回的是站点相对地址（如 `storage/fetch/avatars/2026/12/01/x.png`），
+ * 小程序 `<Image>` 会把它按页面路径解析成 `pages/mine/storage/fetch/...` 而加载失败，
+ * 这里统一补成后端绝对地址；历史默认值（如 `avatar.jpg`）在小程序包内不存在，返回空串走占位。
+ */
+export function resolveAvatarUrl(value?: string | null): string {
+  const raw = value?.trim();
+  if (!raw) return '';
+  if (/^(https?:|wxfile:|cloud:)/i.test(raw)) return raw;
+  const base = resolveApiBase();
+  if (raw.startsWith('/')) return `${base}${raw}`;
+  if (raw.startsWith('storage/')) return `${base}/${raw}`;
+  return '';
+}
+
+/** 读取本地临时文件为 ArrayBuffer（云通道二进制上传需要） */
+const readFileAsArrayBuffer = (filePath: string): Promise<ArrayBuffer> =>
+  new Promise((resolve, reject) => {
+    Taro.getFileSystemManager().readFile({
+      filePath,
+      success: (res) => {
+        if (res.data instanceof ArrayBuffer) {
+          resolve(res.data);
+        } else {
+          reject(new Error('读取头像文件失败'));
+        }
+      },
+      fail: (err) => reject(new Error(err?.errMsg || '读取头像文件失败'))
+    });
+  });
+
+/** 从上传接口返回值里取文件地址，相对 key 转成可展示的 fetch 路径 */
+const pickUploadedUrl = (payload: any): string => {
+  const first = Array.isArray(payload) ? payload[0] : payload;
+  const url = first?.url || (first?.key ? `storage/fetch/${first.key}` : '');
+  if (!url) {
+    throw new Error('头像上传未返回地址，请重试');
+  }
+  return url;
+};
+
+/** 头像直连上传（开发工具 / 非云托管环境的兜底，显式携带 Authorization） */
+const uploadAvatarDirect = async (
+  filePath: string,
+  fileName: string,
+  token: string
+): Promise<string> => {
+  let result: Taro.uploadFile.SuccessCallbackResult;
+  try {
+    result = await Taro.uploadFile({
+      url: `${resolveApiBase()}/storage/upload?category=avatar`,
+      filePath,
+      name: 'files',
+      fileName,
+      timeout: 60000,
+      header: { Authorization: `Bearer ${token}` }
+    });
+  } catch (err) {
+    throw new Error(`头像上传失败：${(err as { errMsg?: string })?.errMsg || '网络异常'}`);
+  }
+  if (result.statusCode === 401) {
+    clearToken();
+    redirectToLogin();
+    throw new Error('登录已过期，请重新登录');
+  }
+  if (result.statusCode >= 400) {
+    let message = '';
+    try {
+      message = (JSON.parse(result.data) as { message?: string })?.message || '';
+    } catch (err) {
+      // 错误体不是 JSON 时用状态码兜底
+    }
+    throw new Error(message || `头像上传失败（${result.statusCode}）`);
+  }
+  let files: { url?: string; key?: string }[] = [];
+  try {
+    files = JSON.parse(result.data) as { url?: string; key?: string }[];
+  } catch (err) {
+    throw new Error('头像上传返回解析失败，请重试');
+  }
+  return pickUploadedUrl(files);
+};
+
+/** 上传头像文件到后端存储，返回可落库的头像地址 */
+export async function uploadAvatarFile(filePath: string, fileName: string): Promise<string> {
+  if (!isWeapp) {
+    throw new Error('请在微信中更换头像');
+  }
+  const token = getToken();
+  if (!token) {
+    clearToken();
+    redirectToLogin();
+    throw new Error('登录已过期，请重新登录');
+  }
+  // 优先走云通道二进制上传：与其它业务请求同一条鉴权链路，Authorization 由 callContainer 携带；
+  // 直连 https 公网域名的 multipart 请求在部分转发链路上会丢失请求头，导致后端判定「未授权」。
+  if (USE_ANY_SERVICE && canUseAnyService() && !isAnyServiceBroken()) {
+    try {
+      const body = await readFileAsArrayBuffer(filePath);
+      const query = `category=avatar&fileName=${encodeURIComponent(fileName || 'avatar.png')}`;
+      const res = await callContainerBinary(`/storage/upload-binary?${query}`, body, token);
+      if (res.statusCode === 401) {
+        clearToken();
+        redirectToLogin();
+        throw new Error('登录已过期，请重新登录');
+      }
+      if (res.statusCode >= 400) {
+        throw new Error((res.data as { message?: string })?.message || `头像上传失败（${res.statusCode}）`);
+      }
+      return pickUploadedUrl(res.data);
+    } catch (err) {
+      if (!isChannelUnavailable(err)) {
+        throw err;
+      }
+      console.warn('[Upload] 云通道不可用，头像改走 https 直连', describeChannelError(err));
+      markAnyServiceBroken();
+    }
+  }
+  return uploadAvatarDirect(filePath, fileName, token);
+}
+
+/** 保存当前登录用户的头像 */
+export async function updateAvatar(avatar: string): Promise<void> {
+  await request('/users/me/avatar', {
+    method: 'PUT',
+    data: { avatar }
+  });
+}
+
+/** 修改当前登录用户的密码（校验旧密码） */
+export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
+  await request('/users/password', {
+    method: 'POST',
+    data: { oldPassword, newPassword }
+  });
+}
+
 export async function getDashboard(days: number): Promise<DashboardStats> {
   if (!isWeapp) {
     return callFunction<DashboardStats>('getDashboard', { days });
@@ -554,6 +753,96 @@ export async function getTransactions(
     list: (raw.content || []).map((item) => toTransaction(item, query.statementId)),
     total: raw.totalElements
   };
+}
+
+/**
+ * 标签定义列表：系统内置标签 + 自定义标签，打标弹层据此渲染全部可选项。
+ *
+ * <p>返回项含 code / name / color / builtin / description，与 Web 端个人标记库同源。
+ */
+export async function getTagDefinitions(
+  subjectType: 'CUSTOMER' | 'COUNTERPARTY'
+): Promise<RiskTagItem[]> {
+  const list = await request<RiskTagItem[]>(
+    `/risk/tags?subjectType=${encodeURIComponent(subjectType)}`
+  );
+  return Array.isArray(list) ? list : [];
+}
+
+/**
+ * 新建自定义标签：重名时后端返回业务错误「标签名称已存在」。
+ * 权限：对手 risk:counterparty:manage；客户 risk:blacklist:manage。
+ * color / description 不传时由后端自动分配颜色、描述留空。
+ */
+export async function createRiskTag(
+  subjectType: 'CUSTOMER' | 'COUNTERPARTY',
+  name: string,
+  color?: string,
+  description?: string
+): Promise<RiskTagItem> {
+  return request<RiskTagItem>('/risk/tags', {
+    method: 'POST',
+    data: { subjectType, name, color, description }
+  });
+}
+
+/**
+ * 标签统计：当前用户可见标签及其被打标主体数，与 Web 端标签统计同源。
+ *
+ * <p>subjectType 可选，缺省统计全部主体类型；返回非数组时按空列表处理。
+ * 权限：任一 risk:funder:view / risk:blacklist:view / risk:counterparty:view。
+ */
+export async function getRiskTagStats(
+  subjectType?: 'CUSTOMER' | 'COUNTERPARTY'
+): Promise<RiskTagStat[]> {
+  const query = subjectType ? `?subjectType=${encodeURIComponent(subjectType)}` : '';
+  const list = await request<RiskTagStat[]>(`/risk/tags/stats${query}`);
+  return Array.isArray(list) ? list : [];
+}
+
+/**
+ * 标签下的打标主体：按标记时间倒序，返回非数组时按空列表处理。
+ * 标签不可见时后端返回「无权查看其他组织的标签」。
+ */
+export async function getRiskTagSubjects(tagId: number): Promise<RiskTagSubject[]> {
+  const list = await request<RiskTagSubject[]>(`/risk/tags/${tagId}/subjects`);
+  return Array.isArray(list) ? list : [];
+}
+
+/**
+ * 标签使用情况：被多少个主体打过该标签，删除前据此提示影响范围。
+ * 仅自定义标签（builtin=false）有维护入口。
+ */
+export async function getRiskTagUsage(id: number): Promise<{ linkCount: number }> {
+  const result = await request<{ linkCount?: number }>(`/risk/tags/${id}/usage`);
+  return { linkCount: Number(result?.linkCount) || 0 };
+}
+
+/**
+ * 修改自定义标签名称：仅 builtin=false 可改。
+ * 权限：对手 risk:counterparty:manage；客户 risk:blacklist:manage。
+ */
+export async function updateRiskTag(
+  id: number,
+  name: string,
+  color?: string,
+  description?: string
+): Promise<RiskTagItem> {
+  return request<RiskTagItem>(`/risk/tags/${id}`, {
+    method: 'PUT',
+    data: { name, color, description }
+  });
+}
+
+/**
+ * 删除自定义标签定义：后端级联移除该标签的全部打标关联，返回移除的关联条数。
+ * 权限：对手 risk:counterparty:manage；客户 risk:blacklist:manage。
+ */
+export async function deleteRiskTag(id: number): Promise<{ removedLinks: number }> {
+  const result = await request<{ removedLinks?: number }>(`/risk/tags/${id}`, {
+    method: 'DELETE'
+  });
+  return { removedLinks: Number(result?.removedLinks) || 0 };
 }
 
 /**
@@ -894,6 +1183,102 @@ export async function getCounterpartyDetail(
       accountNo: item.accountNo || '',
       accountHolder: item.accountHolder || '',
       selfTransfer: Boolean(item.selfTransfer)
+    }))
+  };
+}
+
+/** 取现记录：识别取现类支出，返回笔数、金额与逐笔明细 */
+export async function getCashWithdrawals(
+  accountHolder?: string
+): Promise<CashWithdrawalAnalysis> {
+  if (!isWeapp) {
+    return {
+      accountHolder: accountHolder || '',
+      count: 0,
+      totalAmount: 0,
+      largestAmount: 0,
+      startDate: null,
+      endDate: null,
+      excludedWalletCount: 0,
+      keywords: [],
+      items: []
+    };
+  }
+  const raw = await request<RawCashWithdrawalAnalysis>('/bank-statements/cash-withdrawals', {
+    data: { accountHolder: accountHolder || undefined }
+  });
+  return {
+    accountHolder: raw.accountHolder || '',
+    count: Number(raw.count) || 0,
+    totalAmount: Number(raw.totalAmount) || 0,
+    largestAmount: Number(raw.largestAmount) || 0,
+    startDate: raw.startDate || null,
+    endDate: raw.endDate || null,
+    excludedWalletCount: Number(raw.excludedWalletCount) || 0,
+    keywords: raw.keywords || [],
+    items: (raw.items || []).map((item) => ({
+      id: item.id,
+      statementId: item.statementId,
+      transDate: item.transDate || '',
+      amount: Number(item.amount) || 0,
+      summary: item.summary || '',
+      matchedKeywords: item.matchedKeywords || [],
+      bankName: item.bankName || '',
+      accountNo: item.accountNo || '',
+      accountHolder: item.accountHolder || ''
+    }))
+  };
+}
+
+/** 交易对手高频支出：按对方户名聚合支出，阈值默认 笔数>3 且 金额>1000，可调 */
+export async function getFrequentExpenses(params: {
+  accountHolder?: string;
+  minCount?: number;
+  minAmount?: number;
+}): Promise<FrequentExpenseAnalysis> {
+  const { accountHolder, minCount, minAmount } = params;
+  if (!isWeapp) {
+    return {
+      accountHolder: accountHolder || '',
+      minCount: minCount ?? 3,
+      minAmount: minAmount ?? 1000,
+      counterpartyCount: 0,
+      scannedCounterpartyCount: 0,
+      scannedExpenseCount: 0,
+      excludedBlankCount: 0,
+      excludedSelfTransferCount: 0,
+      excludedSelfTransferAmount: 0,
+      matchedExpenseTotal: 0,
+      items: []
+    };
+  }
+  const raw = await request<RawFrequentExpenseAnalysis>('/bank-statements/frequent-expenses', {
+    data: {
+      accountHolder: accountHolder || undefined,
+      minCount,
+      minAmount
+    }
+  });
+  return {
+    accountHolder: raw.accountHolder || '',
+    minCount: Number(raw.minCount) || 0,
+    minAmount: Number(raw.minAmount) || 0,
+    counterpartyCount: Number(raw.counterpartyCount) || 0,
+    scannedCounterpartyCount: Number(raw.scannedCounterpartyCount) || 0,
+    scannedExpenseCount: Number(raw.scannedExpenseCount) || 0,
+    excludedBlankCount: Number(raw.excludedBlankCount) || 0,
+    excludedSelfTransferCount: Number(raw.excludedSelfTransferCount) || 0,
+    excludedSelfTransferAmount: Number(raw.excludedSelfTransferAmount) || 0,
+    matchedExpenseTotal: Number(raw.matchedExpenseTotal) || 0,
+    items: (raw.items || []).map((item) => ({
+      name: item.name,
+      displayName: item.displayName,
+      expenseCount: Number(item.expenseCount) || 0,
+      expenseTotal: Number(item.expenseTotal) || 0,
+      avgAmount: Number(item.avgAmount) || 0,
+      lastDate: item.lastDate || null,
+      accountCount: Number(item.accountCount) || 0,
+      holderCount: Number(item.holderCount) || 0
     }))
   };
 }

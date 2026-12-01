@@ -79,9 +79,9 @@
                 <template #default="scope">
                   <el-image
                     class="table-td-thumb"
-                    :src="scope.row.avatar || 'avatar.jpg'"
+                    :src="resolveUserAvatar(scope.row.avatar, scope.row.id)"
                     :z-index="10"
-                    :preview-src-list="[scope.row.avatar || 'avatar.jpg']"
+                    :preview-src-list="[resolveUserAvatar(scope.row.avatar, scope.row.id)]"
                     preview-teleported
                   >
                   </el-image>
@@ -149,8 +149,8 @@
                 <div class="uc-head">
                   <el-image
                     class="uc-avatar"
-                    :src="row.avatar || 'avatar.jpg'"
-                    :preview-src-list="[row.avatar || 'avatar.jpg']"
+                    :src="resolveUserAvatar(row.avatar, row.id)"
+                    :preview-src-list="[resolveUserAvatar(row.avatar, row.id)]"
                     preview-teleported
                     fit="cover"
                   ></el-image>
@@ -358,6 +358,7 @@ import {
   updateOrganization
 } from "../api/organization";
 import AvatarUpload from "../components/AvatarUpload.vue";
+import {resolveUserAvatar} from "../utils/avatar";
 
 interface OrgTreeNode {
   name: string

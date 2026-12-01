@@ -3,6 +3,7 @@ package tech.wetech.admin3.risk.controller;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -87,6 +88,17 @@ public class RiskDatabaseController {
   }
 
   /**
+   * 标签查看权限：客户标签归黑名单库，其余标签归交易对手库。
+   */
+  private void requireTagViewPermission(String subjectType) {
+    if (RiskTag.SUBJECT_CUSTOMER.equals(subjectType)) {
+      requireAnyPermission(PERM_BLACKLIST_VIEW);
+      return;
+    }
+    requireAnyPermission(PERM_COUNTERPARTY_VIEW);
+  }
+
+  /**
    * 风险数据库汇总：沉淀对手数、消费型剔除数、农户/客户数、黑名单与资方数量、剔除规则。
    */
   @GetMapping("/summary")
@@ -143,7 +155,100 @@ public class RiskDatabaseController {
   @RequiresPermissions(value = {PERM_FUNDER_VIEW, PERM_BLACKLIST_VIEW, PERM_COUNTERPARTY_VIEW}, logical = Logical.OR)
   public ResponseEntity<List<RiskDatabaseService.TagView>> tags(
     @RequestParam(value = "subjectType", required = false) String subjectType) {
-    return ResponseEntity.ok(riskDatabaseService.listTags(subjectType));
+    return ResponseEntity.ok(riskDatabaseService.listTags(subjectType, currentUserId()));
+  }
+
+  /**
+   * 新建自定义标签：供 Web / 小程序打标时即时新增，编码由服务端生成。
+   */
+  @PostMapping("/tags")
+  @RequiresPermissions(value = {PERM_BLACKLIST_MANAGE, PERM_COUNTERPARTY_MANAGE}, logical = Logical.OR)
+  public ResponseEntity<RiskDatabaseService.TagView> createTag(
+    @RequestBody @Valid CreateTagRequest request) {
+    String subjectType = requireSubjectType(request.subjectType());
+    requireTagPermission(subjectType, null);
+    try {
+      return ResponseEntity.ok(riskDatabaseService.createTag(subjectType, request.name(),
+        request.color(), request.description()));
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, e.getMessage());
+    }
+  }
+
+  /**
+   * 标签使用统计：当前用户可见标签下的可见打标关联条数。
+   *
+   * @param subjectType 可选，COUNTERPARTY/CUSTOMER，缺省统计全部主体类型
+   */
+  @GetMapping("/tags/stats")
+  @RequiresPermissions(value = {PERM_FUNDER_VIEW, PERM_BLACKLIST_VIEW, PERM_COUNTERPARTY_VIEW}, logical = Logical.OR)
+  public ResponseEntity<List<RiskDatabaseService.TagStat>> tagStats(
+    @RequestParam(value = "subjectType", required = false) String subjectType) {
+    try {
+      return ResponseEntity.ok(riskDatabaseService.tagStats(subjectType, currentUserId()));
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, e.getMessage());
+    }
+  }
+
+  /**
+   * 标签下的主体明细：按标签主体类型做模块级权限校验。
+   */
+  @GetMapping("/tags/{id}/subjects")
+  @RequiresPermissions(value = {PERM_FUNDER_VIEW, PERM_BLACKLIST_VIEW, PERM_COUNTERPARTY_VIEW}, logical = Logical.OR)
+  public ResponseEntity<List<RiskDatabaseService.TagSubjectView>> tagSubjects(@PathVariable("id") Long id) {
+    try {
+      RiskDatabaseService.TagSubjects result = riskDatabaseService.tagSubjects(id, currentUserId());
+      requireTagViewPermission(result.subjectType());
+      return ResponseEntity.ok(result.subjects());
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, e.getMessage());
+    }
+  }
+
+  /**
+   * 标签使用量：该标签被多少条手工打标关联使用。
+   */
+  @GetMapping("/tags/{id}/usage")
+  @RequiresPermissions(value = {PERM_BLACKLIST_VIEW, PERM_COUNTERPARTY_VIEW}, logical = Logical.OR)
+  public ResponseEntity<Map<String, Integer>> tagUsage(@PathVariable("id") Long id) {
+    try {
+      RiskDatabaseService.TagUsage usage = riskDatabaseService.tagUsage(id, currentUserId());
+      requireTagViewPermission(usage.subjectType());
+      return ResponseEntity.ok(Map.of("linkCount", usage.linkCount()));
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, e.getMessage());
+    }
+  }
+
+  /**
+   * 修改自定义标签：名称、颜色、说明；预置标签不可修改。
+   */
+  @PutMapping("/tags/{id}")
+  @RequiresPermissions(value = {PERM_BLACKLIST_MANAGE, PERM_COUNTERPARTY_MANAGE}, logical = Logical.OR)
+  public ResponseEntity<RiskDatabaseService.TagView> updateTag(@PathVariable("id") Long id,
+                                                               @RequestBody @Valid UpdateTagRequest request) {
+    try {
+      requireTagPermission(riskDatabaseService.tagSubjectType(id, currentUserId()), null);
+      return ResponseEntity.ok(riskDatabaseService.updateTag(id, request.name(), request.color(),
+        request.description(), currentUserId()));
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, e.getMessage());
+    }
+  }
+
+  /**
+   * 删除自定义标签：级联清理该标签的手工打标关联；预置标签不可删除。
+   */
+  @DeleteMapping("/tags/{id}")
+  @RequiresPermissions(value = {PERM_BLACKLIST_MANAGE, PERM_COUNTERPARTY_MANAGE}, logical = Logical.OR)
+  public ResponseEntity<Map<String, Integer>> deleteTag(@PathVariable("id") Long id) {
+    try {
+      requireTagPermission(riskDatabaseService.tagSubjectType(id, currentUserId()), null);
+      return ResponseEntity.ok(Map.of("removedLinks", riskDatabaseService.deleteTag(id, currentUserId())));
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, e.getMessage());
+    }
   }
 
   /**
@@ -264,6 +369,15 @@ public class RiskDatabaseController {
   }
 
   public record BatchTagsRequest(@NotBlank String subjectType, List<String> names) {
+  }
+
+  public record CreateTagRequest(@NotBlank String subjectType,
+                                 @NotBlank @Size(max = 32, message = "标签名称不能超过 32 个字符") String name,
+                                 String color, String description) {
+  }
+
+  public record UpdateTagRequest(@NotBlank @Size(max = 32, message = "标签名称不能超过 32 个字符") String name,
+                                 String color, String description) {
   }
 
   public record LinkTagRequest(@NotBlank String subjectType, @NotBlank String subjectKey,

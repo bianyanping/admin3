@@ -32,11 +32,12 @@ import 'cropperjs/dist/cropper.css';
 import {ref, watch} from "vue";
 import {ElMessage} from "element-plus";
 import {upload} from "../api/storage";
+import {resolveUserAvatar} from "../utils/avatar";
 
 const props = defineProps(['imgSrc']);
 const emits = defineEmits(['onSelect']);
-const avatarImg = ref('avatar.jpg');
-const cropImg = ref('avatar.jpg');
+const avatarImg = ref(resolveUserAvatar(props.imgSrc));
+const cropImg = ref('');
 
 const dialogVisible = ref(false);
 const cropper: any = ref();
@@ -61,13 +62,18 @@ const cropImage = () => {
   cropImg.value = cropper.value.getCroppedCanvas().toDataURL();
 }
 watch(() => props.imgSrc, () => {
-  avatarImg.value = props.imgSrc;
+  avatarImg.value = resolveUserAvatar(props.imgSrc);
   cropImg.value = props.imgSrc;
 }, {
   deep: true,
   immediate: true
 });
 const saveAvatar = () => {
+  // 未选择图片时不提交，避免把默认头像当成用户头像存下来
+  if (!cropImg.value) {
+    ElMessage.warning('请先选择图片');
+    return;
+  }
   avatarImg.value = cropImg.value;
   dialogVisible.value = false;
   fetch(cropImg.value)

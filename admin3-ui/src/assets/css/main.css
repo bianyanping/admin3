@@ -154,6 +154,45 @@ a {
     display: none !important;
 }
 
+/* ===== 区块卡片折叠（点击标题收展，无箭头，默认展开） ===== */
+.collapse-head {
+    cursor: pointer;
+    user-select: none;
+}
+
+.collapse-head:hover {
+    color: #409eff;
+}
+
+/* 自定义卡片：根节点加 is-collapsed，头部为 .card-head */
+.card.is-collapsed > *:not(.card-head) {
+    display: none;
+}
+
+.card.is-collapsed > .card-head {
+    margin-bottom: 0;
+}
+
+/* 其他自定义区块：根节点加 is-collapsed，主体为 .collapse-body */
+.is-collapsed > .collapse-body {
+    display: none;
+}
+
+/* 折叠后标题不再留出下方空白 */
+.is-collapsed > .collapse-head {
+    margin-bottom: 0;
+}
+
+/* Element Plus 卡片：根节点加 is-collapsed，折叠时隐藏 body / footer */
+.el-card.is-collapsed > .el-card__body,
+.el-card.is-collapsed > .el-card__footer {
+    display: none;
+}
+
+.el-card.is-collapsed > .el-card__header {
+    border-bottom: none;
+}
+
 /* ===== 移动端 / 窄屏适配（断点与 header.vue 保持一致） ===== */
 @media (max-width: 768px) {
     .content-box,

@@ -34,4 +34,6 @@ public interface RiskTagLinkRepository extends JpaRepository<RiskTagLink, Long> 
   void deleteByTagIdAndSource(@Param("tagId") Long tagId, @Param("source") String source);
 
   List<RiskTagLink> findByTagIdAndSource(Long tagId, String source);
+
+  List<RiskTagLink> findByTagId(Long tagId);
 }

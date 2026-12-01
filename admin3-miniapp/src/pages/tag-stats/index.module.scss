@@ -1,0 +1,323 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  box-sizing: border-box;
+  background: $gradient-page;
+}
+
+/* ===== 顶部：分段 Tab + 搜索 ===== */
+.header {
+  flex: none;
+  padding: $spacing-lg $page-padding $spacing-md;
+  background: $gradient-header;
+}
+
+.headerTitle {
+  display: block;
+  font-size: $font-size-xl;
+  font-weight: $font-weight-semibold;
+  color: $color-text-white;
+}
+
+.headerSub {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.tabs {
+  display: flex;
+  margin-top: $spacing-md;
+  padding: 4rpx;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: $radius-round;
+}
+
+.tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 68rpx;
+  border-radius: $radius-round;
+  transition: background $transition-fast;
+}
+
+.tabActive {
+  background: $color-bg-card;
+}
+
+.tabText {
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.tabTextActive {
+  color: $color-primary;
+  font-weight: $font-weight-semibold;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  height: $button-height-sm;
+  margin-top: $spacing-md;
+  padding: 0 $spacing-md;
+  background: $color-bg-card;
+  border-radius: $radius-round;
+}
+
+.searchInput {
+  flex: 1;
+  height: 100%;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+}
+
+.searchPlaceholder {
+  color: $color-text-tertiary;
+}
+
+.searchClear {
+  flex: none;
+  margin-left: $spacing-xs;
+  font-size: $font-size-xs;
+  color: $color-primary;
+}
+
+/* ===== 标签列表 ===== */
+.listScroll {
+  flex: 1;
+  min-height: 0;
+  padding: $spacing-md $page-padding $spacing-xl;
+}
+
+.tagItem {
+  display: flex;
+  align-items: center;
+  padding: $spacing-md $spacing-lg;
+  margin-bottom: $spacing-sm;
+  background: $color-bg-card;
+  border-radius: $radius-md;
+  box-shadow: $shadow-card;
+
+  &:active {
+    opacity: 0.75;
+  }
+}
+
+.dot {
+  flex: none;
+  width: 16rpx;
+  height: 16rpx;
+  margin-right: $spacing-sm;
+  border-radius: $radius-round;
+}
+
+.tagText {
+  flex: 1;
+  min-width: 0;
+}
+
+.tagName {
+  min-width: 0;
+  font-size: $font-size-md;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.tagDesc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.badge {
+  flex: none;
+  margin-left: $spacing-xs;
+  padding: 0 10rpx;
+  font-size: 20rpx;
+  line-height: 32rpx;
+  color: $color-text-tertiary;
+  background: $color-bg-hover;
+  border-radius: $radius-xs;
+}
+
+.tagCount {
+  flex: none;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+}
+
+.arrow {
+  flex: none;
+  margin-left: $spacing-xs;
+  font-size: $font-size-xl;
+  color: $color-text-disabled;
+}
+
+/* ===== 加载 / 错误 / 空态 ===== */
+.state {
+  display: block;
+  padding: $spacing-xl 0;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+  text-align: center;
+}
+
+.stateBox {
+  padding: $spacing-lg;
+  background: $color-bg-card;
+  border-radius: $radius-md;
+  box-shadow: $shadow-card;
+}
+
+.stateError {
+  display: block;
+  font-size: $font-size-sm;
+  line-height: $line-height-normal;
+  color: $color-text-secondary;
+  text-align: center;
+}
+
+.stateRetry {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-primary;
+  text-align: center;
+}
+
+/* ===== 明细视图 ===== */
+.detailHead {
+  flex: none;
+  padding: $spacing-md $page-padding $spacing-lg;
+  background: $color-bg-card;
+}
+
+.backRow {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 0;
+
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.backText {
+  font-size: $font-size-sm;
+  color: $color-primary;
+}
+
+.detailTitleRow {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-sm;
+}
+
+.detailTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: $font-size-xl;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.detailMeta {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.detailDesc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  color: $color-text-secondary;
+}
+
+.detailScroll {
+  flex: 1;
+  min-height: 0;
+  padding: $spacing-md $page-padding $spacing-xl;
+}
+
+.subjectItem {
+  padding: $spacing-md $spacing-lg;
+  margin-bottom: $spacing-sm;
+  background: $color-bg-card;
+  border-radius: $radius-md;
+  box-shadow: $shadow-card;
+}
+
+.subjectHead {
+  display: flex;
+  align-items: center;
+  margin-bottom: $spacing-xs;
+}
+
+.subjectName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.sourceTag {
+  flex: none;
+  margin-left: $spacing-sm;
+  padding: 0 10rpx;
+  font-size: 20rpx;
+  line-height: 32rpx;
+  border: 1rpx solid transparent;
+  border-radius: $radius-xs;
+}
+
+.sourceManual {
+  color: #409eff;
+  background: #ecf5ff;
+  border-color: #d9ecff;
+}
+
+.sourceSystem {
+  color: $color-text-tertiary;
+  background: $color-bg-hover;
+  border-color: $color-border;
+  border-style: dashed;
+}
+
+.metaRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 4rpx 0;
+}
+
+.metaLabel {
+  flex: none;
+  margin-right: $spacing-md;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.metaValue {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+  text-align: right;
+  word-break: break-all;
+}

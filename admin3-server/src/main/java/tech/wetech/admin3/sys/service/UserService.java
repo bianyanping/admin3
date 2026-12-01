@@ -183,6 +183,18 @@ public class UserService {
     return userRepository.save(user);
   }
 
+  /**
+   * 用户自助更换头像。
+   * <p>存的是上传接口返回的地址（与 Web 端同一契约：本地存储为站点相对地址），
+   * 各端展示时自行补全，避免把服务端地址写死到用户数据里。
+   */
+  @Transactional
+  public User updateAvatar(Long userId, String avatar) {
+    User user = findUserById(userId);
+    user.setAvatar(avatar == null || avatar.isBlank() ? null : avatar.trim());
+    return userRepository.save(user);
+  }
+
   @Transactional
   public User disableUser(Long userId) {
     UserinfoDTO userInfo = (UserinfoDTO) SessionItemHolder.getItem(Constants.SESSION_CURRENT_USER);

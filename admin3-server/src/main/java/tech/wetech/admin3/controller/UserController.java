@@ -99,6 +99,17 @@ public class UserController {
   }
 
   /**
+   * 当前登录用户自助更换头像
+   */
+  @PutMapping("/me/avatar")
+  public ResponseEntity<Void> updateAvatar(@RequestBody UpdateAvatarRequest request) {
+    Long currentUserId = ((tech.wetech.admin3.sys.service.dto.UserinfoDTO)
+      tech.wetech.admin3.common.SessionItemHolder.getItem(tech.wetech.admin3.common.Constants.SESSION_CURRENT_USER)).userId();
+    userService.updateAvatar(currentUserId, request.avatar());
+    return ResponseEntity.ok().build();
+  }
+
+  /**
    * 当前登录用户自助修改个人简介
    */
   @PutMapping("/intro")
@@ -110,6 +121,9 @@ public class UserController {
   }
 
   record ChangePasswordRequest(@NotBlank String oldPassword, @NotBlank String newPassword) {
+  }
+
+  record UpdateAvatarRequest(String avatar) {
   }
 
   record UpdateIntroRequest(String intro) {

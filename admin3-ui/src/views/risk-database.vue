@@ -9,7 +9,10 @@
           <template v-if="summary.syncTime"> · 收录时间 {{ summary.syncTime }}</template>
         </span>
       </div>
-      <el-button v-if="canManageCounterparty" :icon="RefreshRight" :loading="syncing" @click="handleSync">重建对象名录</el-button>
+      <div class="risk-head-ops">
+        <el-button v-if="canViewRisk" :icon="DataAnalysis" @click="tagStatsVisible = true">标签统计</el-button>
+        <el-button v-if="canManageCounterparty" :icon="RefreshRight" :loading="syncing" @click="handleSync">重建对象名录</el-button>
+      </div>
     </div>
 
     <el-tabs v-model="activeTab" class="risk-tabs" @tab-change="onTabChange">
@@ -43,8 +46,8 @@
           <el-table-column prop="txnCount" label="笔数" width="80" align="right"></el-table-column>
           <el-table-column label="收入 / 支出" min-width="150" align="right">
             <template #default="{ row }">
-              <div class="income">{{ formatMoney(row.incomeTotal) }}（{{ row.incomeCount }} 笔）</div>
-              <div class="expense">{{ formatMoney(row.expenseTotal) }}（{{ row.expenseCount }} 笔）</div>
+              <div class="income"><MoneyText :value="row.incomeTotal" />（{{ row.incomeCount }} 笔）</div>
+              <div class="expense"><MoneyText :value="row.expenseTotal" />（{{ row.expenseCount }} 笔）</div>
             </template>
           </el-table-column>
           <el-table-column label="最近往来" width="105">
@@ -104,7 +107,7 @@
           <el-table-column label="账期" min-width="190">
             <template #default="{ row }">{{ row.firstDate || '--' }} ~ {{ row.lastDate || '--' }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="120" align="center" fixed="right">
+          <el-table-column label="操作" width="240" align="center" fixed="right">
             <template #default="{ row }">
               <template v-if="canManageBlacklist">
                 <el-button
@@ -115,6 +118,7 @@
                   @click="markCustomer(row)"
                 >标记重点关注</el-button>
                 <el-button v-else text type="primary" size="small" @click="unmarkCustomer(row)">解除</el-button>
+                <el-button text type="primary" size="small" @click="openTagDialog('CUSTOMER', row)">标签</el-button>
               </template>
               <span v-else class="muted">--</span>
             </template>
@@ -228,20 +232,20 @@
           <el-table-column prop="txnCount" label="笔数" width="82" align="right" sortable="custom"></el-table-column>
           <el-table-column prop="incomeTotal" label="收入" width="130" align="right" sortable="custom">
             <template #default="{ row }">
-              <div class="income">{{ formatMoney(row.incomeTotal) }}</div>
+              <div class="income"><MoneyText :value="row.incomeTotal" /></div>
               <div class="sub">{{ row.incomeCount }} 笔</div>
             </template>
           </el-table-column>
           <el-table-column prop="expenseTotal" label="支出" width="130" align="right" sortable="custom">
             <template #default="{ row }">
-              <div class="expense">{{ formatMoney(row.expenseTotal) }}</div>
+              <div class="expense"><MoneyText :value="row.expenseTotal" /></div>
               <div class="sub">{{ row.expenseCount }} 笔</div>
             </template>
           </el-table-column>
           <el-table-column prop="lastDate" label="最近往来" width="110" sortable="custom">
             <template #default="{ row }">{{ row.lastDate || '--' }}</template>
           </el-table-column>
-          <el-table-column label="标记操作" min-width="190" align="center" fixed="right">
+          <el-table-column label="标记操作" min-width="260" align="center" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="canManageFunder"
@@ -257,6 +261,13 @@
                 :type="hasTag(row.tags, 'BLACKLIST_CP') ? 'danger' : 'primary'"
                 @click="toggleCpTag(row, 'BLACKLIST_CP')"
               >{{ hasTag(row.tags, 'BLACKLIST_CP') ? '取消关注' : '重点关注' }}</el-button>
+              <el-button
+                v-if="canManageCounterparty"
+                text
+                size="small"
+                type="primary"
+                @click="openTagDialog('COUNTERPARTY', row)"
+              >标签</el-button>
               <span v-if="!canManageFunder && !canManageCounterparty" class="muted">--</span>
             </template>
           </el-table-column>
@@ -333,6 +344,19 @@
         <el-button type="primary" :loading="ruleSaving" @click="saveRule">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- 标签统计 -->
+    <RiskTagStatsDrawer v-model="tagStatsVisible" />
+
+    <!-- 自定义标签 -->
+    <RiskTagDialog
+      v-model="tagDialogVisible"
+      :subject-type="tagDialogType"
+      :subject-key="tagDialogKey"
+      :current-tags="tagDialogTags"
+      :can-manage="tagDialogType === 'CUSTOMER' ? canManageBlacklist : canManageCounterparty"
+      @changed="onTagDialogChanged"
+    />
   </div>
 </template>
 
@@ -340,8 +364,11 @@
 import {computed, onMounted, ref, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import {ElMessage, ElMessageBox} from 'element-plus';
-import {Plus, Pointer, RefreshRight, Search} from '@element-plus/icons-vue';
+import {DataAnalysis, Plus, Pointer, RefreshRight, Search} from '@element-plus/icons-vue';
 import RiskTags from '../components/RiskTags.vue';
+import RiskTagDialog from '../components/RiskTagDialog.vue';
+import RiskTagStatsDrawer from '../components/RiskTagStatsDrawer.vue';
+import MoneyText from '../components/MoneyText.vue';
 import type {RiskTagItem} from '../composables/useRiskTags';
 import {useBasicStore} from '../store/basic';
 import {
@@ -424,6 +451,8 @@ interface ExclusionRule {
 
 const summary = ref<Summary | null>(null);
 const syncing = ref(false);
+// 标签统计抽屉
+const tagStatsVisible = ref(false);
 
 // ==================== 模块权限 ====================
 const MODULE_TABS = [
@@ -444,6 +473,8 @@ const canViewCounterparty = computed(() => can('risk:counterparty:view'));
 const canManageFunder = computed(() => can('risk:funder:manage'));
 const canManageBlacklist = computed(() => can('risk:blacklist:manage'));
 const canManageCounterparty = computed(() => can('risk:counterparty:manage'));
+// 标签统计入口：任一风险库 view 权限即可见
+const canViewRisk = computed(() => canViewFunder.value || canViewBlacklist.value || canViewCounterparty.value);
 const allowedTabs = computed(() => MODULE_TABS.filter((tab) => can(tab.permission)));
 
 const resolveTab = (name: string | undefined) => {
@@ -482,9 +513,6 @@ const rules = ref<ExclusionRule[]>([]);
 const ruleDialog = ref(false);
 const ruleSaving = ref(false);
 const ruleForm = ref<any>({id: null, keyword: '', matchType: 'CONTAINS', category: '', enabled: true});
-
-const formatMoney = (value: any) =>
-  Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
 const hasTag = (tags: RiskTagItem[] | undefined, code: string) =>
   (tags || []).some((tag) => tag.code === code);
@@ -682,6 +710,33 @@ const unmarkCustomer = (row: CustomerRow) => {
     });
 };
 
+// ==================== 自定义标签 ====================
+
+const tagDialogVisible = ref(false);
+const tagDialogType = ref<'COUNTERPARTY' | 'CUSTOMER'>('COUNTERPARTY');
+const tagDialogKey = ref('');
+const tagDialogTags = ref<RiskTagItem[]>([]);
+const tagDialogRow = ref<CounterpartyRow | CustomerRow | null>(null);
+
+const openTagDialog = (subjectType: 'COUNTERPARTY' | 'CUSTOMER', row: CounterpartyRow | CustomerRow) => {
+  tagDialogType.value = subjectType;
+  tagDialogKey.value = subjectType === 'CUSTOMER'
+    ? (row as CustomerRow).name
+    : (row as CounterpartyRow).displayName;
+  tagDialogTags.value = [...(row.tags || [])];
+  tagDialogRow.value = row;
+  tagDialogVisible.value = true;
+};
+
+/** 打标结果直接回写当前行，表格内 RiskTags 即时刷新 */
+const onTagDialogChanged = (tags: RiskTagItem[]) => {
+  tagDialogTags.value = tags;
+  if (tagDialogRow.value) {
+    tagDialogRow.value.tags = tags;
+  }
+  loadSummary();
+};
+
 // ==================== 剔除规则 ====================
 
 const loadRules = () => {
@@ -780,6 +835,17 @@ onMounted(() => {
   align-items: baseline;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.risk-head-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.risk-head-ops :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .risk-title {

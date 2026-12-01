@@ -1,18 +1,18 @@
 <template>
   <div class="page">
-    <div class="summary-card" v-if="statement">
+    <div class="summary-card" v-if="statement" :class="{'is-collapsed': isCardCollapsed('summary')}">
       <el-button :icon="ArrowLeft" @click="$router.back()" style="float: right;">返回</el-button>
-      <h3>
+      <h3 class="collapse-head" @click="toggleCard('summary')">
         {{ statement.bankName }} · {{ statement.accountHolder }}
         <RiskTags :tags="customerTags.tagsFor(statement.accountHolder)" />
       </h3>
-      <div class="summary-grid">
+      <div class="summary-grid collapse-body">
         <div><label>账号</label><span>{{ statement.accountNo }}</span></div>
         <div><label>币种</label><span>{{ statement.currency }}</span></div>
         <div><label>账期</label><span>{{ statement.startDate }} ~ {{ statement.endDate }}</span></div>
         <div><label>总笔数</label><span>{{ statement.transactionCount }}</span></div>
-        <div><label class="income">总收入</label><span class="income">{{ statement.totalIncome }} ({{ statement.incomeCount }}笔)</span></div>
-        <div><label class="expense">总支出</label><span class="expense">{{ statement.totalExpense }} ({{ statement.expenseCount }}笔)</span></div>
+        <div><label class="income">总收入</label><span class="income"><MoneyText :value="statement.totalIncome" /> ({{ statement.incomeCount }}笔)</span></div>
+        <div><label class="expense">总支出</label><span class="expense"><MoneyText :value="statement.totalExpense" /> ({{ statement.expenseCount }}笔)</span></div>
       </div>
     </div>
 
@@ -33,17 +33,27 @@
       <el-button type="success" :icon="Download" @click="handleExport" v-action:bankStatement:transaction:export>导出 CSV</el-button>
     </div>
 
-    <div v-if="!isMobile" ref="tableWrap" class="table-wrap">
+    <div class="list-section" :class="{'is-collapsed': isCardCollapsed('transactions')}">
+      <div class="list-head">
+        <span class="list-title collapse-head" @click="toggleCard('transactions')">收支明细</span>
+        <span class="list-count">共 {{ pageTotal }} 笔</span>
+      </div>
+      <div class="collapse-body">
+        <div v-if="!isMobile" ref="tableWrap" class="table-wrap">
       <el-table :data="tableData" :height="tableHeight" border class="table" header-cell-class-name="table-header" :row-class-name="riskRowClass">
       <el-table-column prop="seqNo" label="序号" width="60" align="center"></el-table-column>
       <el-table-column prop="transDate" label="交易日期" width="110"></el-table-column>
       <el-table-column prop="transTime" label="交易时间" width="90"></el-table-column>
-      <el-table-column prop="amount" label="金额" width="140" align="right">
+      <el-table-column label="金额" width="140" align="right">
         <template #default="{ row }">
-          <span :class="row.amount < 0 ? 'expense' : 'income'">{{ row.amount }}</span>
+          <MoneyText :class="row.amount < 0 ? 'expense' : 'income'" :value="row.amount" />
         </template>
       </el-table-column>
-      <el-table-column prop="balance" label="余额" width="140" align="right"></el-table-column>
+      <el-table-column label="余额" width="140" align="right">
+        <template #default="{ row }">
+          <MoneyText v-if="hasMoney(row.balance)" :value="row.balance" />
+        </template>
+      </el-table-column>
       <el-table-column label="方向" width="70" align="center">
         <template #default="{ row }">
           <span
@@ -91,7 +101,7 @@
             {{ row.direction || (row.amount < 0 ? '出' : '入') }}
           </el-tag>
         </div>
-        <div class="card-amount" :class="row.amount < 0 ? 'expense' : 'income'">{{ row.amount }}</div>
+        <div class="card-amount" :class="row.amount < 0 ? 'expense' : 'income'"><MoneyText :value="row.amount" /></div>
         <div v-if="riskMarks[row.id]" class="card-risk"
              :class="riskMarks[row.id].matchType === 'NAME_ACCOUNT' ? 'card-risk--both' : 'card-risk--name'">
           <b>{{ riskBadge(riskMarks[row.id]) }}</b> · {{ riskMarks[row.id].hint }}
@@ -100,7 +110,7 @@
             卡号{{ riskMarks[row.id].accountMatched ? '一致' : '未匹配' }}
           </div>
         </div>
-        <div class="card-row"><span class="k">余额</span><span class="v">{{ row.balance }}</span></div>
+        <div class="card-row"><span class="k">余额</span><span class="v"><MoneyText v-if="hasMoney(row.balance)" :value="row.balance" /></span></div>
         <div class="card-row" v-if="row.counterpartyName">
           <span class="k">对方</span>
           <span class="v">
@@ -123,6 +133,8 @@
         @current-change="handlePageChange"
       ></el-pagination>
     </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -139,15 +151,19 @@ import {
   saveBlob,
 } from '../api/bankStatement';
 import type {RiskAlertMark, RiskAlertSummary} from '../api/bankStatement';
+import {useCardCollapse} from '../composables/useCardCollapse';
 import {useIsMobile} from '../composables/useIsMobile';
 import {useFillHeight} from '../composables/useFillHeight';
 import {useRiskTags} from '../composables/useRiskTags';
 import RiskTags from '../components/RiskTags.vue';
 import RiskAlertPanel from '../components/RiskAlertPanel.vue';
+import MoneyText from '../components/MoneyText.vue';
 
 const route = useRoute();
 const id = Number(route.params.id);
 const statement = ref<any>(null);
+// 顶部汇总卡片折叠：点击标题收展，状态按页面存本地
+const {isCardCollapsed, toggleCard} = useCardCollapse('PAGE_CARDS_COLLAPSED_bank-statement-transactions');
 const isMobile = useIsMobile();
 // 桌面端：表格高度跟随容器，数据多时表格内部滚动，页面不出现上下滚动条
 const tableWrap = ref<HTMLElement | null>(null);
@@ -170,6 +186,9 @@ const counterpartyTags = useRiskTags('COUNTERPARTY');
 // 风险警示：当前页行标记 + 整份流水单汇总
 const riskSummary = ref<RiskAlertSummary | null>(null);
 const riskMarks = ref<Record<string, RiskAlertMark>>({});
+
+/** 余额可能为空（账单无余额列），为空时不展示 0.00 */
+const hasMoney = (value: any) => value !== null && value !== undefined;
 
 /** 方向被业务口径映射过时，悬浮提示数据源原始方向 */
 const directionTitle = (row: { rawDirection?: string; direction?: string }) =>
@@ -291,6 +310,12 @@ const handleExport = () => {
 }
 .summary-card { flex: none; background: #f5f7fa; padding: 16px 20px; border-radius: 6px; margin-bottom: 16px; }
 .summary-card h3 { margin: 0 0 12px; }
+
+/* 收支明细区块标题：点击标题折叠列表 */
+.list-head { flex: none; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.list-title { font-size: 15px; font-weight: 600; color: #303133; }
+.list-count { font-size: 12px; color: #909399; }
+.list-section.is-collapsed .list-head { margin-bottom: 0; }
 .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 24px; }
 .summary-grid label { color: #909399; margin-right: 8px; }
 .summary-grid .income { color: #67c23a; }

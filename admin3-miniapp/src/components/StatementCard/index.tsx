@@ -2,8 +2,9 @@ import React from 'react';
 import { Text, View } from '@tarojs/components';
 import styles from './index.module.scss';
 import type { Statement, RiskTagItem } from '@/types';
-import { formatCompactMoney, maskAccount } from '@/utils/format';
+import { maskAccount } from '@/utils/format';
 import RiskTags from '@/components/RiskTags';
+import MoneyText from '@/components/MoneyText';
 
 export interface StatementCardProps {
   statement: Statement;
@@ -62,12 +63,12 @@ const StatementCard: React.FC<StatementCardProps> = ({ statement, tags, onClick,
     <View className={styles.amountRow}>
       <View className={styles.amountItem}>
         <Text className={styles.amountLabel}>收入</Text>
-        <Text className={styles.income}>{formatCompactMoney(statement.totalIncome)}</Text>
+        <MoneyText value={statement.totalIncome} className={styles.income} />
       </View>
       <View className={styles.divider} />
       <View className={styles.amountItem}>
         <Text className={styles.amountLabel}>支出</Text>
-        <Text className={styles.expense}>{formatCompactMoney(statement.totalExpense)}</Text>
+        <MoneyText value={statement.totalExpense} className={styles.expense} />
       </View>
     </View>
   </View>

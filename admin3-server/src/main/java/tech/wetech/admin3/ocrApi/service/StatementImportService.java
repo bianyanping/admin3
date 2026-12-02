@@ -36,6 +36,7 @@ import tech.wetech.admin3.ocrApi.model.BankStatement;
 import tech.wetech.admin3.ocrApi.parser.AbcCardNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.AbcHxNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.AbcPersonalNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.AlipayCsvStatementParser;
 import tech.wetech.admin3.ocrApi.parser.BeibuGulfNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.BocCorporateNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.BocNativePdfParser;
@@ -161,6 +162,7 @@ public class StatementImportService {
     Map.entry("CMB", "招商银行"),
     Map.entry("PAB", "平安银行"),
     Map.entry("WECHAT", "微信支付"),
+    Map.entry("ALIPAY", "支付宝"),
     Map.entry("GENERIC", "其他银行")
   );
 
@@ -255,12 +257,16 @@ public class StatementImportService {
     String lowerName = fileName.toLowerCase(Locale.ROOT);
     boolean excel = lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls");
     boolean image = IMAGE_EXTENSIONS.stream().anyMatch(lowerName::endsWith);
-    if (!excel && !image && !lowerName.endsWith(".pdf")) {
+    boolean csv = lowerName.endsWith(".csv");
+    if (!excel && !image && !csv && !lowerName.endsWith(".pdf")) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-        "仅支持 PDF、Excel(.xls/.xlsx) 或图片（jpg/jpeg/png/bmp/tif/tiff）文件，当前文件：" + fileName);
+        "仅支持 PDF、Excel(.xls/.xlsx)、支付宝账单 CSV 或图片（jpg/jpeg/png/bmp/tif/tiff）文件，当前文件：" + fileName);
     }
     if (excel) {
       return importExcel(file, bankCode);
+    }
+    if (csv) {
+      return importAlipayCsv(file);
     }
 
     byte[] fileBytes = file.getBytes();
@@ -648,6 +654,34 @@ public class StatementImportService {
     }
     log.info("上传文件 {} 为 Excel，银行={}", fileName, code);
     return persist("EXCEL", code, dto, bytes, file, List.of());
+  }
+
+  /**
+   * 支付宝导出的交易明细 CSV：固定归属 ALIPAY。
+   *
+   * <p>不走银行名识别——正文里大量「支付宝/余额宝」字样会把文件误判成某家银行；
+   * 账号取第 2 行「账号:[...]」，户名取尾部「用户:xxx」。
+   */
+  private ImportResult importAlipayCsv(MultipartFile file) throws IOException {
+    String fileName = file.getOriginalFilename();
+    byte[] bytes = file.getBytes();
+    BankStatementDTO dto;
+    try {
+      dto = AlipayCsvStatementParser.parse(bytes, fileName);
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, e.getMessage());
+    }
+    String code = "ALIPAY";
+    StatementHeader header = dto.getHeader();
+    if (header.getBankName() == null || header.getBankName().isBlank()) {
+      header.setBankName(BANK_NAMES.getOrDefault(code, code));
+    }
+    StatementSummary summary = dto.getSummary();
+    log.info("上传文件 {} 为支付宝 CSV，明细 {} 笔，收入 {} 笔/{}，支出 {} 笔/{}",
+      fileName, dto.getTransactions().size(),
+      summary.getIncomeCount(), summary.getTotalIncome(),
+      summary.getExpenseCount(), summary.getTotalExpense());
+    return persist("CSV", code, dto, bytes, file, List.of());
   }
 
   /**

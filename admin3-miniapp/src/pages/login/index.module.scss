@@ -8,6 +8,18 @@
   background: $gradient-page;
 }
 
+/* 备案号：贴页面底部展示 */
+.loginFooter {
+  margin-top: auto;
+  padding-top: $spacing-lg;
+  text-align: center;
+}
+
+.loginFooterText {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
 .logoBox {
   display: flex;
   flex-direction: column;

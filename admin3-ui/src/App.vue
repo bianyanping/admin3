@@ -1,6 +1,12 @@
 <template>
     <el-config-provider :locale="zhCn">
         <router-view />
+        <!-- 备案信息：固定在页脚，登录页等无主框架页面同样可见 -->
+        <footer class="site-footer">
+            <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
+                粤ICP备2026195810号
+            </a>
+        </footer>
     </el-config-provider>
 </template>
 

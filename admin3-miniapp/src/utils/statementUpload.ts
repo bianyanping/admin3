@@ -39,7 +39,7 @@ export async function pickStatementFile(): Promise<PickedStatementFile | null> {
     const picked = await Taro.chooseMessageFile({
       count: 1,
       type: 'file',
-      extension: ['pdf', 'xls', 'xlsx', 'jpg', 'jpeg', 'png', 'bmp', 'tif', 'tiff']
+      extension: ['pdf', 'xls', 'xlsx', 'csv', 'jpg', 'jpeg', 'png', 'bmp', 'tif', 'tiff']
     });
     file = picked.tempFiles?.[0];
   } catch (err) {
@@ -47,8 +47,8 @@ export async function pickStatementFile(): Promise<PickedStatementFile | null> {
     return null;
   }
   if (!file) return null;
-  if (!/\.(pdf|xlsx?|jpe?g|png|bmp|tiff?)$/i.test(file.name)) {
-    Taro.showToast({ title: '仅支持 PDF、Excel 或图片文件', icon: 'none' });
+  if (!/\.(pdf|xlsx?|csv|jpe?g|png|bmp|tiff?)$/i.test(file.name)) {
+    Taro.showToast({ title: '仅支持 PDF、Excel、支付宝 CSV 或图片文件', icon: 'none' });
     return null;
   }
   if (file.size > MAX_STATEMENT_FILE_BYTES) {

@@ -5,10 +5,7 @@ import { canUseAnyService, resolveApiBase, USE_ANY_SERVICE } from '@/config';
 import {
   callContainer,
   callContainerBinary,
-  describeChannelError,
-  isAnyServiceBroken,
-  isChannelUnavailable,
-  markAnyServiceBroken
+  describeChannelError
 } from '@/utils/cloudContainer';
 import type {
   AccountHolderOption,
@@ -539,19 +536,37 @@ export function resolveAvatarUrl(value?: string | null): string {
   return '';
 }
 
-/** 读取本地临时文件为 ArrayBuffer（云通道二进制上传需要） */
+/**
+ * 读取本地文件为 ArrayBuffer（云通道二进制上传用）。
+ *
+ * <p>显式指定 base64 编码读取：不传 encoding 时不同运行环境的返回类型不一致
+ * （ArrayBuffer 或字符串），直接判断 instanceof ArrayBuffer 会把正常返回误判成失败。
+ */
 const readFileAsArrayBuffer = (filePath: string): Promise<ArrayBuffer> =>
   new Promise((resolve, reject) => {
     Taro.getFileSystemManager().readFile({
       filePath,
+      encoding: 'base64',
       success: (res) => {
-        if (res.data instanceof ArrayBuffer) {
-          resolve(res.data);
-        } else {
-          reject(new Error('读取头像文件失败'));
+        const data = res.data as string | ArrayBuffer;
+        if (data instanceof ArrayBuffer) {
+          resolve(data);
+          return;
         }
+        if (typeof data === 'string') {
+          try {
+            resolve(Taro.base64ToArrayBuffer(data));
+          } catch (err) {
+            reject(new Error(`读取头像文件失败：base64 解码失败（${(err as Error)?.message || err}）`));
+          }
+          return;
+        }
+        reject(new Error(`读取头像文件失败：返回类型异常（${Object.prototype.toString.call(data)}）`));
       },
-      fail: (err) => reject(new Error(err?.errMsg || '读取头像文件失败'))
+      fail: (err) => {
+        const detail = err?.errMsg || JSON.stringify(err) || '未知错误';
+        reject(new Error(`读取头像文件失败：${detail}（filePath=${filePath}）`));
+      }
     });
   });
 
@@ -565,45 +580,73 @@ const pickUploadedUrl = (payload: any): string => {
   return url;
 };
 
-/** 头像直连上传（开发工具 / 非云托管环境的兜底，显式携带 Authorization） */
-const uploadAvatarDirect = async (
-  filePath: string,
-  fileName: string,
-  token: string
-): Promise<string> => {
-  let result: Taro.uploadFile.SuccessCallbackResult;
-  try {
-    result = await Taro.uploadFile({
-      url: `${resolveApiBase()}/storage/upload?category=avatar`,
-      filePath,
-      name: 'files',
-      fileName,
-      timeout: 60000,
-      header: { Authorization: `Bearer ${token}` }
-    });
-  } catch (err) {
-    throw new Error(`头像上传失败：${(err as { errMsg?: string })?.errMsg || '网络异常'}`);
+/** 头像分片大小：64KB 原文 base64 后约 87KB，低于云通道 JSON 请求体 100KiB 上限 */
+const AVATAR_CHUNK_BYTES = 64 * 1024;
+
+/** 根据文件名推断图片 MIME，便于后端按图片类型落库 */
+const guessImageContentType = (fileName: string): string => {
+  const ext = fileName.toLowerCase().split('.').pop() || '';
+  switch (ext) {
+    case 'png':
+      return 'image/png';
+    case 'gif':
+      return 'image/gif';
+    case 'webp':
+      return 'image/webp';
+    case 'bmp':
+      return 'image/bmp';
+    default:
+      return 'image/jpeg';
   }
-  if (result.statusCode === 401) {
-    clearToken();
-    redirectToLogin();
-    throw new Error('登录已过期，请重新登录');
+};
+
+/**
+ * 头像分片上传（JSON + base64）。
+ *
+ * <p>云通道对 ArrayBuffer 请求体不稳定（-606001 等系统错误），统一改成 64KB 原文一片、
+ * base64 后放进 JSON，逐片调用后端；初始化/分片/合并都走 {@link request}，
+ * 云通道不可用时由 request 自动回退到 https 直连，无需再单独实现 multipart 兜底。
+ */
+const uploadAvatarByChunks = async (filePath: string, fileName: string): Promise<string> => {
+  const buffer = await readFileAsArrayBuffer(filePath);
+  if (buffer.byteLength === 0) {
+    throw new Error('图片内容为空，请重新选择');
   }
-  if (result.statusCode >= 400) {
-    let message = '';
+  const contentType = guessImageContentType(fileName);
+  const safeName = /\.[a-z0-9]+$/i.test(fileName) ? fileName : `${fileName || 'avatar'}.jpg`;
+  const totalChunks = Math.max(1, Math.ceil(buffer.byteLength / AVATAR_CHUNK_BYTES));
+  console.info(`[Upload] 头像分片 init size=${buffer.byteLength} chunks=${totalChunks}`);
+  const created = await request<{ uploadId?: string }>('/storage/upload-chunk/init', {
+    method: 'POST',
+    data: { fileName: safeName, totalChunks, totalSize: buffer.byteLength }
+  });
+  const uploadId = created?.uploadId;
+  if (!uploadId) {
+    throw new Error('服务端未返回上传任务编号');
+  }
+  for (let index = 0; index < totalChunks; index += 1) {
+    const start = index * AVATAR_CHUNK_BYTES;
+    const end = Math.min(start + AVATAR_CHUNK_BYTES, buffer.byteLength);
+    const data = toBase64(new Uint8Array(buffer, start, end - start));
     try {
-      message = (JSON.parse(result.data) as { message?: string })?.message || '';
+      await request<{ received?: number }>(`/storage/upload-chunk/${uploadId}/${index}`, {
+        method: 'POST',
+        data: { data }
+      });
     } catch (err) {
-      // 错误体不是 JSON 时用状态码兜底
+      throw new Error(
+        `头像上传失败（第 ${index + 1}/${totalChunks} 片）：${(err as Error)?.message || err}`
+      );
     }
-    throw new Error(message || `头像上传失败（${result.statusCode}）`);
+    console.info(`[Upload] 头像分片 ${index + 1}/${totalChunks} 完成（base64 ${data.length}B）`);
   }
-  let files: { url?: string; key?: string }[] = [];
-  try {
-    files = JSON.parse(result.data) as { url?: string; key?: string }[];
-  } catch (err) {
-    throw new Error('头像上传返回解析失败，请重试');
-  }
+  const files = await request<{ url?: string; key?: string }[]>(
+    `/storage/upload-chunk/${uploadId}/complete`,
+    {
+      method: 'POST',
+      data: { fileName: safeName, contentType, category: 'avatar' }
+    }
+  );
   return pickUploadedUrl(files);
 };
 
@@ -612,37 +655,13 @@ export async function uploadAvatarFile(filePath: string, fileName: string): Prom
   if (!isWeapp) {
     throw new Error('请在微信中更换头像');
   }
-  const token = getToken();
-  if (!token) {
+  if (!getToken()) {
     clearToken();
     redirectToLogin();
     throw new Error('登录已过期，请重新登录');
   }
-  // 优先走云通道二进制上传：与其它业务请求同一条鉴权链路，Authorization 由 callContainer 携带；
-  // 直连 https 公网域名的 multipart 请求在部分转发链路上会丢失请求头，导致后端判定「未授权」。
-  if (USE_ANY_SERVICE && canUseAnyService() && !isAnyServiceBroken()) {
-    try {
-      const body = await readFileAsArrayBuffer(filePath);
-      const query = `category=avatar&fileName=${encodeURIComponent(fileName || 'avatar.png')}`;
-      const res = await callContainerBinary(`/storage/upload-binary?${query}`, body, token);
-      if (res.statusCode === 401) {
-        clearToken();
-        redirectToLogin();
-        throw new Error('登录已过期，请重新登录');
-      }
-      if (res.statusCode >= 400) {
-        throw new Error((res.data as { message?: string })?.message || `头像上传失败（${res.statusCode}）`);
-      }
-      return pickUploadedUrl(res.data);
-    } catch (err) {
-      if (!isChannelUnavailable(err)) {
-        throw err;
-      }
-      console.warn('[Upload] 云通道不可用，头像改走 https 直连', describeChannelError(err));
-      markAnyServiceBroken();
-    }
-  }
-  return uploadAvatarDirect(filePath, fileName, token);
+  const rawName = (fileName || '').trim() || 'avatar.jpg';
+  return uploadAvatarByChunks(filePath, rawName);
 }
 
 /** 保存当前登录用户的头像 */

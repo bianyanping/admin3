@@ -150,7 +150,7 @@
         </el-form-item>
         <el-form-item label="模板">
           <el-button link type="primary" :icon="Download" :loading="templateDownloading" @click="downloadTemplate">下载导入模板</el-button>
-          <span style="color:#909399;font-size:12px;margin-left:8px">支持 PDF / Excel(.xls/.xlsx) / 图片，表头顺序不限</span>
+          <span style="color:#909399;font-size:12px;margin-left:8px">支持 PDF / Excel(.xls/.xlsx) / 支付宝账单 CSV / 图片，表头顺序不限</span>
         </el-form-item>
         <el-form-item label="账单文件">
           <el-upload
@@ -159,7 +159,7 @@
             multiple
             :auto-upload="false"
             :limit="20"
-            accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png,.bmp,.tif,.tiff"
+            accept=".pdf,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.bmp,.tif,.tiff"
             :disabled="uploading"
             :on-change="handleFileChange"
             :on-remove="handleFileRemove"
@@ -443,7 +443,7 @@ const downloadTemplate = () => {
 
 const isStatementFile = (f: any) => {
   const name = (f.name || '').toLowerCase();
-  if (name.endsWith('.pdf') || name.endsWith('.xlsx') || name.endsWith('.xls')) return true;
+  if (name.endsWith('.pdf') || name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv')) return true;
   return ['.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff'].some(ext => name.endsWith(ext));
 };
 
@@ -451,7 +451,7 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 const handleFileChange = (file: any, files: any[]) => {
   if (!isStatementFile(file)) {
-    ElMessage.error(`仅支持 PDF / Excel(.xls/.xlsx) / 图片（jpg/png/bmp/tif）文件：${file.name}`);
+    ElMessage.error(`仅支持 PDF / Excel(.xls/.xlsx) / 支付宝 CSV / 图片（jpg/png/bmp/tif）文件：${file.name}`);
     uploadRef.value?.handleRemove(file);
     return;
   }

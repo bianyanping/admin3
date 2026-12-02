@@ -312,6 +312,19 @@ const handleExport = () => {
 .summary-card h3 { margin: 0 0 12px; }
 
 /* 收支明细区块标题：点击标题折叠列表 */
+/* 收支明细区块吃掉剩余高度：自身 + 内容区 + 表格容器三层 flex，表格只占容器剩余空间 */
+.list-section {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.list-section > .collapse-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .list-head { flex: none; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .list-title { font-size: 15px; font-weight: 600; color: #303133; }
 .list-count { font-size: 12px; color: #909399; }
@@ -325,7 +338,7 @@ const handleExport = () => {
 .handle-select { width: 120px; }
 .handle-input { width: 220px; }
 .handle-input-small { width: 110px; }
-.table-wrap { flex: 1 1 auto; min-height: 0; }
+.table-wrap { flex: 1 1 0; min-height: 0; }
 .table { width: 100%; font-size: 13px; }
 .pagination { flex: none; margin-top: 16px; }
 .income { color: #67c23a; }

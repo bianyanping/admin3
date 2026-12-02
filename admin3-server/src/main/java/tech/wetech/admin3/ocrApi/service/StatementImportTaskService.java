@@ -261,6 +261,9 @@ public class StatementImportTaskService {
     if (name.endsWith(".xls")) {
       return "application/vnd.ms-excel";
     }
+    if (name.endsWith(".csv")) {
+      return "text/csv";
+    }
     if (name.endsWith(".png")) {
       return "image/png";
     }

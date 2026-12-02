@@ -16,6 +16,9 @@ import { useAuthStore } from '@/store/auth';
 import { defaultAvatarPath } from '@/utils/defaultAvatar';
 import type { Statement } from '@/types';
 
+/** 备案号：展示在「我的」页底部，点击复制 */
+const ICP_NUMBER = '粤ICP备2026195810号';
+
 /** 组织名可能是「根节点-广东-深圳」这样的路径，只取最后一级 */
 const ORG_PATH_SEPARATOR = /[\\/›>·\-－—]/;
 /** 这些是层级占位，不能当作末级名称展示 */
@@ -194,6 +197,14 @@ const MinePage: React.FC = () => {
     });
   };
 
+  /** 备案号：小程序不支持外跳工信部站点，点击复制，便于用户在浏览器中查询 */
+  const handleCopyIcp = () => {
+    Taro.setClipboardData({ data: ICP_NUMBER }).catch((err) => {
+      console.error('[Mine] 复制备案号失败', err);
+      Taro.showToast({ title: '复制失败，请长按选择', icon: 'none' });
+    });
+  };
+
   /** 标签统计：小程序无抽屉，直接用页面跳转承载标签列表与明细 */
   const handleTagStats = () => {
     Taro.navigateTo({ url: '/pages/tag-stats/index' });
@@ -215,10 +226,19 @@ const MinePage: React.FC = () => {
       });
       filePath = picked.tempFilePaths?.[0] || '';
     } catch (err) {
-      // 用户取消选图
+      const errMsg = (err as { errMsg?: string })?.errMsg || (err as Error)?.message || '';
+      // 用户主动取消选图，不算失败
+      if (/cancel/i.test(errMsg)) {
+        return;
+      }
+      console.error('[Mine] 选择头像失败', errMsg, err);
+      Taro.showToast({ title: `选择图片失败：${errMsg || '未知错误'}`, icon: 'none' });
       return;
     }
-    if (!filePath) return;
+    if (!filePath) {
+      Taro.showToast({ title: '未获取到图片，请重试', icon: 'none' });
+      return;
+    }
 
     setAvatarUploading(true);
     Taro.showLoading({ title: '上传中', mask: true });
@@ -227,12 +247,23 @@ const MinePage: React.FC = () => {
       const url = await uploadAvatarFile(filePath, fileName);
       await updateAvatar(url);
       setProfile({ ...profile, avatar: url });
+      // 先关 loading 再弹 toast：showToast 会顶掉 loading，顺序颠倒会触发 hideLoading 未配对警告
+      Taro.hideLoading();
       Taro.showToast({ title: '头像已更新', icon: 'success' });
     } catch (err) {
-      console.error('[Mine] 头像更新失败', err);
-      Taro.showToast({ title: (err as Error)?.message || '头像更新失败', icon: 'none' });
-    } finally {
       Taro.hideLoading();
+      const raw = err as { errMsg?: string; errCode?: number; errno?: number; message?: string };
+      const detail = raw?.errMsg || raw?.message || String(err);
+      const code = raw?.errCode ?? raw?.errno;
+      // 云侧错误对象常常只有不可枚举属性，这里把 errMsg/errCode 摊平后完整输出
+      console.error(
+        '[Mine] 头像更新失败',
+        code != null ? `errCode=${code}` : '',
+        detail,
+        err
+      );
+      Taro.showToast({ title: detail || '头像更新失败', icon: 'none' });
+    } finally {
       setAvatarUploading(false);
     }
   };
@@ -378,10 +409,6 @@ const MinePage: React.FC = () => {
             <Text className={styles.menuArrow}>›</Text>
           </View>
         ) : null}
-        <View className={styles.menuItem} onClick={handleChangeAvatar}>
-          <Text className={styles.menuText}>更换头像</Text>
-          <Text className={styles.menuArrow}>›</Text>
-        </View>
         <View className={styles.menuItem} onClick={() => setPwdVisible(true)}>
           <Text className={styles.menuText}>修改密码</Text>
           <Text className={styles.menuArrow}>›</Text>
@@ -425,6 +452,11 @@ const MinePage: React.FC = () => {
             ) : null}
           </>
         )}
+      </View>
+
+      {/* 备案信息：小程序不适合外跳，点击复制备案号 */}
+      <View className={styles.icpFooter} onClick={handleCopyIcp}>
+        <Text className={styles.icpText}>{ICP_NUMBER}</Text>
       </View>
 
       {/* 修改密码弹层 */}

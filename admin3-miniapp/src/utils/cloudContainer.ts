@@ -220,6 +220,7 @@ export const markAnyServiceBroken = (): void => {
 
 /** 明确表示“请求没有发出去/环境不可达”的错误码（云开发、云托管、AnyService） */
 const UNAVAILABLE_CODES = new Set([
+  -606001, // system error：AnyService 网关侧系统错误（常见于请求体/二进制被拒），请求未到达后端
   -601027, // Environment not found
   -601023, // 服务不存在
   -601024, // 服务未部署/无可用实例

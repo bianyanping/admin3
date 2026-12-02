@@ -6,6 +6,9 @@ import { bindAccount, isNeedBindError, login } from '@/services/api';
 import { getToken } from '@/utils/request';
 import { useAuthStore } from '@/store/auth';
 
+/** 备案号：登录页底部展示，点击复制（小程序不支持外跳工信部站点） */
+const ICP_NUMBER = '粤ICP备2026195810号';
+
 const LoginPage: React.FC = () => {
   const router = useRouter();
   const setProfile = useAuthStore((state) => state.setProfile);
@@ -13,6 +16,13 @@ const LoginPage: React.FC = () => {
   const [needBind, setNeedBind] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+
+  const handleCopyIcp = () => {
+    Taro.setClipboardData({ data: ICP_NUMBER }).catch((err) => {
+      console.error('[Login] 复制备案号失败', err);
+      Taro.showToast({ title: '复制失败，请长按选择', icon: 'none' });
+    });
+  };
 
   const goHome = (withToast = true) => {
     if (withToast) {
@@ -155,6 +165,10 @@ const LoginPage: React.FC = () => {
           </View>
         </>
       )}
+
+      <View className={styles.loginFooter} onClick={handleCopyIcp}>
+        <Text className={styles.loginFooterText}>{ICP_NUMBER}</Text>
+      </View>
     </View>
   );
 };

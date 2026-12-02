@@ -198,6 +198,18 @@
   color: $color-text-tertiary;
 }
 
+/* ===== 备案号 ===== */
+.icpFooter {
+  display: flex;
+  justify-content: center;
+  padding: $spacing-md 0 $spacing-lg;
+}
+
+.icpText {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
 .infoValue {
   font-size: $font-size-xs;
   color: $color-text-primary;

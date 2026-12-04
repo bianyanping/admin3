@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
   indexes = {
     @Index(name = "idx_risk_counterparty_consumer", columnList = "consumer"),
     @Index(name = "idx_risk_counterparty_txn_count", columnList = "txnCount"),
+    @Index(name = "idx_risk_counterparty_category", columnList = "category"),
     @Index(name = "idx_risk_counterparty_org", columnList = "org_id")
   })
 @Comment("交易对手主数据：按组织子树流水沉淀，一行=一个清洗后的对手名称（含多个账号）")
@@ -84,4 +85,16 @@ public class RiskCounterparty extends OrgOwnedEntity {
 
   @Comment("本次沉淀时间")
   private LocalDateTime syncTime;
+
+  @Comment("经营属性分类：SUPPLIER/CUSTOMER/BUSINESS/PERSONAL/FINANCIAL/LENDING/CONSUMER_MERCHANT/RELATED_PARTY/OTHER")
+  @Column(length = 32)
+  private String category;
+
+  @Comment("分类来源：AUTO=自动推断，MANUAL=人工校正")
+  @Column(name = "category_source", length = 16)
+  private String categorySource;
+
+  @Comment("分类更新时间")
+  @Column(name = "category_updated_at")
+  private LocalDateTime categoryUpdatedAt;
 }

@@ -47,20 +47,47 @@ public final class CreditReportNativePdfParser {
     }
   }
 
+  /**
+   * 解析扫描件 OCR 文本（PDF 无文本层时使用）。
+   *
+   * <p>OCR 结果保留了页面文本与 HTML 表格，企业版按标签/表格取值；个人版先解析表头。
+   */
+  public static CreditReport parseOcrText(String rawText, String pdfPath) {
+    CreditReport report;
+    if (isCorporate(rawText)) {
+      report = CorporateCreditReportParser.parseOcrText(rawText);
+    } else {
+      report = new CreditReport();
+      report.setReportType("PERSONAL");
+      report.setRawText(rawText);
+      parseHeader(rawText, report);
+    }
+    report.setRawPdfPath(pdfPath);
+    return report;
+  }
+
   // ==================== 内部实现 ====================
 
   private static CreditReport parseDoc(PDDocument doc, File pdfFile) throws IOException {
     String rawText = extractAllPages(doc);
 
+    if (isCorporate(rawText)) {
+      CreditReport report = CorporateCreditReportParser.parse(doc, rawText);
+      report.setRawPdfPath(pdfFile.getAbsolutePath());
+      return report;
+    }
+
     CreditReport report = new CreditReport();
+    report.setReportType("PERSONAL");
     report.setRawText(rawText);
     report.setRawPdfPath(pdfFile.getAbsolutePath());
 
     // 1. 基本信息
     parseHeader(rawText, report);
 
-    // 2. 概要统计
+    // 2. 概要统计（优先按坐标还原表格列，避免不同版本列顺序差异）
     parseSummary(rawText, report);
+    PersonalCreditSummaryLayout.apply(doc, report);
 
     // 3. 分章节抽取条目
     String creditCardSection = extractSection(rawText,
@@ -105,7 +132,52 @@ public final class CreditReportNativePdfParser {
       report.addItem(item);
     }
 
+    // 8. 个人报告信息概要只有账户数，没有贷款余额/关注类/不良类金额，需由明细汇总补齐
+    fillSummaryFromItems(report);
+
     return report;
+  }
+
+  /**
+   * 用明细条目补齐信息概要中缺失的金额与账户数。
+   *
+   * <p>只填充空值，不覆盖信息概要表已解析出的账户数。
+   */
+  public static void fillSummaryFromItems(CreditReport report) {
+    if (report.getItems().isEmpty()) {
+      return;
+    }
+    CreditReport.ItemSummary summary = report.summarizeItems();
+    if (report.getLoanBalance() == null) {
+      report.setLoanBalance(summary.loanBalance());
+    }
+    if (report.getGuaranteeBalance() == null) {
+      report.setGuaranteeBalance(summary.guaranteeBalance());
+    }
+    if (report.getAttentionBalance() == null) {
+      report.setAttentionBalance(summary.attentionBalance());
+    }
+    if (report.getBadBalance() == null) {
+      report.setBadBalance(summary.badBalance());
+    }
+    if (report.getLoanCount() == null) {
+      report.setLoanCount(summary.loanCount());
+    }
+    if (report.getActiveLoanCount() == null) {
+      report.setActiveLoanCount(summary.activeLoanCount());
+    }
+    if (report.getCreditCardCount() == null) {
+      report.setCreditCardCount(summary.creditCardCount());
+    }
+    if (report.getActiveCreditCardCount() == null) {
+      report.setActiveCreditCardCount(summary.activeCreditCardCount());
+    }
+    if (report.getGuaranteeForCompanyCount() == null) {
+      report.setGuaranteeForCompanyCount(summary.guaranteeCount());
+    }
+    if (report.getOverdueAccountCount() == null) {
+      report.setOverdueAccountCount(summary.overdueCount());
+    }
   }
 
   // ==================== PDF 文本提取 ====================
@@ -302,6 +374,7 @@ public final class CreditReportNativePdfParser {
     item.setOpenDate(ymd(m.group(1), m.group(2), m.group(3)));
     item.setOrgName(m.group(4).trim());
     item.setProductType("贷记卡");
+    item.setRiskClass(extractRiskClass(sentence));
 
     // 解析账户类型括号内容："人民币账户" 或 "美元账户，卡片尾号：9548"
     String accInfo = m.group(5);
@@ -347,6 +420,7 @@ public final class CreditReportNativePdfParser {
     item.setItemType("LOAN");
     item.setItemNo(extractItemNo(sentence));
     item.setRawSentence(sentence);
+    item.setRiskClass(extractRiskClass(sentence));
 
     // 先判断是"发放"还是"授信"
     if (sentence.contains("发放的")) {
@@ -627,9 +701,22 @@ public final class CreditReportNativePdfParser {
 
   // ==================== 公共工具 ====================
 
+  private static boolean isCorporate(String rawText) {
+    String flat = rawText.replaceAll("\\s+", "");
+    return flat.contains("企业信用报告") || flat.contains("企业信用报告（自主查询版）");
+  }
+
   private static Integer extractItemNo(String sentence) {
     Matcher m = Pattern.compile("^(\\d+)\\.").matcher(sentence);
     return m.find() ? Integer.parseInt(m.group(1)) : null;
+  }
+
+  /**
+   * 从明细句子里取五级分类（部分个人报告明细带「五级分类：关注」）。
+   */
+  private static String extractRiskClass(String sentence) {
+    Matcher m = Pattern.compile("五级分类[：:]\\s*(正常|关注|次级|可疑|损失|违约)").matcher(sentence);
+    return m.find() ? m.group(1) : null;
   }
 
   private static LocalDate ymd(String y, String mo, String d) {

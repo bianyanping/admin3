@@ -12,12 +12,15 @@ import type {
   CashWithdrawalAnalysis,
   CounterpartyAnalysis,
   CounterpartyDetail,
+  CreditReportDetail,
+  CreditReportRow,
   DashboardStats,
   FrequentExpenseAnalysis,
   HolderAnalysis,
   KeywordAnalysisResult,
   PageResult,
   RiskAlertSummary,
+  RiskMetricsResponse,
   RiskTagItem,
   RiskTagStat,
   RiskTagSubject,
@@ -1025,8 +1028,145 @@ export async function getHolderAnalysis(accountHolder: string): Promise<HolderAn
   };
 }
 
-/** 往来对手分析：按对方户名归并，仅返回同时存在转入与转出的对手（服务端分页） */
-export async function getCounterpartyAnalysis(
+/** 风控指标（与 Web 同源）：按户名返回 R/B/D/A/L/C/Q/X 维度指标 */
+export async function getRiskMetrics(accountHolder: string): Promise<RiskMetricsResponse | null> {
+  if (!isWeapp) {
+    return callFunction<RiskMetricsResponse | null>('getRiskMetrics', { accountHolder });
+  }
+  return request<RiskMetricsResponse>('/bank-statements/metrics', {
+    data: { accountHolder }
+  });
+}
+
+/**
+ * 征信报告列表（与 Web 端同源接口）：按报告时间倒序分页。
+ * 权限：risk:counterparty:view；证件号在无维护权限时由后端掩码返回。
+ */
+export async function getCreditReports(params: {
+  name?: string;
+  page?: number;
+  size?: number;
+} = {}): Promise<{ list: CreditReportRow[]; total: number }> {
+  if (!isWeapp) {
+    return { list: [], total: 0 };
+  }
+  const raw = await request<{ content?: CreditReportRow[]; totalElements?: number }>(
+    '/credit-reports',
+    {
+      data: {
+        name: params.name || undefined,
+        page: params.page || 1,
+        size: params.size || 20
+      }
+    }
+  );
+  return {
+    list: raw?.content || [],
+    total: Number(raw?.totalElements) || 0
+  };
+}
+
+/** 征信报告详情：概要 + 账户/查询明细（类型、机构、金额、余额、状态等） */
+export async function getCreditReportDetail(id: number): Promise<CreditReportDetail> {
+  if (!isWeapp) {
+    throw new Error('请在微信中查看征信报告');
+  }
+  return request<CreditReportDetail>(`/credit-reports/${id}`);
+}
+
+/** 从下载响应的临时文件中解析后端返回的 JSON message，失败时返回空串 */
+async function readDownloadErrorMessage(tempFilePath: string): Promise<string> {
+  try {
+    const data = await new Promise<string | ArrayBuffer>((resolve, reject) => {
+      Taro.getFileSystemManager().readFile({
+        filePath: tempFilePath,
+        encoding: 'utf8',
+        success: (res) => resolve(res.data),
+        fail: reject
+      });
+    });
+    return parseErrorMessage(typeof data === 'string' ? data : '');
+  } catch {
+    return '';
+  }
+}
+
+/** H5 端从响应文本中解析后端返回的 JSON message，失败时返回空串 */
+async function readErrorMessageText(read: () => Promise<string>): Promise<string> {
+  try {
+    return parseErrorMessage(await read());
+  } catch {
+    return '';
+  }
+}
+
+function parseErrorMessage(text: string): string {
+  if (!text) return '';
+  try {
+    const json = JSON.parse(text);
+    if (json && typeof json.message === 'string' && json.message.trim()) {
+      return json.message;
+    }
+  } catch {
+    // 非 JSON 响应体，忽略
+  }
+  return '';
+}
+
+/**
+ * 导出风险指标 PDF（与 Web 同源后端接口）。
+ *
+ * <p>小程序端下载到本地临时文件后由调用方 openDocument 打开；H5 端直接触发浏览器下载。
+ * 返回值在小程序端为临时文件路径，H5 端为空字符串。
+ */
+export async function exportRiskMetricsPdf(accountHolder: string): Promise<string> {
+  const token = getToken();
+  const url = `${resolveApiBase()}/bank-statements/metrics/report.pdf`
+    + `?accountHolder=${encodeURIComponent(accountHolder)}`;
+  const header = token ? { Authorization: `Bearer ${token}` } : {};
+  if (process.env.TARO_ENV === 'h5') {
+    const response = await fetch(url, { headers: header });
+    if (!response.ok) {
+      const msg = await readErrorMessageText(async () => {
+        try { return await response.clone().text(); } catch { return ''; }
+      });
+      throw new Error(msg || (response.status === 403 ? '没有 PDF 导出权限' : `导出失败（${response.status}）`));
+    }
+    const blob = await response.blob();
+    const objectUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `${accountHolder}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(objectUrl);
+    return '';
+  }
+  const result = await Taro.downloadFile({ url, header });
+  if (result.statusCode !== 200) {
+    // 非 200 时响应体是 JSON（含 message），读出来给用户一个可读提示，而不是只显示状态码
+    const msg = await readDownloadErrorMessage(result.tempFilePath);
+    throw new Error(msg || (result.statusCode === 403 ? '没有 PDF 导出权限' : `导出失败（${result.statusCode}）`));
+  }
+  // 以户主名保存到用户目录，预览/转发时文件名为户主名
+  try {
+    const target = `${Taro.env.USER_DATA_PATH}/${accountHolder.replace(/[\\/:*?"<>|]/g, '_')}.pdf`;
+    await new Promise<void>((resolve, reject) => {
+      Taro.getFileSystemManager().copyFile({
+        srcPath: result.tempFilePath,
+        destPath: target,
+        success: () => resolve(),
+        fail: (err) => reject(err)
+      });
+    });
+    return target;
+  } catch {
+    return result.tempFilePath;
+  }
+}
+
+/** 往来对手分析：按对方户名归并，仅返回同时存在转入与转出的对手（服务端分页） */export async function getCounterpartyAnalysis(
   accountHolder?: string,
   page?: number,
   size?: number

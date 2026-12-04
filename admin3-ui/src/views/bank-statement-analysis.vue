@@ -21,6 +21,9 @@
       </el-select>
       <el-button type="primary" :icon="Search" @click="onHolderChange">查询</el-button>
       <el-button :icon="Refresh" @click="refreshAll">刷新</el-button>
+      <span v-if="sourcePeriod" class="source-period">
+        来源账期 {{ sourcePeriod.start }} ~ {{ sourcePeriod.end }}
+      </span>
     </div>
 
     <RiskAlertPanel
@@ -29,6 +32,8 @@
       :loading="riskAlertsLoading"
       @retry="loadRiskAlerts"
     />
+
+    <RiskMetricsPanel v-if="holder" :holder="holder" />
 
     <div v-if="analysis" class="analysis-body">
       <el-row :gutter="16" class="stat-row">
@@ -1156,7 +1161,7 @@
 
 <script setup lang="ts">
 import {computed, onMounted, onUnmounted, reactive, ref} from 'vue';
-import {useRouter} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import {ElMessage, ElMessageBox} from 'element-plus';
 import {Refresh, Search} from '@element-plus/icons-vue';
 import {
@@ -1183,6 +1188,7 @@ import {linkRiskTag, unlinkRiskTag} from '../api/risk';
 import RiskTags from '../components/RiskTags.vue';
 import RiskTagDialog from '../components/RiskTagDialog.vue';
 import RiskAlertPanel from '../components/RiskAlertPanel.vue';
+import RiskMetricsPanel from '../components/RiskMetricsPanel.vue';
 import MoneyText from '../components/MoneyText.vue';
 import {useBasicStore} from '../store/basic';
 
@@ -1461,7 +1467,14 @@ interface KeywordGroupConfig {
 }
 
 const holders = ref<AccountHolderOption[]>([]);
-const holder = ref('');
+// 从账单详情页跳转时直接带上户名与账期：户名预先选中，无需再手选
+const route = useRoute();
+const sourcePeriod = (() => {
+  const start = typeof route.query.startDate === 'string' ? route.query.startDate : '';
+  const end = typeof route.query.endDate === 'string' ? route.query.endDate : '';
+  return start && end ? {start, end} : null;
+})();
+const holder = ref(typeof route.query.holder === 'string' ? route.query.holder : '');
 
 // 切换客户/路由时取消在途请求，避免旧响应覆盖新数据；主动取消不提示错误
 let holdersController: AbortController | null = null;
@@ -2233,6 +2246,11 @@ onMounted(loadHolders);
 .holder-select {
   width: 280px;
   max-width: 100%;
+}
+
+.source-period {
+  color: #909399;
+  font-size: 13px;
 }
 
 .option-extra {

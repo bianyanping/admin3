@@ -22,7 +22,7 @@ public class AnalysisCacheService {
    */
   private static final int MAX_ENTRIES = 300;
 
-  private final AtomicLong dataVersion = new AtomicLong();
+  private final AtomicLong dataVersion = new AtomicLong(System.currentTimeMillis());
   private final Map<String, Entry> cache = new ConcurrentHashMap<>();
 
   /**

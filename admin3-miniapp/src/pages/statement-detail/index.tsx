@@ -77,14 +77,17 @@ const StatementDetailPage: React.FC = () => {
   const canTagCustomer =
     permissions.includes('*') || permissions.includes('risk:blacklist:manage');
 
-  /** 携带当前流水单户名进入分析页，直接展示该客户的分析结果 */
+  /** 携带当前流水单户名与账期进入分析页，直接展示该客户的分析结果 */
   const handleAnalysis = () => {
     const holder = statement?.accountHolder;
     if (!holder) {
       Taro.showToast({ title: '缺少户名信息', icon: 'none' });
       return;
     }
-    Taro.navigateTo({ url: `/pages/analysis/index?holder=${encodeURIComponent(holder)}` });
+    const params = [`holder=${encodeURIComponent(holder)}`];
+    if (statement?.startDate) params.push(`startDate=${statement.startDate}`);
+    if (statement?.endDate) params.push(`endDate=${statement.endDate}`);
+    Taro.navigateTo({ url: `/pages/analysis/index?${params.join('&')}` });
   };
 
   const fetchList = useCallback(

@@ -33,6 +33,7 @@ import tech.wetech.admin3.ocrApi.BaiduOcr;
 import tech.wetech.admin3.ocrApi.DocParserOcrAdapter;
 import tech.wetech.admin3.ocrApi.DocParserOcrClient;
 import tech.wetech.admin3.ocrApi.model.BankStatement;
+import tech.wetech.admin3.ocrApi.model.CreditReport;
 import tech.wetech.admin3.ocrApi.parser.AbcCardNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.AbcHxNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.AbcPersonalNativePdfParser;
@@ -44,6 +45,7 @@ import tech.wetech.admin3.ocrApi.parser.CcbLegacyNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CcbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CibNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CmbNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.CreditReportNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.ExcelStatementParser;
 import tech.wetech.admin3.ocrApi.parser.GenericStatementParser;
 import tech.wetech.admin3.ocrApi.parser.IcbcNativePdfParser;
@@ -214,15 +216,18 @@ public class StatementImportService {
   private final BankStatementParserFacade parserFacade;
   private final StorageService storageService;
   private final UserRepository userRepository;
+  private final CreditReportService creditReportService;
 
   public StatementImportService(BankStatementService bankStatementService,
                                 BankStatementParserFacade parserFacade,
                                 StorageService storageService,
-                                UserRepository userRepository) {
+                                UserRepository userRepository,
+                                CreditReportService creditReportService) {
     this.bankStatementService = bankStatementService;
     this.parserFacade = parserFacade;
     this.storageService = storageService;
     this.userRepository = userRepository;
+    this.creditReportService = creditReportService;
   }
 
   /**
@@ -307,8 +312,11 @@ public class StatementImportService {
       }
     }
 
-    if (isCreditReport(pdfText, fileName)) {
-      throw new BusinessException(CommonResultStatus.FAIL, "征信报告解析暂未开放，请上传银行账单文件");
+    // 有文本层时可直接判断是不是信用报告；扫描件文本层为空（本文件 9 页 0 字符），
+    // 只能等 OCR 拿到标题后再判断，见下方 OCR 分支。
+    boolean scanned = image || looksScanned(pdfText, pageCount);
+    if (!image && !scanned && isCreditReport(pdfText, fileName)) {
+      return importCreditReport(workingBytes, fileName, password);
     }
 
     String code = detectBankCode(bankCode, headerTextOf(pdfText), fileName);
@@ -318,7 +326,7 @@ public class StatementImportService {
     }
     // 约束：原生文本 PDF 永不调用 OCR。只有图片/无文本层扫描件才走 OCR；
     // forceOcr 仅用于扫描件重跑（绕过 OCR 结果缓存），对原生文本 PDF 直接忽略
-    boolean needOcr = image || looksScanned(pdfText, pageCount);
+    boolean needOcr = scanned;
     if (forceOcr && !needOcr) {
       log.info("文件 {} 有完整文本层，忽略 forceOcr，按原生文本解析", fileName);
     }
@@ -328,8 +336,15 @@ public class StatementImportService {
     List<String> genericWarnings = new ArrayList<>();
     if (needOcr) {
       JSONArray pages = ocrPages(workingBytes, ocrFileName, forceOcr, cacheKey);
+      String ocrText = joinOcrWords(pages);
+      // 扫描件信用报告没有文本层，只能从 OCR 文本识别「信用报告 / 征信报告」标题；
+      // 命中后直接用本次 OCR 结果解析报告，不再重复调用 OCR。
+      if (isCreditReport(ocrText, fileName)) {
+        log.info("上传文件 {} 经 OCR 识别为信用报告，转报告解析链路", fileName);
+        return importCreditReportFromOcrText(ocrText, fileName);
+      }
       // OCR 词序更接近页面版式，用它重新识别一次银行，识别不到再沿用文本层结果
-      String ocrCode = detectBankCode(null, joinOcrWords(pages), fileName);
+      String ocrCode = detectBankCode(null, ocrText, fileName);
       if (ocrCode != null) {
         code = ocrCode;
       }
@@ -370,6 +385,53 @@ public class StatementImportService {
 
     // 入库保存用户上传的原始文件（图片存图片，PDF 存 PDF）
     return persist(mode, code, dto, fileBytes, file, genericWarnings);
+  }
+
+  /**
+   * 有文本层的信用报告 PDF 入库：优先原生解析，文本层缺失时由报告服务自动补 OCR。
+   *
+   * @param pdfBytes 已解密的 PDF 明文字节
+   */
+  private ImportResult importCreditReport(byte[] pdfBytes, String fileName, String password)
+    throws IOException {
+    try {
+      CreditReport report = creditReportService.parseUploadedPdf(pdfBytes, fileName, password);
+      return saveCreditReport(report, fileName);
+    } catch (IOException e) {
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR,
+        "文件解析失败：" + e.getMessage());
+    }
+  }
+
+  /** 扫描件信用报告入库：直接复用流水链路刚拿到的 OCR 文本，避免重复调用 OCR */
+  private ImportResult importCreditReportFromOcrText(String ocrText, String fileName) {
+    CreditReport report = CreditReportNativePdfParser.parseOcrText(ocrText, fileName);
+    return saveCreditReport(report, fileName);
+  }
+
+  /** 信用报告统一入库：按报告编号判重，不产生流水数据 */
+  private ImportResult saveCreditReport(CreditReport report, String fileName) {
+    if (report == null || report.getReportNo() == null || report.getReportNo().isBlank()) {
+      throw new BusinessException(CommonResultStatus.FAIL,
+        "文件解析失败，请确认文件内容完整后重试");
+    }
+    // 报告归属上传人所在组织，列表/明细按组织范围隔离
+    UserinfoDTO currentUser = (UserinfoDTO) SessionItemHolder.getItem(Constants.SESSION_CURRENT_USER);
+    if (currentUser != null && currentUser.userId() != null) {
+      userRepository.findOrgIdByUserId(currentUser.userId()).ifPresent(report::setOrgId);
+    }
+    CreditReport saved = creditReportService.importReport(report);
+    boolean duplicated = saved == null;
+    CreditReport result = duplicated ? report : saved;
+    Long reportId = saved != null
+      ? saved.getId()
+      : creditReportService.findByReportNo(result.getReportNo()).map(CreditReport::getId).orElse(null);
+    log.info("上传文件 {} 识别为信用报告，报告编号={}，{}", fileName, result.getReportNo(),
+      duplicated ? "报告已存在，未重复入库" : "已解析入库");
+    return new ImportResult(
+      "CREDIT_REPORT", null, null, null, result.getName(), null, null, null,
+      0, null, null, null, null, duplicated, false, List.of(),
+      "CREDIT_REPORT", result.getReportNo(), result.getName(), result.getItems().size(), reportId);
   }
 
   /** 通用解析的固定提示：说明这不是该银行的专用解析结果 */
@@ -775,7 +837,12 @@ public class StatementImportService {
       summary == null ? null : summary.getExpenseCount(),
       duplicated,
       merged,
-      warnings
+      warnings,
+      "STATEMENT",
+      null,
+      null,
+      null,
+      null
     );
   }
 
@@ -979,8 +1046,14 @@ public class StatementImportService {
   }
 
   private boolean isCreditReport(String text, String fileName) {
-    String all = (text == null ? "" : text) + "\n" + (fileName == null ? "" : fileName);
-    return all.contains("个人信用报告") || all.contains("征信中心") || all.contains("信用报告");
+    // OCR 标题可能带空格（「企 业 信 用 报 告」），先去掉空白再匹配
+    String content = (text == null ? "" : text).replaceAll("[\\s\\u00A0\\u3000]", "");
+    String name = (fileName == null ? "" : fileName).replaceAll("[\\s\\u00A0\\u3000]", "");
+    // 正文只认报告标题/征信中心这类强特征，避免流水的交易摘要里出现「信用报告」被误判；
+    // 文件名可以放宽到「信用报告/征信报告」，因为这是用户主动标注的用途
+    return content.contains("个人信用报告") || content.contains("企业信用报告")
+      || content.contains("征信中心")
+      || name.contains("信用报告") || name.contains("征信报告");
   }
 
   // ==================== 银行识别 ====================
@@ -1461,6 +1534,9 @@ public class StatementImportService {
       if (general != null) {
         for (int i = 0; i < general.length(); i++) words.add(general.optString(i, ""));
       }
+      // doc-parser 的整页文本行都在 words_result（表格识别链路可能没有），
+      // 报告标题/正文关键词只能从这里取到
+      collectWords(page.optJSONArray("words_result"), words);
       JSONArray tables = page.optJSONArray("tables_result");
       if (tables == null) continue;
       for (int t = 0; t < tables.length(); t++) {
@@ -1486,6 +1562,9 @@ public class StatementImportService {
 
   /**
    * 入库结果。
+   *
+   * <p>documentType 区分两类上传：STATEMENT=银行流水/账单，CREDIT_REPORT=信用报告。
+   * 报告类结果使用 reportNo/reportName/reportItemCount 承载报告信息，流水字段为空。
    */
   public record ImportResult(
     String mode,
@@ -1503,7 +1582,17 @@ public class StatementImportService {
     Integer expenseCount,
     boolean duplicated,
     boolean merged,
-    List<String> warnings
+    List<String> warnings,
+    String documentType,
+    String reportNo,
+    String reportName,
+    Integer reportItemCount,
+    Long reportId
   ) {
+    public ImportResult {
+      if (documentType == null) {
+        documentType = "STATEMENT";
+      }
+    }
   }
 }

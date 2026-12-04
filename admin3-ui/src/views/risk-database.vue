@@ -285,6 +285,124 @@
           ></el-pagination>
         </div>
       </el-tab-pane>
+
+      <!-- ==================== ④ 征信报告 ==================== -->
+      <el-tab-pane v-if="canViewCounterparty" label="征信报告" name="credit">
+        <div class="handle-box">
+          <el-input
+            v-model="creditName"
+            placeholder="按姓名/企业名称筛选"
+            class="handle-input"
+            clearable
+            @keyup.enter="searchCredit"
+          ></el-input>
+          <el-button type="primary" :icon="Search" @click="searchCredit">搜索</el-button>
+          <span class="card-sub">上传个人或企业信用报告 PDF，解析结果用于征信类风险指标（X02–X05）</span>
+        </div>
+
+        <div v-if="canManageCounterparty" class="handle-box">
+          <input ref="creditFileInput" type="file" accept="application/pdf" @change="onCreditFile" />
+          <el-input v-model="creditPassword" placeholder="PDF 密码（可选）" style="width: 180px" clearable></el-input>
+          <el-button type="primary" :loading="creditUploading" @click="uploadCredit">上传解析</el-button>
+        </div>
+
+        <el-table :data="creditRows" border size="small" class="table" v-loading="creditLoading">
+          <el-table-column label="类型" width="110">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.reportType === 'CORP' ? 'success' : 'info'" disable-transitions>
+                {{ row.reportType === 'CORP' ? '企业信用报告' : '个人信用报告' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="reportNo" label="报告编号" min-width="170" show-overflow-tooltip></el-table-column>
+          <el-table-column prop="reportTime" label="报告时间" width="160"></el-table-column>
+          <el-table-column prop="name" label="姓名/企业名称" min-width="160" show-overflow-tooltip></el-table-column>
+          <el-table-column label="证件号" min-width="170">
+            <template #default="{ row }"><span class="mono">{{ row.idNo || '--' }}</span></template>
+          </el-table-column>
+          <el-table-column label="贷款余额" width="130" align="right">
+            <template #default="{ row }">
+              <MoneyText v-if="row.loanBalance != null" :value="row.loanBalance" />
+              <span v-else>--</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="关注类/不良类" width="150" align="right">
+            <template #default="{ row }">
+              <span class="muted">
+                {{ row.attentionBalance == null ? '--' : formatWan(row.attentionBalance) }} /
+                {{ row.badBalance == null ? '--' : formatWan(row.badBalance) }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="loanCount" label="贷款/账户" width="100" align="right"></el-table-column>
+          <el-table-column prop="creditCardCount" label="信用卡数" width="90" align="right"></el-table-column>
+          <el-table-column prop="guaranteeForCompanyCount" label="对外担保" width="90" align="right"></el-table-column>
+          <el-table-column prop="createUser" label="上传人" width="100"></el-table-column>
+          <el-table-column label="操作" width="150" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button text type="primary" size="small" @click="showCreditDetail(row)">明细</el-button>
+              <el-button
+                v-if="canManageCounterparty"
+                text
+                type="danger"
+                size="small"
+                @click="handleDeleteCredit(row)"
+              >删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty
+          v-if="!creditLoading && creditRows.length === 0"
+          description="暂无征信报告；上传后可在流水分析页看到征信类指标"
+        ></el-empty>
+
+        <div class="pagination">
+          <el-pagination
+            background
+            layout="total, prev, pager, next"
+            :current-page="creditPage"
+            :page-size="creditSize"
+            :total="creditTotal"
+            @current-change="onCreditPage"
+          ></el-pagination>
+        </div>
+
+        <el-dialog v-model="creditDetailVisible" title="征信明细" width="1100px" append-to-body>
+          <el-table :data="creditDetailItems" size="small" max-height="520">
+            <el-table-column label="类型" width="110">
+              <template #default="{ row }">{{ creditItemTypeLabel(row.itemType) }}</template>
+            </el-table-column>
+            <el-table-column prop="orgName" label="机构" min-width="180" show-overflow-tooltip></el-table-column>
+            <el-table-column prop="productType" label="业务种类" width="130" show-overflow-tooltip></el-table-column>
+            <el-table-column prop="openDate" label="开立/查询" width="105"></el-table-column>
+            <el-table-column label="到期/结清" width="105">
+              <template #default="{ row }">{{ row.closeDate || row.expiryDate || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="金额" width="120" align="right">
+              <template #default="{ row }">
+                <MoneyText v-if="row.amount != null" :value="row.amount" />
+                <span v-else>--</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="余额/已用" width="120" align="right">
+              <template #default="{ row }">
+                <MoneyText v-if="(row.balance ?? row.usedAmount) != null" :value="row.balance ?? row.usedAmount" />
+                <span v-else>--</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="riskClass" label="五级分类" width="85"></el-table-column>
+            <el-table-column prop="status" label="状态" width="90"></el-table-column>
+            <el-table-column label="逾期" width="120" align="right">
+              <template #default="{ row }">
+                <span v-if="row.overdueAmount != null">{{ formatWan(row.overdueAmount) }}</span>
+                <span v-else>--</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="lastRepayDate" label="最近还款" width="105"></el-table-column>
+            <el-table-column prop="rawSentence" label="原文" min-width="200" show-overflow-tooltip></el-table-column>
+          </el-table>
+        </el-dialog>
+      </el-tab-pane>
     </el-tabs>
 
     <!-- 过滤规则配置 -->
@@ -384,6 +502,13 @@ import {
   unlinkRiskTag,
   updateExclusionRule,
 } from '../api/risk';
+import {
+  deleteCreditReport,
+  getCreditReport,
+  listCreditReports,
+  uploadCreditReport,
+} from '../api/bankStatement';
+import type {CreditReportRow} from '../api/bankStatement';
 
 interface RuleStat {
   keyword: string;
@@ -459,6 +584,7 @@ const MODULE_TABS = [
   {name: 'funder', permission: 'risk:funder:view'},
   {name: 'blacklist', permission: 'risk:blacklist:view'},
   {name: 'counterparty', permission: 'risk:counterparty:view'},
+  {name: 'credit', permission: 'risk:counterparty:view'},
 ];
 
 const basicStore = useBasicStore();
@@ -513,6 +639,131 @@ const rules = ref<ExclusionRule[]>([]);
 const ruleDialog = ref(false);
 const ruleSaving = ref(false);
 const ruleForm = ref<any>({id: null, keyword: '', matchType: 'CONTAINS', category: '', enabled: true});
+
+// ==================== 征信报告 ====================
+const creditName = ref('');
+const creditRows = ref<CreditReportRow[]>([]);
+const creditLoading = ref(false);
+const creditPage = ref(1);
+const creditSize = ref(20);
+const creditTotal = ref(0);
+const creditFileInput = ref<HTMLInputElement | null>(null);
+const creditFile = ref<File | null>(null);
+const creditPassword = ref('');
+const creditUploading = ref(false);
+const creditDetailVisible = ref(false);
+const creditDetailItems = ref<any[]>([]);
+
+const formatWan = (value: number) => `${(value / 10000).toFixed(2)}万`;
+
+const creditItemTypeLabel = (type: string) => {
+  switch (type) {
+    case 'CREDIT_CARD':
+      return '信用卡';
+    case 'LOAN':
+      return '贷款';
+    case 'GUARANTEE':
+      return '担保';
+    case 'CREDIT_LINE':
+      return '授信';
+    case 'BILL':
+      return '票据';
+    case 'ORG_QUERY':
+      return '机构查询';
+    case 'PERSON_QUERY':
+      return '个人查询';
+    default:
+      return type || '--';
+  }
+};
+
+const loadCredit = async () => {
+  creditLoading.value = true;
+  try {
+    const res: any = await listCreditReports({
+      name: creditName.value || undefined,
+      page: creditPage.value,
+      size: creditSize.value,
+    });
+    creditRows.value = (res?.data?.content || []) as CreditReportRow[];
+    creditTotal.value = res?.data?.totalElements || 0;
+  } catch (e: any) {
+    ElMessage.error(e?.message || '征信报告加载失败');
+  } finally {
+    creditLoading.value = false;
+  }
+};
+
+const searchCredit = () => {
+  creditPage.value = 1;
+  loadCredit();
+};
+
+const onCreditPage = (page: number) => {
+  creditPage.value = page;
+  loadCredit();
+};
+
+const onCreditFile = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  creditFile.value = input.files?.[0] || null;
+};
+
+const uploadCredit = async () => {
+  if (!creditFile.value) {
+    ElMessage.warning('请选择征信 PDF 文件');
+    return;
+  }
+  creditUploading.value = true;
+  try {
+    const res: any = await uploadCreditReport(creditFile.value, creditPassword.value || undefined);
+    const result: any = res?.data || {};
+    if (result?.duplicated) {
+      ElMessage.warning(result.message || '该报告已存在');
+    } else {
+      const typeLabel = result?.reportType === 'CORP' ? '企业' : '个人';
+      ElMessage.success(`${typeLabel}信用报告已解析入库：${result?.name || ''}，明细 ${result?.itemCount ?? 0} 条`);
+    }
+    creditFile.value = null;
+    if (creditFileInput.value) {
+      creditFileInput.value.value = '';
+    }
+    await loadCredit();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '上传解析失败');
+  } finally {
+    creditUploading.value = false;
+  }
+};
+
+const showCreditDetail = async (row: CreditReportRow) => {
+  try {
+    const res: any = await getCreditReport(row.id);
+    creditDetailItems.value = res?.data?.items || [];
+    creditDetailVisible.value = true;
+  } catch (e: any) {
+    ElMessage.error(e?.message || '征信明细加载失败');
+  }
+};
+
+const handleDeleteCredit = (row: CreditReportRow) => {
+  ElMessageBox.confirm(
+    `确认删除「${row.name || row.reportNo}」的征信报告？报告明细将一并删除，且不可恢复。`,
+    '删除征信报告',
+    {type: 'warning'}
+  )
+    .then(() => deleteCreditReport(row.id))
+    .then(() => {
+      ElMessage.success('已删除');
+      if (creditRows.value.length === 1 && creditPage.value > 1) {
+        creditPage.value -= 1;
+      }
+      loadCredit();
+      loadSummary();
+    })
+    .catch(() => {
+    });
+};
 
 const hasTag = (tags: RiskTagItem[] | undefined, code: string) =>
   (tags || []).some((tag) => tag.code === code);
@@ -582,6 +833,8 @@ const loadTab = (tab: string | undefined) => {
     loadCustomers();
   } else if (tab === 'counterparty') {
     loadCounterparties();
+  } else if (tab === 'credit') {
+    loadCredit();
   }
   loadSummary();
 };
@@ -818,7 +1071,6 @@ onMounted(() => {
   background: #fff;
   border-radius: 4px;
   padding: 16px;
-  min-height: 100%;
   box-sizing: border-box;
 }
 

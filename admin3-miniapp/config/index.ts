@@ -4,6 +4,8 @@ import devConfig from './dev';
 import prodConfig from './prod';
 // https://taro-docs.jd.com/docs/next/config#defineconfig-辅助函数
 export default defineConfig<'webpack5'>(async (merge, { command, mode }) => {
+  // 开发构建（--watch）与正式构建输出到不同目录，避免正式构建覆盖本地调试产物
+  const isDev = process.env.NODE_ENV === 'development';
   const baseConfig: UserConfigExport<'webpack5'> = {
     projectName: 'taro_template',
     date: '2025-12-10',
@@ -15,11 +17,16 @@ export default defineConfig<'webpack5'>(async (merge, { command, mode }) => {
       828: 1.81 / 2,
     },
     sourceRoot: 'src',
-    outputRoot: process.env.TARO_OUTPUT_DIR || 'dist',
+    // 开发产物固定写入 dist-dev，正式构建才写入 dist
+    outputRoot: process.env.TARO_OUTPUT_DIR || (isDev ? 'dist-dev' : 'dist'),
     plugins: ['@tarojs/plugin-html'],
     defineConstants: {
       // 允许通过环境变量切换后端地址（真机预览填电脑局域网 IP）
       'process.env.TARO_APP_API_BASE': JSON.stringify(process.env.TARO_APP_API_BASE || ''),
+      // 默认后端地址：开发构建（--watch）指向本机后端，正式构建指向线上域名
+      'process.env.TARO_APP_DEFAULT_API_BASE': JSON.stringify(
+        isDev ? 'http://127.0.0.1:80' : 'https://yhzdls.site'
+      ),
       // 云开发 AnyService 配置：必须显式声明，否则小程序产物会残留裸 process.env 引用，
       // 运行时报 "ReferenceError: process is not defined"
       'process.env.TARO_APP_CLOUD_ENV_ID': JSON.stringify(process.env.TARO_APP_CLOUD_ENV_ID || ''),

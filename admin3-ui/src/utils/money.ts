@@ -30,3 +30,42 @@ export const formatSignedMoney = (value: number | string | null | undefined): st
 /** 悬浮提示文案：完整金额：1,234,567.89 */
 export const formatMoneyTitle = (value: number | string | null | undefined): string =>
   `完整金额：${formatMoneyFull(value)}`;
+
+/**
+ * 风控指标金额展示：与后端 RiskMetricService.money 同一口径。
+ * 空值返回 "--"，避免 0 与缺失混淆。
+ */
+export function formatCny(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') {
+    return '--';
+  }
+  const num = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(num)) {
+    return '--';
+  }
+  return formatMoney(num);
+}
+
+/** 原始金额：仅千分位，不做单位换算，供复制/导出使用 */
+export function formatRawAmount(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') {
+    return '';
+  }
+  const num = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(num)) {
+    return '';
+  }
+  return formatMoneyFull(num);
+}
+
+/** 比率展示：小数转百分比，两位小数 */
+export function formatRatio(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') {
+    return '--';
+  }
+  const num = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(num)) {
+    return '--';
+  }
+  return `${(num * 100).toFixed(2)}%`;
+}

@@ -1,49 +1,50 @@
 <template>
   <div class="user-page">
-    <!-- 头像 + 账户信息：同一块白色面板内左右排布 -->
-    <section class="hero">
-      <div class="avatar-box" @click="showDialog">
-        <el-avatar :size="88" :src="avatarImg"/>
-        <span class="avatar-mask">更换头像</span>
-      </div>
-      <div class="hero-info">
-        <div class="hero-name">{{ username }}</div>
-        <div class="hero-desc">{{ form.desc || defaultIntro }}</div>
-        <el-form class="intro-form" label-width="76px" @submit.prevent>
-          <el-form-item label="个人简介">
-            <el-input
-              v-model="form.desc"
-              maxlength="60"
-              show-word-limit
-              placeholder="一句话介绍自己"
-            ></el-input>
-            <el-button
-              type="primary"
-              class="intro-save"
-              :disabled="form.desc === (userinfo.intro || '')"
-              @click="onSubmit"
-            >保存</el-button>
-          </el-form-item>
-        </el-form>
-      </div>
-    </section>
+    <div class="user-inner">
+      <!-- 头像 + 账户信息 -->
+      <section class="profile">
+        <div class="avatar-box" @click="showDialog">
+          <el-avatar :size="80" :src="avatarImg"/>
+          <span class="avatar-mask">更换头像</span>
+        </div>
+        <div class="profile-main">
+          <div class="profile-name">{{ username }}</div>
 
-    <el-divider class="divider"/>
+          <el-form class="intro-form" label-width="112px" @submit.prevent>
+            <el-form-item label="个人简介">
+              <el-input
+                v-model="form.desc"
+                maxlength="60"
+                show-word-limit
+                placeholder="一句话介绍自己"
+              ></el-input>
+            </el-form-item>
+            <div class="form-actions">
+              <el-button
+                type="primary"
+                :disabled="form.desc === (userinfo.intro || '')"
+                @click="onSubmit"
+              >保存简介</el-button>
+            </div>
+          </el-form>
+        </div>
+      </section>
 
-    <!-- 修改密码 -->
-    <section class="pwd-section">
-      <div class="section-head">
-        <span class="section-title">修改密码</span>
-        <span class="section-tip">修改成功后需要重新登录</span>
-      </div>
-      <el-form
-        ref="pwdFormRef"
-        :model="pwdForm"
-        :rules="pwdRules"
-        label-position="top"
-        class="pwd-form"
-      >
-        <div class="pwd-grid">
+      <el-divider class="divider"/>
+
+      <!-- 修改密码 -->
+      <section class="pwd-section">
+        <div class="section-head">
+          <span class="section-title">修改密码</span>
+          <span class="section-tip">修改成功后需要重新登录</span>
+        </div>
+        <el-form
+          ref="pwdFormRef"
+          :model="pwdForm"
+          :rules="pwdRules"
+          label-width="112px"
+          class="pwd-form"
+        >
           <el-form-item label="旧密码" prop="old">
             <el-input
               type="password"
@@ -59,7 +60,7 @@
               v-model="pwdForm.new"
               show-password
               autocomplete="new-password"
-              placeholder="至少 6 位"
+              placeholder="至少 6 位字符"
             ></el-input>
           </el-form-item>
           <el-form-item label="确认新密码" prop="confirm">
@@ -72,14 +73,14 @@
               @keyup.enter="onChangePassword"
             ></el-input>
           </el-form-item>
-        </div>
-        <div class="pwd-actions">
-          <el-button type="primary" :loading="pwdSubmitting" @click="onChangePassword">
-            确认修改
-          </el-button>
-        </div>
-      </el-form>
-    </section>
+          <div class="form-actions">
+            <el-button type="primary" :loading="pwdSubmitting" @click="onChangePassword">
+              确认修改
+            </el-button>
+          </div>
+        </el-form>
+      </section>
+    </div>
 
     <el-dialog title="裁剪图片" v-model="dialogVisible" width="600px">
       <vue-cropper
@@ -114,8 +115,6 @@ import {changePassword, updateIntro} from "../api/user";
 import {useBasicStore} from "../store/basic";
 import {resolveUserAvatar} from "../utils/avatar";
 
-// 未设置简介时的兜底文案（语池以服务端 InspirationalQuotes 为准，新用户由后端随机分配）
-const defaultIntro = '保持热爱，奔赴山海。';
 const form = reactive({
   desc: ''
 });
@@ -240,49 +239,52 @@ const saveAvatar = () => {
 </script>
 
 <style scoped>
-/* 整页一块白色面板：不再灰底白卡交错，内容按一屏排布，不产生右侧滚动条 */
+/* 设计规范：8px 栅格；间距只用 8/16/24/32；字号 18/14/12 对应行高 28/22/20 */
 .user-page {
   height: 100%;
   min-height: 0;
   box-sizing: border-box;
-  padding: 24px 28px;
+  padding: 32px;
   background: #fff;
   border-radius: 4px;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
 }
 
+/* 内容列固定上限并居中：宽屏下左右留白一致，不出现右侧空旷 */
+.user-inner {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
 /* ===== 头像 + 账户信息 ===== */
-.hero {
-  flex: none;
+.profile {
   display: flex;
   align-items: flex-start;
-  gap: 28px;
+  gap: 24px;
 }
 
 .avatar-box {
   position: relative;
-  width: 88px;
-  height: 88px;
+  width: 80px;
+  height: 80px;
   flex: none;
+  box-sizing: border-box;
+  border: 1px solid #e5e6eb;
   border-radius: 50%;
   overflow: hidden;
   cursor: pointer;
-  background: #f5f7fa;
-  border: 1px solid #ebeef5;
+  background: #f7f8fa;
 }
 
 .avatar-mask {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
+  line-height: 20px;
   color: #fff;
   background: rgba(0, 0, 0, 0.45);
   opacity: 0;
@@ -293,108 +295,82 @@ const saveAvatar = () => {
   opacity: 1;
 }
 
-.hero-info {
+.profile-main {
   flex: 1 1 0;
   min-width: 0;
 }
 
-.hero-name {
-  font-size: 20px;
-  font-weight: 600;
+.profile-name {
+  font-size: 18px;
   line-height: 28px;
-  color: #262626;
-}
-
-.hero-desc {
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 20px;
-  color: #909399;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+  color: #1f2329;
 }
 
 .intro-form {
-  margin-top: 12px;
-  max-width: 560px;
+  margin-top: 16px;
 }
 
-.intro-form :deep(.el-form-item) {
+/* 表单统一规格：标签 88px 右对齐、与输入框同一基线（行高=输入框高 40px） */
+.intro-form :deep(.el-form-item),
+.pwd-form :deep(.el-form-item) {
   margin-bottom: 0;
 }
 
-.intro-save {
-  margin-left: 12px;
-  flex: none;
+.intro-form :deep(.el-form-item__label),
+.pwd-form :deep(.el-form-item__label) {
+  height: 40px;
+  line-height: 40px;
+  padding-right: 16px;
+  font-size: 14px;
+  color: #646a73;
 }
 
+.intro-form :deep(.el-input__wrapper),
+.pwd-form :deep(.el-input__wrapper) {
+  min-height: 40px;
+}
+
+/* 操作按钮统一右对齐到表单右边缘 */
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* ===== 分区 ===== */
 .divider {
-  margin: 20px 0;
-}
-
-/* ===== 修改密码 ===== */
-.pwd-section {
-  flex: none;
+  margin: 32px 0;
+  border-color: #e5e6eb;
 }
 
 .section-head {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 24px;
 }
 
 .section-title {
-  font-size: 15px;
+  font-size: 18px;
+  line-height: 28px;
   font-weight: 600;
-  color: #303133;
+  color: #1f2329;
 }
 
 .section-tip {
   font-size: 12px;
-  color: #909399;
-}
-
-.pwd-form {
-  max-width: 760px;
-}
-
-.pwd-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 20px;
-}
-
-.pwd-grid :deep(.el-form-item) {
-  margin-bottom: 16px;
-}
-
-.pwd-grid :deep(.el-form-item__label) {
-  padding-bottom: 4px;
   line-height: 20px;
+  color: #8f959e;
 }
 
-.pwd-actions {
-  margin-top: 2px;
+/* 密码三项间距 24px，与分区间距一致 */
+.pwd-form :deep(.el-form-item) {
+  margin-bottom: 24px;
 }
 
-/* 窄屏：允许内容纵向排布并自然滚动，避免表单被压扁 */
-@media (max-width: 900px) {
-  .user-page {
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-    padding: 18px 16px;
-  }
-
-  .hero {
-    gap: 16px;
-  }
-
-  .pwd-grid {
-    grid-template-columns: 1fr;
-  }
+.pwd-form :deep(.el-form-item:last-of-type) {
+  margin-bottom: 0;
 }
 
 .crop-demo-btn {

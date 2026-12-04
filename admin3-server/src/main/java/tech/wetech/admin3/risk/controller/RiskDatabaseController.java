@@ -127,6 +127,7 @@ public class RiskDatabaseController {
     @RequestParam(value = "keyword", required = false) String keyword,
     @RequestParam(value = "consumer", defaultValue = "EXCLUDE") String consumer,
     @RequestParam(value = "tagCode", required = false) String tagCode,
+    @RequestParam(value = "category", required = false) String category,
     @RequestParam(value = "page", defaultValue = "1") int page,
     @RequestParam(value = "size", defaultValue = "20") int size,
     @RequestParam(value = "sortBy", defaultValue = "txnCount") String sortBy,
@@ -138,7 +139,7 @@ public class RiskDatabaseController {
       requireAnyPermission(PERM_COUNTERPARTY_VIEW);
     }
     return ResponseEntity.ok(riskDatabaseService.counterparties(currentUserId(), keyword, consumer,
-      tagCode, page, size, sortBy, sortDir));
+      tagCode, category, page, size, sortBy, sortDir));
   }
 
   /**

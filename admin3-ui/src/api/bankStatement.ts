@@ -405,3 +405,299 @@ export function revokeShare(id: number, granteeUserId: number) {
     method: 'delete'
   });
 }
+
+/* ==========================================================================
+ * 风控指标（P0/P1）：指标快照、下钻、阈值、对手分类、关联方、报告、征信
+ * ========================================================================== */
+
+export interface RiskMetricItem {
+  name: string;
+  income?: number | null;
+  expense?: number | null;
+  count?: number | null;
+  amount?: number | null;
+  extra?: string | null;
+}
+
+export interface RiskMetricView {
+  code: string;
+  name: string;
+  dimension?: string | null;
+  dimensionName?: string | null;
+  unit: string;
+  value?: number | null;
+  valueText: string;
+  level: 'NORMAL' | 'WARN' | 'DANGER' | 'UNKNOWN' | string;
+  note?: string | null;
+  count?: number | null;
+  amount?: number | null;
+  items: RiskMetricItem[];
+}
+
+export interface RiskMetricGroup {
+  code: string;
+  name: string;
+  metrics: RiskMetricView[];
+}
+
+export interface RiskMetricsResponse {
+  accountHolder: string;
+  holderNorm: string;
+  periodStart: string;
+  periodEnd: string;
+  completeMonths: number;
+  periodNote: string;
+  dataVersion: number;
+  generatedAt: string;
+  groups: RiskMetricGroup[];
+  warnings: string[];
+}
+
+export interface RiskMetricQuery {
+  accountHolder: string;
+  startDate?: string;
+  endDate?: string;
+  productCode?: string;
+}
+
+// 风控指标快照（Web 与小程序同源）
+export function getRiskMetrics(params: RiskMetricQuery) {
+  return request({
+    url: `${BASE_URI}/bank-statements/metrics`,
+    method: 'get',
+    params
+  });
+}
+
+// 指标下钻明细
+export function getRiskMetricDetails(params: RiskMetricQuery & {
+  type: 'INCOME' | 'EXPENSE' | 'LARGE' | 'INTEGRAL' | 'NIGHT' | 'CASH';
+  page?: number;
+  size?: number;
+}) {
+  return request({
+    url: `${BASE_URI}/bank-statements/metrics/details`,
+    method: 'get',
+    params
+  });
+}
+
+// 对手分类清单（按户名 + 服务端分页）
+export function listCounterpartyCategories(params: {
+  accountHolder: string;
+  category?: string;
+  keyword?: string;
+  page?: number;
+  size?: number;
+}) {
+  return request({
+    url: `${BASE_URI}/bank-statements/metrics/counterparty-categories`,
+    method: 'get',
+    params
+  });
+}
+
+// 人工校正对手分类（accountHolder 用于同步关联方名单）
+export function updateCounterpartyCategory(nameKey: string, category: string, displayName?: string, accountHolder?: string) {
+  return request({
+    url: `${BASE_URI}/bank-statements/metrics/counterparty-categories/${encodeURIComponent(nameKey)}`,
+    method: 'put',
+    data: {category, displayName, accountHolder}
+  });
+}
+
+export interface RelatedPartyRow {
+  id: number;
+  orgId?: number;
+  subjectHolderNorm: string;
+  subjectHolder?: string;
+  partyName?: string;
+  partyNameKey: string;
+  relationType?: string;
+  idNo?: string;
+  accountNo?: string;
+  source?: string;
+  active?: boolean;
+  remark?: string;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+// 关联方列表
+export function listRelatedParties(params?: {subjectHolder?: string}) {
+  return request({
+    url: `${BASE_URI}/bank-statements/related-parties`,
+    method: 'get',
+    params
+  });
+}
+
+// 新增关联方
+export function createRelatedParty(data: Partial<RelatedPartyRow>) {
+  return request({
+    url: `${BASE_URI}/bank-statements/related-parties`,
+    method: 'post',
+    data
+  });
+}
+
+// 修改关联方
+export function updateRelatedParty(id: number, data: Partial<RelatedPartyRow>) {
+  return request({
+    url: `${BASE_URI}/bank-statements/related-parties/${id}`,
+    method: 'put',
+    data
+  });
+}
+
+// 删除关联方
+export function deleteRelatedParty(id: number) {
+  return request({
+    url: `${BASE_URI}/bank-statements/related-parties/${id}`,
+    method: 'delete'
+  });
+}
+
+// 导出风控报告 XLSX（需要鉴权，用 blob）。silent：由调用方读取 blob 错误体并提示，避免与全局拦截器重复弹窗
+export function exportRiskReport(params: RiskMetricQuery) {
+  return request({
+    url: `${BASE_URI}/bank-statements/metrics/report.xlsx`,
+    method: 'get',
+    params,
+    responseType: 'blob',
+    timeout: 180000,
+    silent: true
+  } as any);
+}
+
+// 导出风险指标 PDF（与风险指标面板同源，需要鉴权，用 blob）
+export function exportRiskReportPdf(params: RiskMetricQuery) {
+  return request({
+    url: `${BASE_URI}/bank-statements/metrics/report.pdf`,
+    method: 'get',
+    params,
+    responseType: 'blob',
+    timeout: 180000,
+    silent: true
+  } as any);
+}
+
+/**
+ * 下载/导出类 blob 请求出错时，从响应体里读出后端的 message（与小程序端行为一致）。
+ * 配合 silent:true 使用：全局拦截器不弹提示，调用方取一条干净文案再提示，避免重复弹窗。
+ */
+export async function readBlobErrorMessage(error: any): Promise<string> {
+  const resp = error?.response;
+  const data = resp?.data;
+  if (data instanceof Blob) {
+    try {
+      const text = await data.text();
+      try {
+        return JSON.parse(text)?.message || text;
+      } catch {
+        return text;
+      }
+    } catch {
+      // 读取失败时走通用文案
+    }
+  }
+  if (data?.message) {
+    return data.message;
+  }
+  return `请求失败（${resp?.status || '网络异常'}）`;
+}
+
+export interface CreditReportRow {
+  id: number;
+  reportNo?: string;
+  reportTime?: string;
+  reportType?: 'PERSONAL' | 'CORP';
+  name?: string;
+  idType?: string;
+  idNo?: string;
+  zhongzhengCode?: string;
+  registeredCapital?: number;
+  businessStatus?: string;
+  creditCardCount?: number;
+  activeCreditCardCount?: number;
+  loanCount?: number;
+  activeLoanCount?: number;
+  guaranteeForCompanyCount?: number;
+  loanBalance?: number;
+  attentionBalance?: number;
+  badBalance?: number;
+  overdueAccountCount?: number;
+  createUser?: string;
+  createTime?: string;
+  items?: Array<Record<string, any>>;
+}
+
+export interface CreditReportSummary {
+  available: boolean;
+  reportId?: number;
+  reportNo?: string;
+  reportTime?: string;
+  reportType?: 'PERSONAL' | 'CORP';
+  name?: string;
+  cardUsed?: number;
+  loanBalance?: number;
+  guaranteeBalance?: number;
+  guaranteeCount?: number;
+  overdueCount?: number;
+  attentionBalance?: number;
+  badBalance?: number;
+  query1m?: number;
+  query3m?: number;
+  query6m?: number;
+}
+
+// 上传征信报告（PDF）
+export function uploadCreditReport(file: File, password?: string) {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (password) {
+    formData.append('password', password);
+  }
+  return request({
+    url: `${BASE_URI}/credit-reports`,
+    method: 'post',
+    headers: {'Content-Type': 'multipart/form-data'},
+    data: formData,
+    timeout: 600000
+  } as any);
+}
+
+// 征信报告列表（分页）
+export function listCreditReports(params?: {name?: string; page?: number; size?: number}) {
+  return request({
+    url: `${BASE_URI}/credit-reports`,
+    method: 'get',
+    params
+  });
+}
+
+// 删除征信报告（同时删除明细）
+export function deleteCreditReport(id: number) {
+  return request({
+    url: `${BASE_URI}/credit-reports/${id}`,
+    method: 'delete'
+  });
+}
+
+// 征信报告详情
+export function getCreditReport(id: number) {
+  return request({
+    url: `${BASE_URI}/credit-reports/${id}`,
+    method: 'get'
+  });
+}
+
+// 征信摘要（X02–X05）
+export function getCreditSummary(name: string) {
+  return request({
+    url: `${BASE_URI}/credit-reports/summary`,
+    method: 'get',
+    params: {name}
+  });
+}

@@ -14,6 +14,8 @@ export default defineAppConfig({
     'pages/analysis/index',
     'pages/mine/index',
     'pages/statement-detail/index',
+    'pages/credit-reports/index',
+    'pages/credit-report-detail/index',
     'pages/tag-stats/index',
     'pages/login/index'
   ],

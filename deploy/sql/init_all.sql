@@ -1,7 +1,7 @@
 -- =============================================================================
 -- admin3 统一初始化脚本（合并版）
 -- -----------------------------------------------------------------------------
--- 目标数据库：MySQL 8.0.16+（脚本使用了 CHECK 约束、utf8mb4_bin 排序规则）
+-- 目标数据库：MySQL 8.0.16+（脚本使用了 CHECK 约束、utf8mb4_0900_ai_ci 排序规则）
 -- 字符集/引擎：utf8mb4 / InnoDB
 --
 -- 本文件由以下历史脚本 + 应用内初始化逻辑合并而成，执行一次即可完成部署：
@@ -11,6 +11,7 @@
 --   deploy/sql/keyword_analysis_index_20261122.sql 关键词分析索引
 --   deploy/sql/personal_bookkeeping_copy_20261129.sql 菜单/标签文案同步
 --   deploy/sql/p0_analysis_flags_20261201.sql      分析聚合派生列/索引/归一化回填
+--   deploy/sql/p1_risk_metrics_20261202.sql        风控指标快照/阈值/关联方/审计/报告
 --   admin3-server/src/main/resources/schema.sql   征信、网贷平台/命中表补建
 --   admin3-server/src/main/resources/data.sql     组织、账号、角色、菜单、存储配置
 --
@@ -38,6 +39,7 @@
 --   * 脚本会重建两类「派生数据」，重建前会先清空：
 --       risk_counterparty          交易对手主数据（各组织首次访问时按流水重建）
 --       lending_transaction_match  网贷命中记录（应用启动/统计时重建）
+--       risk_metric_snapshot       风控指标快照（下次指标查询时重算写回）
 --     手工标签保存在 risk_tag_link，按名称键挂载，不受清空影响。
 --   * lending_platform 若存在 org_id 为空的历史全局平台，会按组织复制各一份后
 --     删除全局行；应用启动后各组织还会补齐预置平台。
@@ -84,6 +86,8 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP PROCEDURE IF EXISTS init_add_column;
 DROP PROCEDURE IF EXISTS init_add_index;
 DROP PROCEDURE IF EXISTS init_drop_unique_by_cols;
+DROP PROCEDURE IF EXISTS init_align_table;
+DROP PROCEDURE IF EXISTS init_align_column;
 
 DELIMITER $$
 
@@ -144,7 +148,43 @@ BEGIN
   END IF;
 END$$
 
+-- 1.4 表排序规则与目标不一致时整表转换（目标取自实际库 bank_statement）
+CREATE PROCEDURE init_align_table(IN p_table VARCHAR(64), IN p_collation VARCHAR(64))
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables
+             WHERE table_schema = DATABASE() AND table_name = p_table
+               AND table_collation <> p_collation) THEN
+    SET @ddl := CONCAT('ALTER TABLE `', p_table,
+                       '` CONVERT TO CHARACTER SET utf8mb4 COLLATE ', p_collation);
+    PREPARE stmt FROM @ddl;
+    EXECUTE stmt;
+    DEALLOCATE PREPARE stmt;
+  END IF;
+END$$
+
+-- 1.5 列排序规则与目标不一致时修改（用于 JOIN 公共列）
+CREATE PROCEDURE init_align_column(IN p_table VARCHAR(64), IN p_column VARCHAR(64),
+                                   IN p_definition TEXT, IN p_collation VARCHAR(64))
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = DATABASE() AND table_name = p_table
+               AND column_name = p_column AND collation_name IS NOT NULL
+               AND collation_name <> p_collation) THEN
+    SET @ddl := CONCAT('ALTER TABLE `', p_table, '` MODIFY COLUMN `', p_column, '` ',
+                       p_definition, ' COLLATE ', p_collation);
+    PREPARE stmt FROM @ddl;
+    EXECUTE stmt;
+    DEALLOCATE PREPARE stmt;
+  END IF;
+END$$
+
 DELIMITER ;
+
+-- 目标排序规则：以实际库既有流水表为准，避免 JOIN 时 Illegal mix of collations
+SET @target_collation := COALESCE(
+  (SELECT table_collation FROM information_schema.tables
+   WHERE table_schema = DATABASE() AND table_name = 'bank_statement'),
+  'utf8mb4_0900_ai_ci');
 
 -- =============================================================================
 -- 2. 建表（空库从零初始化）
@@ -165,7 +205,7 @@ CREATE TABLE IF NOT EXISTS `organization` (
   KEY `FKc30yedjwp9qw1f3nn2ytda7tj` (`parent_id`),
   CONSTRAINT `FKc30yedjwp9qw1f3nn2ytda7tj` FOREIGN KEY (`parent_id`) REFERENCES `organization` (`id`),
   CONSTRAINT `organization_chk_1` CHECK ((`type` between 0 and 1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.2 用户
 CREATE TABLE IF NOT EXISTS `user` (
@@ -186,7 +226,7 @@ CREATE TABLE IF NOT EXISTS `user` (
   CONSTRAINT `FK9o02c5db97siwu48bqivpo4c0` FOREIGN KEY (`organization_id`) REFERENCES `organization` (`id`),
   CONSTRAINT `user_chk_1` CHECK ((`gender` between 0 and 1)),
   CONSTRAINT `user_chk_2` CHECK ((`state` between 0 and 1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.3 登录凭证
 CREATE TABLE IF NOT EXISTS `user_credential` (
@@ -199,7 +239,7 @@ CREATE TABLE IF NOT EXISTS `user_credential` (
   KEY `FK6y499rs9ocqqa3kdpu2f32m86` (`user_id`),
   CONSTRAINT `FK6y499rs9ocqqa3kdpu2f32m86` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`),
   CONSTRAINT `user_credential_chk_1` CHECK ((`identity_type` between 0 and 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.4 登录会话
 CREATE TABLE IF NOT EXISTS `session` (
@@ -213,7 +253,7 @@ CREATE TABLE IF NOT EXISTS `session` (
   PRIMARY KEY (`id`),
   KEY `FKg65wpogd8ymr8lpth9m583sja` (`credential_id`),
   CONSTRAINT `FKg65wpogd8ymr8lpth9m583sja` FOREIGN KEY (`credential_id`) REFERENCES `user_credential` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.5 角色
 CREATE TABLE IF NOT EXISTS `role` (
@@ -223,7 +263,7 @@ CREATE TABLE IF NOT EXISTS `role` (
   `name` varchar(255) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `UK_8sewwnpamngi6b1dwaa88askk` (`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.6 权限资源（菜单 type=0 / 按钮 type=1）
 CREATE TABLE IF NOT EXISTS `resource` (
@@ -239,7 +279,7 @@ CREATE TABLE IF NOT EXISTS `resource` (
   KEY `FKs2byvqo0b2enh3rltln5mmvyl` (`parent_id`),
   CONSTRAINT `FKs2byvqo0b2enh3rltln5mmvyl` FOREIGN KEY (`parent_id`) REFERENCES `resource` (`id`),
   CONSTRAINT `resource_chk_1` CHECK ((`type` between 0 and 1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.7 角色-权限
 CREATE TABLE IF NOT EXISTS `role_resource` (
@@ -249,7 +289,7 @@ CREATE TABLE IF NOT EXISTS `role_resource` (
   KEY `FKr2orp5em3dob6f299ra9oyexr` (`resource_id`),
   CONSTRAINT `FKh8lunkrwoyio367ec8y12bis1` FOREIGN KEY (`role_id`) REFERENCES `role` (`id`),
   CONSTRAINT `FKr2orp5em3dob6f299ra9oyexr` FOREIGN KEY (`resource_id`) REFERENCES `resource` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.8 用户-角色
 CREATE TABLE IF NOT EXISTS `user_role` (
@@ -259,7 +299,7 @@ CREATE TABLE IF NOT EXISTS `user_role` (
   KEY `FKa68196081fvovjhkek5m97n3y` (`role_id`),
   CONSTRAINT `FKa68196081fvovjhkek5m97n3y` FOREIGN KEY (`role_id`) REFERENCES `role` (`id`),
   CONSTRAINT `FKfgsgxvihks805qcq8sq26ab7c` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.9 对象存储配置
 CREATE TABLE IF NOT EXISTS `storage_config` (
@@ -278,7 +318,7 @@ CREATE TABLE IF NOT EXISTS `storage_config` (
   `type` tinyint DEFAULT NULL,
   PRIMARY KEY (`id`),
   CONSTRAINT `storage_config_chk_1` CHECK ((`type` between 0 and 3))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.10 对象存储文件
 CREATE TABLE IF NOT EXISTS `storage_file` (
@@ -292,7 +332,7 @@ CREATE TABLE IF NOT EXISTS `storage_file` (
   `type` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `UK575ag81fcckiyb7jxbu657s10` (`key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.11 领域事件
 CREATE TABLE IF NOT EXISTS `stored_event` (
@@ -304,7 +344,7 @@ CREATE TABLE IF NOT EXISTS `stored_event` (
   PRIMARY KEY (`id`),
   KEY `FK4y0r4thyym073n8jo5a5pci88` (`user_id`),
   CONSTRAINT `FK4y0r4thyym073n8jo5a5pci88` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 2.12 银行流水单
 CREATE TABLE IF NOT EXISTS `bank_statement` (
@@ -337,7 +377,7 @@ CREATE TABLE IF NOT EXISTS `bank_statement` (
   KEY `idx_bank_statement_account_no` (`account_no`),
   KEY `idx_bank_statement_org_id` (`org_id`),
   KEY `idx_bs_holder_norm` (`account_holder_norm`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='银行流水单：一条记录=某银行某账号某账期的一份对账单解析结果，判重键=银行编码+账号+起止日期';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='银行流水单：一条记录=某银行某账号某账期的一份对账单解析结果，判重键=银行编码+账号+起止日期';
 
 -- 2.13 流水单分享
 CREATE TABLE IF NOT EXISTS `bank_statement_share` (
@@ -351,7 +391,7 @@ CREATE TABLE IF NOT EXISTS `bank_statement_share` (
   PRIMARY KEY (`id`),
   KEY `idx_bs_share_statement` (`statement_id`),
   KEY `idx_bs_share_grantee` (`grantee_user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='银行流水单共享记录：被分享用户可在数据隔离范围之外查看该流水单';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='银行流水单共享记录：被分享用户可在数据隔离范围之外查看该流水单';
 
 -- 2.14 流水明细
 CREATE TABLE IF NOT EXISTS `bank_statement_transaction` (
@@ -389,7 +429,7 @@ CREATE TABLE IF NOT EXISTS `bank_statement_transaction` (
   KEY `idx_tx_stmt_dir_date` (`statement_id`,`direction`,`trans_date`),
   KEY `idx_tx_stmt_norm` (`statement_id`,`counterparty_name_norm`),
   CONSTRAINT `FKj5swi14pomd2jpwyevkl5q7l1` FOREIGN KEY (`statement_id`) REFERENCES `bank_statement` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='银行流水交易明细：一份对账单下的逐笔交易记录';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='银行流水交易明细：一份对账单下的逐笔交易记录';
 
 -- 2.15 征信报告
 CREATE TABLE IF NOT EXISTS `credit_report` (
@@ -407,13 +447,56 @@ CREATE TABLE IF NOT EXISTS `credit_report` (
   `name` varchar(64) DEFAULT NULL COMMENT '被查询人姓名',
   `raw_pdf_path` varchar(256) DEFAULT NULL COMMENT '原始 PDF 文件路径',
   `raw_text` longtext COMMENT '原始 PDF 抽取文本（PDFBox 全文，用于追溯和排查）',
+  `org_id` bigint DEFAULT NULL COMMENT '数据归属组织 id（上传人所属组织），数据隔离依据；NULL 视为根节点数据',
   `report_no` varchar(64) NOT NULL COMMENT '报告编号（征信报告右上角，全局唯一，判重依据）',
   `report_time` datetime(6) DEFAULT NULL COMMENT '报告生成时间',
+  `report_type` varchar(16) DEFAULT NULL COMMENT '报告类型：PERSONAL=个人信用报告 CORP=企业信用报告',
+  `zhongzheng_code` varchar(64) DEFAULT NULL COMMENT '中征码（企业信用报告）',
+  `org_code` varchar(64) DEFAULT NULL COMMENT '组织机构代码（企业信用报告）',
+  `query_org` varchar(256) DEFAULT NULL COMMENT '查询机构',
+  `guarantee_for_person_count` int DEFAULT NULL COMMENT '相关还款责任账户数（为个人担保）',
+  `overdue_account_count` int DEFAULT NULL COMMENT '发生过逾期的账户数（个人报告信息概要）',
+  `overdue_90_count` int DEFAULT NULL COMMENT '发生过 90 天以上逾期的账户数（个人报告信息概要）',
+  `economic_type` varchar(64) DEFAULT NULL COMMENT '经济类型（企业）',
+  `organization_type` varchar(64) DEFAULT NULL COMMENT '组织机构类型（企业）',
+  `enterprise_scale` varchar(64) DEFAULT NULL COMMENT '企业规模（企业）',
+  `industry` varchar(128) DEFAULT NULL COMMENT '所属行业（企业）',
+  `establish_year` int DEFAULT NULL COMMENT '成立年份（企业）',
+  `reg_address` varchar(512) DEFAULT NULL COMMENT '登记地址（企业）',
+  `office_address` varchar(512) DEFAULT NULL COMMENT '办公/经营地址（企业）',
+  `business_status` varchar(64) DEFAULT NULL COMMENT '存续状态（企业）',
+  `registered_capital` decimal(18,2) DEFAULT NULL COMMENT '注册资本折人民币合计（元）',
+  `legal_representative` varchar(64) DEFAULT NULL COMMENT '法定代表人（企业）',
+  `actual_controller` varchar(128) DEFAULT NULL COMMENT '实际控制人（企业）',
+  `main_shareholder` varchar(256) DEFAULT NULL COMMENT '主要出资方（企业，名称+比例）',
+  `shareholder_count` int DEFAULT NULL COMMENT '出资方数量（企业）',
+  `credit_org_count` int DEFAULT NULL COMMENT '发生信贷交易的机构数（企业）',
+  `first_credit_year` int DEFAULT NULL COMMENT '首次有信贷交易的年份（企业）',
+  `unclosed_org_count` int DEFAULT NULL COMMENT '当前有未结清信贷交易的机构数（企业）',
+  `loan_balance` decimal(18,2) DEFAULT NULL COMMENT '借贷交易余额（元）',
+  `guarantee_balance` decimal(18,2) DEFAULT NULL COMMENT '担保交易余额（元）',
+  `recovered_balance` decimal(18,2) DEFAULT NULL COMMENT '被追偿余额（元）',
+  `attention_balance` decimal(18,2) DEFAULT NULL COMMENT '借贷关注类余额（元）',
+  `bad_balance` decimal(18,2) DEFAULT NULL COMMENT '借贷不良类余额（元）',
+  `unclosed_account_count` int DEFAULT NULL COMMENT '未结清账户数（企业）',
+  `unclosed_balance` decimal(18,2) DEFAULT NULL COMMENT '未结清余额（元）',
+  `non_credit_account_count` int DEFAULT NULL COMMENT '非信贷交易账户数',
+  `tax_arrears_count` int DEFAULT NULL COMMENT '欠税记录条数',
+  `civil_judgment_count` int DEFAULT NULL COMMENT '民事判决记录条数',
+  `enforcement_count` int DEFAULT NULL COMMENT '强制执行记录条数',
+  `penalty_count` int DEFAULT NULL COMMENT '行政处罚记录条数',
+  `non_revolving_total` decimal(18,2) DEFAULT NULL COMMENT '非循环信用额度总额（元）',
+  `non_revolving_used` decimal(18,2) DEFAULT NULL COMMENT '非循环信用额度已用（元）',
+  `non_revolving_available` decimal(18,2) DEFAULT NULL COMMENT '非循环信用额度剩余可用（元）',
+  `revolving_total` decimal(18,2) DEFAULT NULL COMMENT '循环信用额度总额（元）',
+  `revolving_used` decimal(18,2) DEFAULT NULL COMMENT '循环信用额度已用（元）',
+  `revolving_available` decimal(18,2) DEFAULT NULL COMMENT '循环信用额度剩余可用（元）',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_credit_report_no` (`report_no`),
   KEY `idx_credit_report_id_no` (`id_no`),
-  KEY `idx_credit_report_name` (`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='个人信用报告：一行=一份征信报告的表头与概要统计，判重键=报告编号 report_no';
+  KEY `idx_credit_report_name` (`name`),
+  KEY `idx_credit_report_org_id` (`org_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='信用报告：一行=一份征信报告的表头与概要统计（个人/企业共用），判重键=报告编号 report_no';
 
 -- 2.16 征信报告明细
 CREATE TABLE IF NOT EXISTS `credit_report_item` (
@@ -428,16 +511,25 @@ CREATE TABLE IF NOT EXISTS `credit_report_item` (
   `guarantee_company_id_type` varchar(64) DEFAULT NULL COMMENT '被担保企业的证件类型：中征码/统一社会信用代码（仅 GUARANTEE 使用）',
   `guarantee_company_name` varchar(512) DEFAULT NULL COMMENT '被担保企业名称（仅 GUARANTEE 使用）',
   `item_no` int DEFAULT NULL COMMENT '报告内序号（1 起，对应 PDF 中的序号 1、2…）',
-  `item_type` varchar(32) DEFAULT NULL COMMENT '条目类型：CREDIT_CARD=信用卡 LOAN=贷款 GUARANTEE=担保 ORG_QUERY=机构查询 PERSON_QUERY=个人查询',
+  `item_type` varchar(32) DEFAULT NULL COMMENT '条目类型：CREDIT_CARD=信用卡 LOAN=贷款 GUARANTEE=担保 CREDIT_LINE=授信 BILL=票据 ORG_QUERY=机构查询 PERSON_QUERY=个人查询',
   `open_date` date DEFAULT NULL COMMENT '发放/授信/担保日期（信用卡、贷款、担保使用）',
   `org_name` varchar(256) DEFAULT NULL COMMENT '机构/银行名称（放款机构、发卡行、担保权人、查询机构）',
-  `product_type` varchar(128) DEFAULT NULL COMMENT '产品类型：贷记卡/个人经营性贷款/个人住房商业贷款/其他个人消费贷款等',
+  `product_type` varchar(128) DEFAULT NULL COMMENT '产品类型：贷记卡/个人经营性贷款/个人住房商业贷款/流动资金贷款等',
   `query_date` date DEFAULT NULL COMMENT '查询日期（仅 ORG_QUERY / PERSON_QUERY 使用）',
   `query_reason` varchar(128) DEFAULT NULL COMMENT '查询原因：贷后管理/贷款审批/担保资格审查/信用卡审批/本人查询等（仅 QUERY 使用）',
   `query_subject` varchar(64) DEFAULT NULL COMMENT '查询主体：本人/机构（仅 QUERY 使用）',
   `raw_sentence` varchar(2000) DEFAULT NULL COMMENT 'PDF 中该条目的原始完整句子，用于追溯核对',
   `responsibility_type` varchar(16) DEFAULT NULL COMMENT '责任人类型：保证人/抵押人等（仅 GUARANTEE 使用）',
   `status` varchar(64) DEFAULT NULL COMMENT '账户状态：未结清/已结清/已销户/可循环使用/当前无逾期等',
+  `risk_class` varchar(32) DEFAULT NULL COMMENT '五级分类：正常/关注/次级/可疑/损失/违约/未分类（企业报告）',
+  `overdue_amount` decimal(18,2) DEFAULT NULL COMMENT '逾期总额（企业报告，元）',
+  `overdue_principal` decimal(18,2) DEFAULT NULL COMMENT '逾期本金（企业报告，元）',
+  `overdue_months` int DEFAULT NULL COMMENT '逾期月数（企业报告）',
+  `close_date` date DEFAULT NULL COMMENT '关闭/结清日期（企业已结清信贷）',
+  `last_repay_date` date DEFAULT NULL COMMENT '最近一次还款日期',
+  `last_repay_amount` decimal(18,2) DEFAULT NULL COMMENT '最近一次还款金额（元）',
+  `last_repay_form` varchar(64) DEFAULT NULL COMMENT '最近一次还款形式：正常还款/提前还款等',
+  `report_date` date DEFAULT NULL COMMENT '信息报告日期',
   `tail_no` varchar(32) DEFAULT NULL COMMENT '卡片尾号（仅 CREDIT_CARD 使用）',
   `used_amount` decimal(18,2) DEFAULT NULL COMMENT '已使用额度（仅 CREDIT_CARD 使用）',
   `credit_report_id` bigint NOT NULL COMMENT '所属征信报告（credit_report.id）',
@@ -447,7 +539,7 @@ CREATE TABLE IF NOT EXISTS `credit_report_item` (
   KEY `idx_cri_type` (`item_type`),
   KEY `idx_cri_org` (`org_name`),
   CONSTRAINT `FKcbqkxdn0i01n4uqd2x0yu6wkr` FOREIGN KEY (`credit_report_id`) REFERENCES `credit_report` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='征信报告明细：混合存放信用卡/贷款/担保/查询记录，用 item_type 区分，各类型只填自己的字段';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='征信报告明细：混合存放信用卡/贷款/担保/授信/票据/查询记录，用 item_type 区分，各类型只填自己的字段';
 
 -- 2.17 关键词分组
 CREATE TABLE IF NOT EXISTS `keyword_group` (
@@ -464,7 +556,7 @@ CREATE TABLE IF NOT EXISTS `keyword_group` (
   `owner_user_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_keyword_group_owner_name` (`owner_user_id`,`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='流水关键词分组：组名、关键词、匹配字段与方向范围，可手工维护';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='流水关键词分组：组名、关键词、匹配字段与方向范围，可手工维护';
 
 -- 2.18 网贷平台关键词库
 CREATE TABLE IF NOT EXISTS `lending_platform` (
@@ -480,7 +572,7 @@ CREATE TABLE IF NOT EXISTS `lending_platform` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_lending_platform_org_name` (`org_id`,`name`),
   KEY `idx_lending_platform_org` (`org_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='网贷平台关键词库：平台名称加匹配关键词，可手工维护';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='网贷平台关键词库：平台名称加匹配关键词，可手工维护';
 
 -- 2.19 网贷命中记录（派生数据）
 CREATE TABLE IF NOT EXISTS `lending_transaction_match` (
@@ -510,10 +602,10 @@ CREATE TABLE IF NOT EXISTS `lending_transaction_match` (
   KEY `idx_lending_match_statement` (`statement_id`),
   KEY `idx_lending_match_holder` (`account_holder`),
   KEY `idx_lending_match_org` (`org_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='网贷命中记录：一笔流水最多一条，保存命中的平台、关键词与流水快照，可整表重建';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='网贷命中记录：一笔流水最多一条，保存命中的平台、关键词与流水快照，可整表重建';
 
 -- 2.20 交易对手主数据（派生数据）
---      注意：name_key 必须为 utf8mb4_bin，应用层已做去空白+小写归一化，
+--      注意：name_key 必须与既有表排序规则一致，应用层已做去空白+小写归一化，
 --      用默认 ai_ci 会把全角/半角、大小写变体判为相等而撞唯一键。
 CREATE TABLE IF NOT EXISTS `risk_counterparty` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -529,7 +621,7 @@ CREATE TABLE IF NOT EXISTS `risk_counterparty` (
   `income_count` int DEFAULT NULL COMMENT '入账笔数',
   `income_total` decimal(18,2) DEFAULT NULL COMMENT '入账合计',
   `last_date` date DEFAULT NULL COMMENT '最近交易日期',
-  `name_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `name_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
   `sync_time` datetime(6) DEFAULT NULL COMMENT '本次沉淀时间',
   `txn_count` int DEFAULT NULL COMMENT '交易笔数',
   `owner_user_id` bigint DEFAULT NULL,
@@ -539,7 +631,7 @@ CREATE TABLE IF NOT EXISTS `risk_counterparty` (
   KEY `idx_risk_counterparty_consumer` (`consumer`),
   KEY `idx_risk_counterparty_txn_count` (`txn_count`),
   KEY `idx_risk_counterparty_org` (`org_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='交易对手主数据：由流水沉淀，一行=一个清洗后的对手名称（含多个账号）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='交易对手主数据：由流水沉淀，一行=一个清洗后的对手名称（含多个账号）';
 
 -- 2.21 消费型对手剔除规则（预置规则由应用启动时补齐）
 CREATE TABLE IF NOT EXISTS `risk_exclusion_rule` (
@@ -553,7 +645,7 @@ CREATE TABLE IF NOT EXISTS `risk_exclusion_rule` (
   `remark` varchar(255) DEFAULT NULL COMMENT '说明',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_risk_exclusion_keyword` (`keyword`,`match_type`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='消费型对手剔除规则：关键词 + 匹配方式，可增删启停';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='消费型对手剔除规则：关键词 + 匹配方式，可增删启停';
 
 -- 2.22 风险标签定义（预置标签由应用启动时补齐）
 CREATE TABLE IF NOT EXISTS `risk_tag` (
@@ -567,7 +659,7 @@ CREATE TABLE IF NOT EXISTS `risk_tag` (
   `subject_type` varchar(16) NOT NULL COMMENT '适用主体类型：COUNTERPARTY=交易对手，CUSTOMER=客户',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_risk_tag_code` (`code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='风险标签定义：标签编码、名称、适用主体类型与颜色';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='风险标签定义：标签编码、名称、适用主体类型与颜色';
 
 -- 2.23 标签挂载关系
 CREATE TABLE IF NOT EXISTS `risk_tag_link` (
@@ -584,7 +676,100 @@ CREATE TABLE IF NOT EXISTS `risk_tag_link` (
   UNIQUE KEY `uk_risk_tag_link_org` (`subject_type`,`subject_key`,`tag_id`,`org_id`),
   KEY `idx_risk_tag_link_subject` (`subject_type`,`subject_key`),
   KEY `idx_risk_tag_link_org` (`org_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='标签挂载关系：主体（对手/客户）+ 标签，一个主体可有多个标签，区分手工与系统来源';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='标签挂载关系：主体（对手/客户）+ 标签，一个主体可有多个标签，区分手工与系统来源';
+
+-- 2.24 风控指标阈值配置（组织默认 + 产品级覆盖）
+CREATE TABLE IF NOT EXISTS `risk_metric_config` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `org_id` bigint NOT NULL DEFAULT 1 COMMENT '组织 id：组织级默认值',
+  `product_code` varchar(64) NOT NULL DEFAULT '' COMMENT '产品编码：空=组织默认，非空=产品级覆盖',
+  `param_key` varchar(64) NOT NULL COMMENT '参数键',
+  `param_value` varchar(512) NOT NULL COMMENT '参数值（数值/布尔/逗号分隔词表）',
+  `remark` varchar(255) DEFAULT NULL COMMENT '说明',
+  `updated_by` varchar(64) DEFAULT NULL COMMENT '最后修改人',
+  `updated_at` datetime(6) DEFAULT NULL COMMENT '最后修改时间',
+  `created_at` datetime(6) DEFAULT NULL COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_risk_metric_config` (`org_id`,`product_code`,`param_key`),
+  KEY `idx_risk_metric_config_org` (`org_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='风控指标阈值与参数：组织默认 + 产品级覆盖';
+
+-- 2.25 风控指标快照（同一户名+区间+指标一行，Web/小程序/报告同源）
+CREATE TABLE IF NOT EXISTS `risk_metric_snapshot` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `org_id` bigint NOT NULL COMMENT '数据归属组织',
+  `holder_norm` varchar(128) NOT NULL COMMENT '户名归一化',
+  `holder_name` varchar(128) DEFAULT NULL COMMENT '户名展示值',
+  `period_start` date NOT NULL COMMENT '统计起始日',
+  `period_end` date NOT NULL COMMENT '统计结束日',
+  `metric_code` varchar(32) NOT NULL COMMENT '指标编码：R01/B06/D14…',
+  `metric_value` decimal(18,4) DEFAULT NULL COMMENT '指标数值（比率按小数存）',
+  `metric_json` longtext COMMENT '指标明细 JSON（对手、月份、平台、命中明细）',
+  `data_version` bigint DEFAULT NULL COMMENT '数据版本，用于复算追溯',
+  `created_at` datetime(6) DEFAULT NULL COMMENT '生成时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_risk_metric_snapshot` (`org_id`,`holder_norm`,`period_start`,`period_end`,`metric_code`),
+  KEY `idx_rms_holder_period` (`holder_norm`,`period_start`,`period_end`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='风控指标快照：同一户名+区间+指标一行，Web/小程序/报告同源';
+
+-- 2.26 关联方名单（法人/股东/实控人/亲属/关联公司，按主体户名维护）
+CREATE TABLE IF NOT EXISTS `related_party` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `org_id` bigint NOT NULL DEFAULT 1 COMMENT '数据归属组织',
+  `subject_holder_norm` varchar(128) NOT NULL COMMENT '主体户名归一化',
+  `subject_holder` varchar(128) DEFAULT NULL COMMENT '主体户名展示值',
+  `party_name` varchar(255) DEFAULT NULL COMMENT '关联方名称',
+  `party_name_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '关联方名称归一化（去空白+小写）',
+  `relation_type` varchar(32) DEFAULT NULL COMMENT '关系类型：LEGAL_PERSON/SHAREHOLDER/CONTROLLER/RELATIVE/RELATED_COMPANY/OTHER',
+  `id_no` varchar(64) DEFAULT NULL COMMENT '证件号',
+  `account_no` varchar(64) DEFAULT NULL COMMENT '关联账号',
+  `source` varchar(16) DEFAULT NULL COMMENT '来源：MANUAL/IMPORT',
+  `active` bit(1) NOT NULL DEFAULT b'1' COMMENT '是否生效',
+  `remark` varchar(255) DEFAULT NULL COMMENT '备注',
+  `created_by` varchar(64) DEFAULT NULL COMMENT '创建人',
+  `created_at` datetime(6) DEFAULT NULL COMMENT '创建时间',
+  `updated_at` datetime(6) DEFAULT NULL COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_related_party_org_subject_party` (`org_id`,`subject_holder_norm`,`party_name_key`),
+  KEY `idx_related_party_subject` (`subject_holder_norm`),
+  KEY `idx_related_party_org` (`org_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='关联方名单：法人/股东/实控人/亲属/关联公司，按主体户名维护';
+
+-- 2.27 风控指标/报告访问与配置变更审计
+CREATE TABLE IF NOT EXISTS `risk_metric_audit` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `org_id` bigint DEFAULT NULL COMMENT '数据归属组织',
+  `user_id` bigint DEFAULT NULL COMMENT '操作人 id',
+  `username` varchar(64) DEFAULT NULL COMMENT '操作人用户名',
+  `action` varchar(32) NOT NULL COMMENT '动作：METRIC_VIEW/REPORT_VIEW/REPORT_EXPORT/CONFIG_UPDATE/RELATED_PARTY_SAVE/RELATED_PARTY_DELETE/COUNTERPARTY_CATEGORY',
+  `target_type` varchar(32) DEFAULT NULL COMMENT '对象类型',
+  `target_key` varchar(128) DEFAULT NULL COMMENT '对象键（报告 id/参数键/关联方 id 等）',
+  `account_holder` varchar(128) DEFAULT NULL COMMENT '客户户名',
+  `detail` text COMMENT '明细',
+  `created_at` datetime(6) DEFAULT NULL COMMENT '操作时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_risk_metric_audit_time` (`created_at`),
+  KEY `idx_rma_user_time` (`user_id`,`created_at`),
+  KEY `idx_rma_holder` (`account_holder`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='风控指标/报告访问与配置变更审计';
+
+-- 2.28 风控报告生成记录（数据版本可追溯）
+CREATE TABLE IF NOT EXISTS `risk_report` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `org_id` bigint DEFAULT NULL COMMENT '数据归属组织',
+  `holder_norm` varchar(128) DEFAULT NULL COMMENT '户名归一化',
+  `holder_name` varchar(128) DEFAULT NULL COMMENT '户名展示值',
+  `period_start` date DEFAULT NULL COMMENT '统计起始日',
+  `period_end` date DEFAULT NULL COMMENT '统计结束日',
+  `data_version` bigint DEFAULT NULL COMMENT '数据版本',
+  `format` varchar(16) DEFAULT NULL COMMENT '报告格式：XLSX',
+  `file_name` varchar(255) DEFAULT NULL COMMENT '生成文件名',
+  `created_by` varchar(64) DEFAULT NULL COMMENT '生成人',
+  `created_at` datetime(6) DEFAULT NULL COMMENT '生成时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_risk_report_holder` (`holder_norm`,`created_at`),
+  KEY `idx_risk_report_org` (`org_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='风控报告生成记录：数据版本可追溯';
 
 -- 说明：以下本地开发备份表不纳入部署脚本（_bak_20261118 等仅为历史数据备份）：
 --   bank_statement_transaction_dir_bak_20261118 / keyword_group_bak_20261118
@@ -632,26 +817,42 @@ CALL init_add_column('lending_platform', 'org_id', 'bigint DEFAULT NULL COMMENT 
 CALL init_add_column('lending_transaction_match', 'account_holder', 'varchar(128) DEFAULT NULL COMMENT ''账户户名快照，作为客户归属维度（bank_statement.account_holder）''');
 CALL init_add_column('lending_transaction_match', 'org_id', 'bigint DEFAULT NULL COMMENT ''数据归属组织 id；写入时自动取当前用户组织，NULL 视为根组织/全局数据''');
 
--- 3.7 交易对手：消费型剔除字段、归属人、组织归属
+-- 3.7 交易对手：消费型剔除字段、归属人、组织归属、经营属性分类
 CALL init_add_column('risk_counterparty', 'consumer', 'bit(1) NOT NULL COMMENT ''是否消费型大众对手：true=已剔除，不进入默认对手列表''');
 CALL init_add_column('risk_counterparty', 'consumer_rules', 'varchar(512) DEFAULT NULL COMMENT ''命中的剔除规则关键词，多个用逗号分隔''');
 CALL init_add_column('risk_counterparty', 'owner_user_id', 'bigint DEFAULT NULL');
 CALL init_add_column('risk_counterparty', 'org_id', 'bigint DEFAULT NULL COMMENT ''数据归属组织 id；写入时自动取当前用户组织，NULL 视为根组织/全局数据''');
+CALL init_add_column('risk_counterparty', 'category', 'varchar(32) DEFAULT NULL COMMENT ''经营属性分类：SUPPLIER/CUSTOMER/BUSINESS/PERSONAL/FINANCIAL/LENDING/CONSUMER_MERCHANT/RELATED_PARTY/OTHER''');
+CALL init_add_column('risk_counterparty', 'category_source', 'varchar(16) DEFAULT NULL COMMENT ''分类来源：AUTO=自动推断，MANUAL=人工校正''');
+CALL init_add_column('risk_counterparty', 'category_updated_at', 'datetime(6) DEFAULT NULL COMMENT ''分类更新时间''');
 
 -- 3.8 标签挂载：归属人、组织归属
 CALL init_add_column('risk_tag_link', 'owner_user_id', 'bigint DEFAULT NULL');
 CALL init_add_column('risk_tag_link', 'org_id', 'bigint DEFAULT NULL COMMENT ''数据归属组织 id；写入时自动取当前用户组织，NULL 视为根组织/全局数据''');
 
--- 3.9 对手名称键排序规则修正（应用启动时也会自检，这里保证首次部署即正确）
-SET @need_bin := (SELECT COUNT(*) FROM information_schema.columns
-  WHERE table_schema = DATABASE() AND table_name = 'risk_counterparty'
-    AND column_name = 'name_key' AND (collation_name IS NULL OR collation_name <> 'utf8mb4_bin'));
-SET @ddl := IF(@need_bin > 0,
-  'ALTER TABLE `risk_counterparty` MODIFY `name_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL',
-  'SET @init_noop = 1');
-PREPARE stmt FROM @ddl;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
+-- 3.9 排序规则对齐（以实际库 bank_statement 的排序规则为准）
+-- -----------------------------------------------------------------------------
+-- 新建的 5 张表按 MySQL 8 默认 utf8mb4_0900_ai_ci 建表；若实际库既有表使用其他
+-- 排序规则（例如旧库为 utf8mb4_general_ci），此处自动转换，避免 JOIN 公共列时
+-- 报 Illegal mix of collations。
+-- -----------------------------------------------------------------------------
+CALL init_align_table('risk_metric_config', @target_collation);
+CALL init_align_table('risk_metric_snapshot', @target_collation);
+CALL init_align_table('related_party', @target_collation);
+CALL init_align_table('risk_metric_audit', @target_collation);
+CALL init_align_table('risk_report', @target_collation);
+
+CALL init_align_column('risk_counterparty', 'name_key', 'varchar(255) NOT NULL', @target_collation);
+CALL init_align_column('risk_counterparty', 'category',
+  'varchar(32) DEFAULT NULL COMMENT ''经营属性分类：SUPPLIER/CUSTOMER/BUSINESS/PERSONAL/FINANCIAL/LENDING/CONSUMER_MERCHANT/RELATED_PARTY/OTHER''',
+  @target_collation);
+CALL init_align_column('risk_counterparty', 'category_source',
+  'varchar(16) DEFAULT NULL COMMENT ''分类来源：AUTO=自动推断，MANUAL=人工校正''',
+  @target_collation);
+CALL init_align_column('related_party', 'party_name_key',
+  'varchar(255) NOT NULL COMMENT ''关联方名称归一化（去空白+小写）''', @target_collation);
+CALL init_align_column('risk_tag_link', 'subject_key',
+  'varchar(255) NOT NULL COMMENT ''主体键：清洗后的名称（去空白+小写）''', @target_collation);
 
 -- =============================================================================
 -- 4. 索引 / 唯一键统一
@@ -679,6 +880,7 @@ CALL init_add_index('risk_counterparty', 'uk_risk_counterparty_org_name', '`org_
 CALL init_add_index('risk_counterparty', 'idx_risk_counterparty_org', '`org_id`', 0);
 CALL init_add_index('risk_counterparty', 'idx_risk_counterparty_consumer', '`consumer`', 0);
 CALL init_add_index('risk_counterparty', 'idx_risk_counterparty_txn_count', '`txn_count`', 0);
+CALL init_add_index('risk_counterparty', 'idx_risk_counterparty_category', '`category`', 0);
 
 -- 4.3 标签挂载：旧 (subject_type, subject_key, tag_id, owner_user_id) -> 新 (subject_type, subject_key, tag_id, org_id)
 --     注意：新唯一键必须等 8.1/8.2 完成组织回填与去重后再建（见 8.3），
@@ -907,7 +1109,30 @@ WHERE @menu_counterparty IS NOT NULL
                   WHERE `parent_id` = @menu_counterparty AND `permission` = 'risk:counterparty:manage'
                     AND `type` = 1);
 
--- 6.6 角色授权
+-- 6.6 风控报告查看/导出按钮（挂在「收支分析」菜单下）
+SET @menu_analysis := (SELECT `id` FROM `resource`
+                       WHERE `permission` = 'bankStatement:analysis' AND `type` = 0
+                       ORDER BY `id` LIMIT 1);
+
+INSERT INTO `resource` (`icon`, `name`, `parent_ids`, `permission`, `type`, `url`, `parent_id`)
+SELECT NULL, '查看风控报告', NULL, 'bankStatement:riskReport:view', 1, NULL, @menu_analysis
+FROM DUAL
+WHERE @menu_analysis IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `resource`
+                  WHERE `parent_id` = @menu_analysis
+                    AND `permission` = 'bankStatement:riskReport:view'
+                    AND `type` = 1);
+
+INSERT INTO `resource` (`icon`, `name`, `parent_ids`, `permission`, `type`, `url`, `parent_id`)
+SELECT NULL, '导出风控报告', NULL, 'bankStatement:riskReport:export', 1, NULL, @menu_analysis
+FROM DUAL
+WHERE @menu_analysis IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `resource`
+                  WHERE `parent_id` = @menu_analysis
+                    AND `permission` = 'bankStatement:riskReport:export'
+                    AND `type` = 1);
+
+-- 6.7 角色授权
 --   超级管理员：全部资源（含后续新增菜单，符合超管语义）
 INSERT IGNORE INTO `role_resource` (`role_id`, `resource_id`)
 SELECT r.`id`, res.`id`
@@ -941,6 +1166,20 @@ JOIN `resource` res
         'risk', 'risk:funder:view', 'risk:blacklist:view', 'risk:counterparty:view'))
   OR (res.`type` = 1 AND res.`permission` IN (
         'risk:funder:manage', 'risk:blacklist:manage', 'risk:counterparty:manage'))
+WHERE r.`name` = '普通用户';
+
+--   风控报告按钮：开发者=查看+导出，普通用户=仅查看（与增量脚本一致）
+INSERT IGNORE INTO `role_resource` (`role_id`, `resource_id`)
+SELECT r.`id`, res.`id`
+FROM `role` r
+JOIN `resource` res
+  ON res.`permission` IN ('bankStatement:riskReport:view', 'bankStatement:riskReport:export')
+WHERE r.`name` = '开发者';
+
+INSERT IGNORE INTO `role_resource` (`role_id`, `resource_id`)
+SELECT r.`id`, res.`id`
+FROM `role` r
+JOIN `resource` res ON res.`permission` = 'bankStatement:riskReport:view'
 WHERE r.`name` = '普通用户';
 
 --   游客：只读仪表盘、系统管理下的查看类菜单（与 data.sql 基线一致）
@@ -1128,6 +1367,7 @@ DELETE FROM `lending_platform` WHERE `org_id` IS NULL;
 --     手工标签保存在 risk_tag_link（按名称键挂载），不受影响
 DELETE FROM `risk_counterparty`;
 DELETE FROM `lending_transaction_match`;
+DELETE FROM `risk_metric_snapshot`;
 
 -- 8.7 分析聚合派生列：归一化回填（纯 SQL 可算的部分，可重复执行）
 --     口径：去掉 ASCII 空格与全角空格后转小写，与 Java normalizeCounterpartyName 一致。
@@ -1225,10 +1465,10 @@ WHERE `remark` = '入账中的工资、货款类收入';
 -- 下列查询的预期结果写在每条语句上方注释里；有差异时按提示排查。
 -- =============================================================================
 
--- 10.1 业务表数量：预期 23（不含 *_bak 历史备份表）
+-- 10.1 业务表数量：预期 28（不含 *_bak 历史备份表）
 SELECT '10.1 业务表数量' AS item,
        COUNT(*) AS actual,
-       '23' AS expected
+       '28' AS expected
 FROM information_schema.tables
 WHERE table_schema = DATABASE()
   AND table_name IN (
@@ -1237,7 +1477,8 @@ WHERE table_schema = DATABASE()
     'bank_statement','bank_statement_share','bank_statement_transaction',
     'credit_report','credit_report_item','keyword_group',
     'lending_platform','lending_transaction_match',
-    'risk_counterparty','risk_exclusion_rule','risk_tag','risk_tag_link');
+    'risk_counterparty','risk_exclusion_rule','risk_tag','risk_tag_link',
+    'risk_metric_config','risk_metric_snapshot','related_party','risk_metric_audit','risk_report');
 
 -- 10.2 组织归属列：预期 4 行（risk_counterparty / risk_tag_link / lending_platform / lending_transaction_match）
 SELECT '10.2 组织隔离列' AS item, table_name, column_name, collation_name
@@ -1269,7 +1510,7 @@ FROM information_schema.statistics
 WHERE table_schema = DATABASE() AND table_name = 'bank_statement'
   AND index_name = 'idx_bs_account_holder';
 
--- 10.5 基础数据：预期 organization=3、user=3、role=4、storage_config=1、resource>=49
+-- 10.5 基础数据：预期 organization=3、user=3、role=4、storage_config=1、resource>=51
 SELECT '10.5 基础数据' AS item,
        (SELECT COUNT(*) FROM `organization`) AS org_count,
        (SELECT COUNT(*) FROM `user`)         AS user_count,
@@ -1286,7 +1527,7 @@ WHERE (`permission` IN ('lending:view','lending:manage') AND `type` = 1)
    OR `permission` IN ('risk:funder:manage','risk:blacklist:manage','risk:counterparty:manage')
 ORDER BY `type`, `id`;
 
--- 10.7 角色授权数量：预期 超级管理员=48、开发者=25、普通用户=10、游客=8
+-- 10.7 角色授权数量：预期 超级管理员=50、开发者=27、普通用户=11、游客=8
 SELECT '10.7 角色授权' AS item, r.`name` AS role_name, COUNT(*) AS granted_count
 FROM `role_resource` rr
 JOIN `role` r ON r.`id` = rr.`role_id`
@@ -1316,6 +1557,42 @@ SELECT '10.10 分析派生列' AS item,
          WHERE `account_holder_norm` IS NULL OR `account_no_digits` IS NULL) AS statement_norm_pending,
        (SELECT COUNT(*) FROM `bank_statement_transaction` WHERE `summary_category` IS NULL) AS summary_pending;
 
+-- 10.11 风控指标相关结构：预期新表 5 张、对手分类列 3 列、报告权限按钮 2 个
+SELECT '10.11 风控指标表' AS item, COUNT(*) AS actual, '5' AS expected
+FROM information_schema.tables
+WHERE table_schema = DATABASE()
+  AND table_name IN ('risk_metric_config','risk_metric_snapshot','related_party',
+                     'risk_metric_audit','risk_report');
+
+SELECT '10.11 对手分类列' AS item, column_name, column_type
+FROM information_schema.columns
+WHERE table_schema = DATABASE() AND table_name = 'risk_counterparty'
+  AND column_name IN ('category','category_source','category_updated_at')
+ORDER BY column_name;
+
+SELECT '10.11 报告权限' AS item, `id`, `name`, `permission`, `type`, `parent_id`
+FROM `resource`
+WHERE `permission` IN ('bankStatement:riskReport:view','bankStatement:riskReport:export')
+ORDER BY `id`;
+
+-- 10.12 排序规则一致性：期望全部与 @target_collation（bank_statement）一致
+SELECT '10.12 新表排序规则' AS item, table_name, table_collation,
+       IF(table_collation = @target_collation, 'OK', 'MISMATCH') AS status
+FROM information_schema.tables
+WHERE table_schema = DATABASE()
+  AND table_name IN ('risk_metric_config','risk_metric_snapshot','related_party',
+                     'risk_metric_audit','risk_report')
+ORDER BY table_name;
+
+SELECT '10.12 JOIN 列排序规则' AS item, table_name, column_name, collation_name,
+       IF(collation_name = @target_collation, 'OK', 'MISMATCH') AS status
+FROM information_schema.columns
+WHERE table_schema = DATABASE()
+  AND ((table_name = 'risk_counterparty' AND column_name IN ('name_key','category','category_source'))
+    OR (table_name = 'related_party' AND column_name IN ('subject_holder_norm','party_name_key'))
+    OR (table_name = 'risk_tag_link' AND column_name = 'subject_key'))
+ORDER BY table_name, column_name;
+
 -- =============================================================================
 -- 11. 清理临时对象并恢复会话设置
 -- =============================================================================
@@ -1323,6 +1600,8 @@ SELECT '10.10 分析派生列' AS item,
 DROP PROCEDURE IF EXISTS init_add_column;
 DROP PROCEDURE IF EXISTS init_add_index;
 DROP PROCEDURE IF EXISTS init_drop_unique_by_cols;
+DROP PROCEDURE IF EXISTS init_align_table;
+DROP PROCEDURE IF EXISTS init_align_column;
 DROP PROCEDURE IF EXISTS init_optional_demo_data;
 
 SET FOREIGN_KEY_CHECKS = @old_fk_checks;

@@ -8,12 +8,14 @@ import MoneyText from '@/components/MoneyText';
 import RiskTags from '@/components/RiskTags';
 import RiskTagSheet, { type RiskSubjectType } from '@/components/RiskTagSheet';
 import {
+  exportRiskMetricsPdf,
   getAccountHolders,
   getCashWithdrawals,
   getCounterpartyDetail,
   getCounterpartyAnalysis,
   getFrequentExpenses,
   getHolderAnalysis,
+  getRiskMetrics,
   getKeywordAnalysis,
   getRiskAlertSummary
 } from '@/services/api';
@@ -31,6 +33,9 @@ import type {
   KeywordGroupResult,
   KeywordMonthRow,
   RiskAlertSummary,
+  RiskMetricGroup,
+  RiskMetricView,
+  RiskMetricsResponse,
   RiskTagItem
 } from '@/types';
 import { maskAccount } from '@/utils/format';
@@ -66,6 +71,13 @@ const moneyOrDash = (value?: number | null): React.ReactNode =>
 const directionLabel = (direction: string): string =>
   direction === 'IN' ? '仅收入' : direction === 'OUT' ? '仅支出' : '全部';
 
+/**
+ * periodNote 前缀（统计区间 X ~ Y，其中完整自然月 N 个；）已在卡片副标题展示，
+ * 这里只保留后半段口径说明，避免同一区间在页面上重复出现。
+ */
+const extractScopeNote = (note?: string): string =>
+  (note || '').replace(/^统计区间\s*[^；]*；\s*/, '');
+
 const fieldsLabel = (fields: string): string =>
   (fields || '')
     .split(',')
@@ -83,20 +95,20 @@ const keywordMonthAmount = (row: KeywordMonthRow, keyword: string): number =>
 const keywordMonthCount = (row: KeywordMonthRow, keyword: string): number =>
   row.keywordStats.find((stat) => stat.keyword === keyword)?.count || 0;
 
-/** 卡片折叠状态：key 与 Web 端一致，存本地，重进页面保留 */
-type CollapsedCardKey = 'overview' | 'cp' | 'cash' | 'fe' | 'kw' | 'monthly';
+/** 卡片/小节折叠状态：key 与 Web 端一致，存本地，重进页面保留 */
 const COLLAPSE_STORAGE_KEY = 'BANK_ANALYSIS_COLLAPSED_CARDS';
-const DEFAULT_COLLAPSED_CARDS: Record<CollapsedCardKey, boolean> = {
+const DEFAULT_COLLAPSED_CARDS: Record<string, boolean> = {
   overview: false,
   cp: false,
   cash: false,
   fe: false,
   kw: false,
-  monthly: false
+  monthly: false,
+  metrics: false
 };
 
 /** 读取本地折叠状态，缺失或非法时按全部展开 */
-const readCollapsedCards = (): Record<CollapsedCardKey, boolean> => {
+const readCollapsedCards = (): Record<string, boolean> => {
   try {
     const raw = Taro.getStorageSync(COLLAPSE_STORAGE_KEY);
     if (raw && typeof raw === 'object') {
@@ -124,15 +136,21 @@ const AnalysisPage: React.FC = () => {
   const [riskLoading, setRiskLoading] = useState(false);
   const [riskError, setRiskError] = useState(false);
   const [riskExpanded, setRiskExpanded] = useState(false);
+  /** 风控指标：与 Web 同源，只读展示 */
+  const [metrics, setMetrics] = useState<RiskMetricsResponse | null>(null);
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const [metricsError, setMetricsError] = useState(false);
+  const [exportingMetricsPdf, setExportingMetricsPdf] = useState(false);
+  const [expandedMetricCode, setExpandedMetricCode] = useState('');
   const [expandedAccount, setExpandedAccount] = useState('');
   const [expandedCp, setExpandedCp] = useState('');
   const [cpDetailMap, setCpDetailMap] = useState<Record<string, CounterpartyDetail>>({});
   const [cpDetailLoading, setCpDetailLoading] = useState('');
   const [showAllCp, setShowAllCp] = useState(false);
   const [collapsedCards, setCollapsedCards] =
-    useState<Record<CollapsedCardKey, boolean>>(readCollapsedCards);
-  /** 切换单卡折叠并写入本地，重进页面保留 */
-  const toggleCard = (key: CollapsedCardKey) => {
+    useState<Record<string, boolean>>(readCollapsedCards);
+  /** 切换单卡/小节折叠并写入本地，重进页面保留 */
+  const toggleCard = (key: string) => {
     setCollapsedCards((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       try {
@@ -187,6 +205,14 @@ const AnalysisPage: React.FC = () => {
       }
     })()
   );
+  /** 从流水明细页带入的账期：进入后定位到对应账户，便于核对同一份账单 */
+  const requestedPeriodRef = useRef(
+    (() => {
+      const start = router.params?.startDate || '';
+      const end = router.params?.endDate || '';
+      return start && end ? { start, end } : null;
+    })()
+  );
 
   const currentHolder = holders[holderIndex]?.accountHolder || '';
 
@@ -220,8 +246,55 @@ const AnalysisPage: React.FC = () => {
     }
   }, []);
 
-  const loadCounterparties = useCallback(async (holder: string) => {
+  /** 风控指标：同一接口与 Web 一致，只读展示；无权限/失败不阻塞主分析 */
+  const loadMetrics = useCallback(async (holder: string) => {
     if (!holder) {
+      setMetrics(null);
+      setMetricsError(false);
+      setMetricsLoading(false);
+      return;
+    }
+    setMetricsLoading(true);
+    setMetricsError(false);
+    try {
+      const data = await getRiskMetrics(holder);
+      setMetrics(data);
+    } catch (err) {
+      console.error('[Analysis] 风控指标加载失败', err);
+      setMetrics(null);
+      setMetricsError(true);
+    } finally {
+      setMetricsLoading(false);
+    }
+  }, []);
+
+  /** 导出风险指标 PDF：与 Web 共用后端生成，小程序内下载后用系统组件打开 */
+  const exportMetricsPdf = async () => {
+    if (!currentHolder || exportingMetricsPdf) {
+      return;
+    }
+    setExportingMetricsPdf(true);
+    Taro.showLoading({ title: '正在生成 PDF', mask: true });
+    try {
+      const filePath = await exportRiskMetricsPdf(currentHolder);
+      Taro.hideLoading();
+      if (filePath) {
+        await Taro.openDocument({ filePath, fileType: 'pdf', showMenu: true });
+      } else {
+        Taro.showToast({ title: 'PDF 已开始下载', icon: 'none' });
+      }
+    } catch (err) {
+      Taro.hideLoading();
+      Taro.showToast({
+        title: err instanceof Error ? err.message : '导出失败',
+        icon: 'none'
+      });
+    } finally {
+      setExportingMetricsPdf(false);
+    }
+  };
+
+  const loadCounterparties = useCallback(async (holder: string) => {    if (!holder) {
       setCounterparties(null);
       return;
     }
@@ -363,6 +436,7 @@ const AnalysisPage: React.FC = () => {
         setCash(null);
         setFe(null);
         setRisk(null);
+        setMetrics(null);
         return;
       }
       setLoading(true);
@@ -378,6 +452,16 @@ const AnalysisPage: React.FC = () => {
       try {
         const data = await getHolderAnalysis(holder);
         setAnalysis(data);
+        // 来自账单详情页时，直接展开该账期对应的账户，用户无需再自行查找
+        const period = requestedPeriodRef.current;
+        if (period && data) {
+          const matched = data.accounts.find(
+            (account) => account.startDate === period.start && account.endDate === period.end
+          );
+          if (matched) {
+            setExpandedAccount(`${matched.bankCode}-${matched.accountNo}`);
+          }
+        }
         console.info('[Analysis] 户名分析加载完成', {
           holder,
           accounts: data?.accounts.length || 0,
@@ -399,13 +483,15 @@ const AnalysisPage: React.FC = () => {
         parseFeMinAmount(feMinAmountRef.current)
       );
       loadRiskAlerts(holder);
+      loadMetrics(holder);
     },
     [
       loadCounterparties,
       loadKeywordAnalysis,
       loadCash,
       loadFrequentExpenses,
-      loadRiskAlerts
+      loadRiskAlerts,
+      loadMetrics
     ]
   );
 
@@ -426,6 +512,7 @@ const AnalysisPage: React.FC = () => {
           setCash(null);
           setFe(null);
           setRisk(null);
+          setMetrics(null);
           return;
         }
         const index = preferred
@@ -1193,7 +1280,11 @@ const AnalysisPage: React.FC = () => {
     <View className={styles.page}>
       <View className={styles.header}>
         <Text className={styles.headerTitle}>收支分析</Text>
-        <Text className={styles.headerSub}>选择户名，查看其名下所有账户的总收入、总支出与每月收支</Text>
+        <Text className={styles.headerSub}>
+          {requestedPeriodRef.current
+            ? `来自账单账期 ${requestedPeriodRef.current.start} ~ ${requestedPeriodRef.current.end}，已按当前户名直接分析`
+            : '选择户名，查看其名下所有账户的总收入、总支出与每月收支'}
+        </Text>
         <Picker
           mode="selector"
           range={holders.map((item) => item.accountHolder)}
@@ -1283,6 +1374,113 @@ const AnalysisPage: React.FC = () => {
                 </>
               ) : null}
             </Text>
+
+            {/* 风控指标：与 Web 同一接口，只读展示维度摘要与明细 */}
+            <View className={styles.card}>
+              <View className={classnames(styles.cardHead, styles.metricCardHead)}>
+                <View className={styles.metricTitleRow}>
+                  <Text className={styles.cardTitle} onClick={() => toggleCard('metrics')}>
+                    风险指标
+                  </Text>
+                  {metrics ? (
+                    <Text className={styles.metricExport} onClick={exportMetricsPdf}>
+                      {exportingMetricsPdf ? '导出中…' : '导出 PDF'}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text className={styles.cardSub}>
+                  {metrics
+                    ? `${metrics.periodStart} ~ ${metrics.periodEnd} · 完整月 ${metrics.completeMonths} 个`
+                    : '近 12 个自然月'}
+                </Text>
+              </View>
+              {!collapsedCards.metrics && (metricsLoading ? (
+                <Text className={styles.metricNote}>风险指标加载中…</Text>
+              ) : metricsError ? (
+                <Text className={styles.metricWarn}>风险指标加载失败（可能无分析权限），不影响上方统计</Text>
+              ) : !metrics ? (
+                <Text className={styles.metricNote}>暂无风险指标</Text>
+              ) : (
+                <>
+                  {extractScopeNote(metrics.periodNote) ? (
+                    <Text className={styles.metricNote}>
+                      口径：{extractScopeNote(metrics.periodNote)}
+                    </Text>
+                  ) : null}
+                  {metrics.warnings.map((warning) => (
+                    <Text key={warning} className={styles.metricWarn}>
+                      {warning}
+                    </Text>
+                  ))}
+                  {metrics.groups.map((group: RiskMetricGroup) => {
+                    const groupKey = `rmGroup_${group.code}`;
+                    const collapsed = !!collapsedCards[groupKey];
+                    return (
+                      <View key={group.code} className={styles.metricGroup}>
+                        <View
+                          className={styles.metricGroupHead}
+                          onClick={() => toggleCard(groupKey)}
+                        >
+                          <Text className={styles.metricGroupTitle}>{group.name}</Text>
+                        </View>
+                        {!collapsed &&
+                          group.metrics.map((metric: RiskMetricView) => {
+                            const showItems =
+                              expandedMetricCode === metric.code && (metric.items?.length || 0) > 0;
+                            return (
+                              <View
+                                key={metric.code}
+                                className={styles.metricRow}
+                                onClick={() =>
+                                  setExpandedMetricCode(showItems ? '' : metric.code)
+                                }
+                              >
+                                <View className={styles.metricLine}>
+                                  <Text className={styles.metricName}>
+                                    {metric.code} {metric.name}
+                                  </Text>
+                                  <Text
+                                    className={`${styles.metricValue} ${
+                                      metric.level === 'DANGER'
+                                        ? styles.metricDanger
+                                        : metric.level === 'WARN'
+                                          ? styles.metricWarn
+                                          : metric.level === 'UNKNOWN'
+                                            ? styles.metricUnknown
+                                            : styles.metricNormal
+                                    }`}
+                                  >
+                                    {metric.valueText || '--'}
+                                  </Text>
+                                </View>
+                                {metric.note ? (
+                                  <Text className={styles.metricNote}>{metric.note}</Text>
+                                ) : null}
+                                {showItems ? (
+                                  <View className={styles.metricItems}>
+                                    {(metric.items || []).slice(0, 5).map((item, index) => (
+                                      <View key={`${metric.code}-${index}`} className={styles.metricItem}>
+                                        <Text className={styles.metricItemName}>{item.name}</Text>
+                                        <Text className={styles.metricItemValue}>
+                                          {item.amount != null
+                                            ? Number(item.amount).toFixed(2)
+                                            : item.count != null
+                                              ? `${item.count}`
+                                              : ''}
+                                        </Text>
+                                      </View>
+                                    ))}
+                                  </View>
+                                ) : null}
+                              </View>
+                            );
+                          })}
+                      </View>
+                    );
+                  })}
+                </>
+              ))}
+            </View>
 
             {/* 账户概览 */}
             <View className={styles.card}>

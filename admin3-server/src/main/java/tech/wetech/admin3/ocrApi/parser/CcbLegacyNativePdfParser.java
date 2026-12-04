@@ -38,12 +38,23 @@ import java.util.regex.Pattern;
 public final class CcbLegacyNativePdfParser {
 
   private static final Pattern HOLDER = Pattern.compile("本方户名[：:]\\s*([^\\s]+)");
+  /**
+   * 查询时段匹配。建行老版 PDF 页眉/页脚里常见的写法有：
+   *   查询时间段：20251201-20261130
+   *   查询时段  20251201 - 20261130
+   *   查询起止日期：20251201至20261130
+   * 关键词用字不完全一致，统一用「查询时[段间]」兜住。
+   */
   private static final Pattern RANGE = Pattern.compile(
-    "查询时间段[：:]\\s*(\\d{8})\\s*[-~至]\\s*(\\d{8})");
+    "查询时[段间][^0-9]*\\s*(\\d{8})\\s*[-~至 ]\\s*(\\d{8})");
   private static final Pattern MONEY = Pattern.compile("-?\\d[\\d,]*\\.\\d{1,2}");
   /** 金额单元格会被折成多个碎片（如「321721.3」+「4」），逐个碎片都要能识别 */
   private static final Pattern MONEY_FRAGMENT = Pattern.compile(
     "-?(\\d[\\d,]*(\\.\\d*)?|\\.\\d+)");
+  /** 千分位纯整数（如 2,135,478）：大额余额折成两行时的整数部分 */
+  private static final Pattern THOUSANDS_INTEGER = Pattern.compile("\\d{1,3}(,\\d{3})+");
+  /** 纯小数碎片（如 .80）：大额余额折成两行时的小数部分 */
+  private static final Pattern FRACTION_ONLY = Pattern.compile("\\.\\d+");
   private static final Pattern DATE8 = Pattern.compile("\\d{8}");
   private static final Pattern TIME = Pattern.compile("\\d{1,2}:\\d{2}:\\d{2}");
 
@@ -103,6 +114,24 @@ public final class CcbLegacyNativePdfParser {
       List<Chunk> chunks = readChunks(doc);
       buildTransactions(chunks, transactions, header);
       dto.setRawOcrText(fullText);
+    }
+
+    // 账期兜底：若 PDF 页眉里没有可解析的查询时间段，用交易列表的首末日期推出
+    if (header.getStartDate() == null && !transactions.isEmpty()) {
+      LocalDate min = null;
+      for (TransactionDTO t : transactions) {
+        if (t.getTransDate() == null) continue;
+        if (min == null || t.getTransDate().isBefore(min)) min = t.getTransDate();
+      }
+      if (min != null) header.setStartDate(min);
+    }
+    if (header.getEndDate() == null && !transactions.isEmpty()) {
+      LocalDate max = null;
+      for (TransactionDTO t : transactions) {
+        if (t.getTransDate() == null) continue;
+        if (max == null || t.getTransDate().isAfter(max)) max = t.getTransDate();
+      }
+      if (max != null) header.setEndDate(max);
     }
 
     dto.setHeader(header);
@@ -239,10 +268,8 @@ public final class CcbLegacyNativePdfParser {
     for (List<Chunk> pageChunks : byPage.values()) {
       // 以「余额」列的金额碎片为行锚点，同一基线的碎片合并
       Map<Float, List<Chunk>> balances = new LinkedHashMap<>();
-      for (Chunk c : pageChunks) {
-        if (inColumn(c, BALANCE) && MONEY.matcher(c.text.trim()).matches()) {
-          balances.computeIfAbsent(Math.round(c.y * 2) / 2f, k -> new ArrayList<>()).add(c);
-        }
+      for (Chunk c : balanceAnchors(pageChunks)) {
+        balances.computeIfAbsent(Math.round(c.y * 2) / 2f, k -> new ArrayList<>()).add(c);
       }
       if (balances.isEmpty()) {
         continue;
@@ -347,6 +374,40 @@ public final class CcbLegacyNativePdfParser {
 
   private static boolean inColumn(Chunk c, float[] range) {
     return c.cx >= range[0] && c.cx < range[1];
+  }
+
+  /**
+   * 识别余额列里的行锚点碎片。
+   *
+   * <p>多数余额一行完整（含小数点，MONEY 直接匹配）；但百万级以上的大额余额会被折成两行——
+   * 整数部分（如 2,135,478）一行、小数部分（如 .80）下一行，整数碎片不含小数点、无法被 MONEY
+   * 识别。若漏掉这些锚点，该笔交易的各列会被并入相邻锚点，导致余额/日期/金额拼接错乱、整笔被丢弃。
+   * 这里补充识别「千分位纯整数 + 紧随其后的纯小数碎片」这一折行形态。
+   */
+  private static List<Chunk> balanceAnchors(List<Chunk> pageChunks) {
+    List<Chunk> column = new ArrayList<>();
+    for (Chunk c : pageChunks) {
+      if (inColumn(c, BALANCE)) {
+        column.add(c);
+      }
+    }
+    column.sort(Comparator.comparingDouble((Chunk c) -> c.y).thenComparingDouble(c -> c.x0));
+    List<Chunk> anchors = new ArrayList<>();
+    for (int i = 0; i < column.size(); i++) {
+      Chunk c = column.get(i);
+      String text = c.text.trim();
+      if (MONEY.matcher(text).matches()) {
+        anchors.add(c);
+        continue;
+      }
+      if (THOUSANDS_INTEGER.matcher(text).matches() && i + 1 < column.size()) {
+        Chunk next = column.get(i + 1);
+        if (next.y - c.y <= CLUSTER_GAP && FRACTION_ONLY.matcher(next.text.trim()).matches()) {
+          anchors.add(c);
+        }
+      }
+    }
+    return anchors;
   }
 
   /**

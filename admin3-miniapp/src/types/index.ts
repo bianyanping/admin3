@@ -357,6 +357,114 @@ export interface StatementImportResult {
   duplicated: boolean;
   merged: boolean;
   warnings: string[];
+  /** STATEMENT=账单流水，CREDIT_REPORT=信用报告 */
+  documentType?: string;
+  /** 报告编号（documentType=CREDIT_REPORT 时返回） */
+  reportNo?: string | null;
+  /** 报告主体名称（documentType=CREDIT_REPORT 时返回） */
+  reportName?: string | null;
+  /** 报告明细条数（documentType=CREDIT_REPORT 时返回） */
+  reportItemCount?: number | null;
+  /** 报告主键（documentType=CREDIT_REPORT 时返回，用于上传后跳转明细） */
+  reportId?: number | null;
+}
+
+/** 征信报告列表行 */
+export interface CreditReportRow {
+  id: number;
+  reportNo: string | null;
+  reportTime: string | null;
+  reportType: string | null;
+  name: string;
+  idType: string | null;
+  idNo: string | null;
+  zhongzhengCode: string | null;
+  registeredCapital: number | null;
+  businessStatus: string | null;
+  creditCardCount: number | null;
+  activeCreditCardCount: number | null;
+  loanCount: number | null;
+  activeLoanCount: number | null;
+  guaranteeForCompanyCount: number | null;
+  loanBalance: number | null;
+  attentionBalance: number | null;
+  badBalance: number | null;
+  overdueAccountCount: number | null;
+  createUser: string | null;
+  createTime: string | null;
+}
+
+/** 征信报告明细条目 */
+export interface CreditReportItem {
+  id: number;
+  itemType: string | null;
+  itemNo: string | null;
+  orgName: string | null;
+  openDate: string | null;
+  queryDate: string | null;
+  expiryDate: string | null;
+  closeDate: string | null;
+  productType: string | null;
+  currency: string | null;
+  amount: number | null;
+  usedAmount: number | null;
+  balance: number | null;
+  status: string | null;
+  riskClass: string | null;
+  overdueAmount: number | null;
+  overduePrincipal: number | null;
+  overdueMonths: number | null;
+  lastRepayDate: string | null;
+  lastRepayAmount: number | null;
+  lastRepayForm: string | null;
+  reportDate: string | null;
+  tailNo: string | null;
+  accountNo: string | null;
+  guaranteeCompanyName: string | null;
+  guaranteeCompanyIdNo: string | null;
+  responsibilityType: string | null;
+  queryReason: string | null;
+  querySubject: string | null;
+  rawSentence: string | null;
+}
+
+/** 征信报告详情 */
+export interface CreditReportDetail extends CreditReportRow {
+  orgCode: string | null;
+  queryOrg: string | null;
+  maritalStatus: string | null;
+  economicType: string | null;
+  organizationType: string | null;
+  enterpriseScale: string | null;
+  industry: string | null;
+  establishYear: string | null;
+  regAddress: string | null;
+  officeAddress: string | null;
+  legalRepresentative: string | null;
+  actualController: string | null;
+  mainShareholder: string | null;
+  shareholderCount: number | null;
+  creditOrgCount: number | null;
+  firstCreditYear: string | null;
+  unclosedOrgCount: number | null;
+  guaranteeBalance: number | null;
+  recoveredBalance: number | null;
+  unclosedAccountCount: number | null;
+  unclosedBalance: number | null;
+  nonCreditAccountCount: number | null;
+  taxArrearsCount: number | null;
+  civilJudgmentCount: number | null;
+  enforcementCount: number | null;
+  penaltyCount: number | null;
+  nonRevolvingTotal: number | null;
+  nonRevolvingUsed: number | null;
+  nonRevolvingAvailable: number | null;
+  revolvingTotal: number | null;
+  revolvingUsed: number | null;
+  revolvingAvailable: number | null;
+  guaranteeForPersonCount: number | null;
+  overdue90Count: number | null;
+  items: CreditReportItem[];
 }
 
 /** 关键词命中统计 */
@@ -523,4 +631,51 @@ export interface TransactionQuery {
   maxAmount?: string;
   page?: number;
   size?: number;
+}
+
+/** 风控指标明细行 */
+export interface RiskMetricItem {
+  name: string;
+  income?: number | null;
+  expense?: number | null;
+  count?: number | null;
+  amount?: number | null;
+  extra?: string | null;
+}
+
+/** 风控指标一项 */
+export interface RiskMetricView {
+  code: string;
+  name: string;
+  dimension?: string | null;
+  dimensionName?: string | null;
+  unit: string;
+  value?: number | null;
+  valueText: string;
+  level: 'NORMAL' | 'WARN' | 'DANGER' | 'UNKNOWN' | string;
+  note?: string | null;
+  count?: number | null;
+  amount?: number | null;
+  items: RiskMetricItem[];
+}
+
+/** 风控指标维度分组 */
+export interface RiskMetricGroup {
+  code: string;
+  name: string;
+  metrics: RiskMetricView[];
+}
+
+/** 风控指标响应（与 Web 同源） */
+export interface RiskMetricsResponse {
+  accountHolder: string;
+  holderNorm: string;
+  periodStart: string;
+  periodEnd: string;
+  completeMonths: number;
+  periodNote: string;
+  dataVersion: number;
+  generatedAt: string;
+  groups: RiskMetricGroup[];
+  warnings: string[];
 }

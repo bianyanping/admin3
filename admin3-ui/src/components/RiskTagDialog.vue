@@ -21,7 +21,7 @@
       placeholder="搜索标签名称或说明"
     />
 
-    <div class="rt-list" v-loading="loading">
+    <div ref="listRef" class="rt-list" v-loading="loading">
       <div v-for="tag in orderedTags" :key="tag.code" class="rt-row">
         <span class="rt-name">
           <span class="rt-title">
@@ -172,7 +172,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, ref, watch} from 'vue';
+import {computed, nextTick, ref, watch} from 'vue';
 import {ElMessage, ElMessageBox} from 'element-plus';
 import {
   createRiskTag,
@@ -207,6 +207,7 @@ const visible = computed({
 const allTags = ref<RiskTagItem[]>([]);
 // 当前主体的标签，来源为调用方传入并随打标结果更新
 const localTags = ref<RiskTagItem[]>([]);
+const listRef = ref<HTMLElement | null>(null);
 
 /** 单个对象最多可挂的标签数（与后端一致） */
 const MAX_TAGS_PER_SUBJECT = 5;
@@ -449,6 +450,16 @@ const createTag = () => {
       newName.value = '';
       newDesc.value = '';
       newColor.value = '';
+      // 新建标签的排序号最大，未展开时可能落在「展开更多」里；这里清空搜索并展开，
+      // 再滚动到列表底部，保证刚创建的标签立即可见、可直接打标
+      search.value = '';
+      showAll.value = true;
+      nextTick(() => {
+        const list = listRef.value;
+        if (list) {
+          list.scrollTop = list.scrollHeight;
+        }
+      });
       ElMessage.success('标签已创建');
     })
     .catch(() => {

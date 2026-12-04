@@ -77,12 +77,19 @@ interface MenuItem {
 
 const items = ref<MenuItem[]>([]);
 
+// 个人标记库的三个模块已改为页面内页签，不再作为子菜单展示
+const HIDDEN_MENU_URLS = new Set([
+  '/risk-database?tab=funder',
+  '/risk-database?tab=blacklist',
+  '/risk-database?tab=counterparty',
+]);
+
 getMenus().then(res => {
   items.value = getDataNode(res.data, 1);
 });
 
 const getDataNode: any = (menus: any[], parentId: number) => {
-  return menus.filter(m => m.parentId === parentId).map((menu: any) => {
+  return menus.filter(m => m.parentId === parentId && !HIDDEN_MENU_URLS.has(m.url)).map((menu: any) => {
     let subs: MenuItem[] = getDataNode(menus, menu.id);
     return {
       index: menu.url,

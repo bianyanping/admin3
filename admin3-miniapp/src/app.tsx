@@ -4,7 +4,7 @@ import './app.scss';
 import { isNeedBindError, login } from './services/api';
 import { clearToken } from './utils/request';
 import { initAnyService } from './utils/cloudContainer';
-import { USE_ANY_SERVICE, CLOUD_ENV_ID, ANY_SERVICE_NAME } from './config';
+import { API_BASE, USE_ANY_SERVICE, CLOUD_ENV_ID, ANY_SERVICE_NAME } from './config';
 import { useAuthStore } from './store/auth';
 
 function App(props) {
@@ -31,11 +31,10 @@ function App(props) {
 
   useEffect(() => {
     // 启动打印一次通道信息，便于从 Console 首行判断走云还是直连
+    console.info(`[API] 当前后端地址=${API_BASE || '(未配置)'}，云通道=${USE_ANY_SERVICE ? '开启' : '关闭'}`);
     if (USE_ANY_SERVICE) {
       console.info(`[API] 云通道优先 env=${CLOUD_ENV_ID} service=${ANY_SERVICE_NAME}`);
       initAnyService();
-    } else {
-      console.info('[API] 云通道已关闭，全部直连');
     }
     const { restore } = useAuthStore.getState();
     restore();

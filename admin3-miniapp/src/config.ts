@@ -1,26 +1,25 @@
 /**
  * 小程序网络通道配置
  *
- * 默认直连已备案的 https 域名 {@link API_BASE}；微信云开发 AnyService 云通道默认关闭。
+ * 默认地址按构建模式选择（由 config/index.ts 构建时注入）：
+ *   - 开发构建（npm run dev:weapp，NODE_ENV=development）→ http://127.0.0.1:80
+ *   - 正式构建（npm run build:weapp，NODE_ENV=production）→ 线上已备案域名
  *
- * 需要临时启用云通道时用构建变量打开：
- *   TARO_APP_USE_ANY_SERVICE=true npm run build:weapp
- *
- * 本地调试（微信开发者工具）时指向本机后端：
- *   TARO_APP_API_BASE=http://127.0.0.1:80 npm run build:weapp
- * 换端口同理：TARO_APP_API_BASE=http://127.0.0.1:8090
- * 真机预览：   TARO_APP_API_BASE=http://192.168.x.x:80（手机与电脑同一局域网，且勾选“不校验合法域名”）
+ * 任意构建都可用构建变量覆盖（优先级最高）：
+ *   TARO_APP_API_BASE=http://127.0.0.1:8090 npm run dev:weapp
+ *   真机预览：TARO_APP_API_BASE=http://192.168.x.x:80（手机与电脑同一局域网，且勾选“不校验合法域名”）
  *
  * ⚠️ 直连 http/IP 仅开发者工具与开了“不校验合法域名”的真机预览可用；
  * 体验版 / 正式版使用 https 已备案域名直连即可。
  */
-const CLOUD_API_BASE = 'https://yhzdls.site';
+/** 按构建模式注入的默认地址：开发构建为本机后端，正式构建为线上域名 */
+const DEFAULT_API_BASE = process.env.TARO_APP_DEFAULT_API_BASE || '';
 
 /** 显式覆盖（构建时 TARO_APP_API_BASE），优先级最高 */
 const API_BASE_OVERRIDE = process.env.TARO_APP_API_BASE || '';
 
-/** 实际使用的基础地址：显式覆盖 > 线上直连域名 */
-export const API_BASE = API_BASE_OVERRIDE || CLOUD_API_BASE;
+/** 实际使用的基础地址：显式覆盖 > 构建模式默认地址 */
+export const API_BASE = API_BASE_OVERRIDE || DEFAULT_API_BASE;
 
 /** 直连基地址（云通道关闭或初始化失败时，所有请求 / 上传统一走这里） */
 export const resolveApiBase = (): string => API_BASE;

@@ -37,9 +37,9 @@ public class CreditReportItem extends BaseEntity {
   private CreditReport creditReport;
 
   /**
-   * 条目类型：CREDIT_CARD / LOAN / GUARANTEE / ORG_QUERY / PERSON_QUERY
+   * 条目类型：CREDIT_CARD / LOAN / GUARANTEE / CREDIT_LINE / BILL / ORG_QUERY / PERSON_QUERY
    */
-  @Comment("条目类型：CREDIT_CARD=信用卡 LOAN=贷款 GUARANTEE=担保 ORG_QUERY=机构查询 PERSON_QUERY=个人查询")
+  @Comment("条目类型：CREDIT_CARD=信用卡 LOAN=贷款 GUARANTEE=担保 CREDIT_LINE=授信 BILL=票据 ORG_QUERY=机构查询 PERSON_QUERY=个人查询")
   @Column(length = 32)
   private String itemType;
 
@@ -99,10 +99,46 @@ public class CreditReportItem extends BaseEntity {
   @Column(precision = 18, scale = 2)
   private BigDecimal balance;
 
+  @Comment("逾期总额（企业报告，元）")
+  @Column(name = "overdue_amount", precision = 18, scale = 2)
+  private BigDecimal overdueAmount;
+
+  @Comment("逾期本金（企业报告，元）")
+  @Column(name = "overdue_principal", precision = 18, scale = 2)
+  private BigDecimal overduePrincipal;
+
+  @Comment("逾期月数（企业报告）")
+  @Column(name = "overdue_months")
+  private Integer overdueMonths;
+
+  @Comment("关闭/结清日期（企业已结清信贷）")
+  @Column(name = "close_date")
+  private LocalDate closeDate;
+
+  @Comment("最近一次还款日期")
+  @Column(name = "last_repay_date")
+  private LocalDate lastRepayDate;
+
+  @Comment("最近一次还款金额（元）")
+  @Column(name = "last_repay_amount", precision = 18, scale = 2)
+  private BigDecimal lastRepayAmount;
+
+  @Comment("最近一次还款形式：正常还款/提前还款等")
+  @Column(name = "last_repay_form", length = 64)
+  private String lastRepayForm;
+
+  @Comment("信息报告日期")
+  @Column(name = "report_date")
+  private LocalDate reportDate;
+
   // ====== 状态 ======
   @Comment("账户状态：未结清/已结清/已销户/可循环使用/当前无逾期等")
   @Column(length = 64)
   private String status;
+
+  @Comment("五级分类：正常/关注/次级/可疑/损失/违约/未分类（企业报告）")
+  @Column(name = "risk_class", length = 32)
+  private String riskClass;
 
   // ====== GUARANTEE 专用：被担保企业 ======
   @Comment("被担保企业名称（仅 GUARANTEE 使用）")

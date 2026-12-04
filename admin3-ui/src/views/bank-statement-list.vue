@@ -500,7 +500,13 @@ const submitUpload = async () => {
       const res: any = await uploadOne(file);
       const r = res.data;
       const title = `${r.bankName || ''} ${r.accountHolder || ''}`.trim();
-      if (r.duplicated) {
+      if (r.documentType === 'CREDIT_REPORT') {
+        if (r.duplicated) {
+          skipLines.push(`${file.name}：该文件已存在，未重复入库`);
+        } else {
+          okLines.push(`${file.name}：${r.reportName || '--'}，明细 ${r.reportItemCount ?? 0} 条`);
+        }
+      } else if (r.duplicated) {
         skipLines.push(`${file.name}：该账期已存在且内容相同，未重复入库`);
       } else if (r.merged) {
         mergeLines.push(`${file.name}：已合并到同账号账单并去重（共 ${r.transactionCount} 笔）`);

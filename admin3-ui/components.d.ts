@@ -56,6 +56,7 @@ declare module '@vue/runtime-core' {
     MoneyText: typeof import('./src/components/MoneyText.vue')['default']
     OrgSelect: typeof import('./src/components/OrgSelect.vue')['default']
     RiskAlertPanel: typeof import('./src/components/RiskAlertPanel.vue')['default']
+    RiskMetricsPanel: typeof import('./src/components/RiskMetricsPanel.vue')['default']
     RiskTagDialog: typeof import('./src/components/RiskTagDialog.vue')['default']
     RiskTags: typeof import('./src/components/RiskTags.vue')['default']
     RiskTagStatsDrawer: typeof import('./src/components/RiskTagStatsDrawer.vue')['default']

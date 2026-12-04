@@ -130,6 +130,9 @@ const MinePage: React.FC = () => {
     permissions.includes('risk:funder:view') ||
     permissions.includes('risk:blacklist:view') ||
     permissions.includes('risk:counterparty:view');
+  /** 信用报告列表入口：与后端的查看权限一致 */
+  const canViewCreditReports =
+    permissions.includes('*') || permissions.includes('risk:counterparty:view');
   /** 概览、说明卡片折叠状态，按页面记忆 */
   const { isCardCollapsed, toggleCard } = useCardCollapse('mine');
 
@@ -208,6 +211,11 @@ const MinePage: React.FC = () => {
   /** 标签统计：小程序无抽屉，直接用页面跳转承载标签列表与明细 */
   const handleTagStats = () => {
     Taro.navigateTo({ url: '/pages/tag-stats/index' });
+  };
+
+  /** 信用报告：列表展示上传主体、报告时间与贷款余额等概要 */
+  const handleCreditReports = () => {
+    Taro.navigateTo({ url: '/pages/credit-reports/index' });
   };
 
   /** 更换头像：选图 → 上传后端存储 → 保存到用户资料 → 刷新本地登录态 */
@@ -403,6 +411,12 @@ const MinePage: React.FC = () => {
 
       {/* 功能列表 */}
       <View className={styles.menuCard}>
+        {canViewCreditReports ? (
+          <View className={styles.menuItem} onClick={handleCreditReports}>
+            <Text className={styles.menuText}>信用报告</Text>
+            <Text className={styles.menuArrow}>›</Text>
+          </View>
+        ) : null}
         {canViewTagStats ? (
           <View className={styles.menuItem} onClick={handleTagStats}>
             <Text className={styles.menuText}>标签统计</Text>

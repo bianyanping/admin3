@@ -36,6 +36,7 @@ import tech.wetech.admin3.risk.repository.RiskCounterpartyRepository;
 import tech.wetech.admin3.risk.repository.RiskExclusionRuleRepository;
 import tech.wetech.admin3.risk.repository.RiskTagLinkRepository;
 import tech.wetech.admin3.risk.repository.RiskTagRepository;
+import tech.wetech.admin3.riskmetrics.service.RelatedPartySyncService;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -111,6 +112,7 @@ public class RiskDatabaseService {
   private final TransactionTemplate transactionTemplate;
   private final JdbcTemplate jdbcTemplate;
   private final AnalysisCacheService analysisCacheService;
+  private final RelatedPartySyncService relatedPartySyncService;
 
   private final Map<Long, LocalDateTime> lastSyncByOrg = new ConcurrentHashMap<>();
   /** 按组织串行化重建，避免同组织并发 delete+insert */
@@ -126,7 +128,8 @@ public class RiskDatabaseService {
                              OrgScopeService orgScope,
                              PlatformTransactionManager transactionManager,
                              JdbcTemplate jdbcTemplate,
-                             AnalysisCacheService analysisCacheService) {
+                             AnalysisCacheService analysisCacheService,
+                             RelatedPartySyncService relatedPartySyncService) {
     this.counterpartyRepository = counterpartyRepository;
     this.tagRepository = tagRepository;
     this.tagLinkRepository = tagLinkRepository;
@@ -138,6 +141,7 @@ public class RiskDatabaseService {
     this.transactionTemplate = new TransactionTemplate(transactionManager);
     this.jdbcTemplate = jdbcTemplate;
     this.analysisCacheService = analysisCacheService;
+    this.relatedPartySyncService = relatedPartySyncService;
   }
 
   // ==================== 预置数据 ====================
@@ -441,6 +445,15 @@ public class RiskDatabaseService {
     }
 
     // 只重建当前组织的数据，避免其他组织重建时互相覆盖
+    // 人工校正/已自动补齐的分类先快照，重建后按名称键回填，避免被清空
+    Map<String, String[]> categorySnapshot = new HashMap<>();
+    for (RiskCounterparty old : counterpartyRepository.findByOrgId(orgId)) {
+      if (old.getCategory() != null && !old.getCategory().isBlank()) {
+        categorySnapshot.put(old.getNameKey(), new String[]{old.getCategory(),
+          old.getCategorySource(), old.getCategoryUpdatedAt() == null ? null
+            : old.getCategoryUpdatedAt().toString()});
+      }
+    }
     counterpartyRepository.deleteByOrgId(orgId);
     List<RiskCounterparty> entities = new ArrayList<>(groups.size());
     LocalDateTime now = LocalDateTime.now();
@@ -471,9 +484,17 @@ public class RiskDatabaseService {
       entity.setConsumer(consumer);
       entity.setConsumerRules(consumer ? String.join(",", matched) : null);
       entity.setSyncTime(now);
+      String[] preserved = categorySnapshot.get(entry.getKey());
+      if (preserved != null) {
+        entity.setCategory(preserved[0]);
+        entity.setCategorySource(preserved[1]);
+        entity.setCategoryUpdatedAt(preserved[2] == null ? null : LocalDateTime.parse(preserved[2]));
+      }
       entities.add(entity);
     }
     counterpartyRepository.saveAll(entities);
+    // 对手记录已在重建中删除的，同步产生的关联方记录一并清理，手工维护的不动
+    relatedPartySyncService.removeSyncedWithoutCounterparty(orgId);
     syncSystemTag();
     // 消费型对手集合变了，往来对手分析结果需要重算
     analysisCacheService.invalidate();
@@ -598,7 +619,7 @@ public class RiskDatabaseService {
   // ==================== 交易对手列表 ====================
 
   public Page<CounterpartyView> counterparties(Long userId, String keyword, String consumerMode,
-                                               String tagCode, int page, int size,
+                                               String tagCode, String category, int page, int size,
                                                String sortBy, String sortDir) {
     syncIfNeeded(userId, false);
     Long orgId = orgScope.dataOrgId(userId);
@@ -624,6 +645,9 @@ public class RiskDatabaseService {
         predicates.add(cb.isTrue(root.get("consumer")));
       } else if (!"INCLUDE".equalsIgnoreCase(consumerMode)) {
         predicates.add(cb.isFalse(root.get("consumer")));
+      }
+      if (category != null && !category.isBlank()) {
+        predicates.add(cb.equal(root.get("category"), category.trim().toUpperCase(Locale.ROOT)));
       }
       if (tag != null) {
         Subquery<String> sub = query.subquery(String.class);
@@ -664,7 +688,8 @@ public class RiskDatabaseService {
     return new CounterpartyView(e.getId(), e.getNameKey(), e.getDisplayName(), e.getAccountNos(),
       nz(e.getAccountCount()), nz(e.getTxnCount()), nz(e.getIncomeCount()), nz(e.getIncomeTotal()),
       nz(e.getExpenseCount()), nz(e.getExpenseTotal()), nz(e.getHolderCount()),
-      e.getFirstDate(), e.getLastDate(), Boolean.TRUE.equals(e.getConsumer()), e.getConsumerRules(), tags);
+      e.getFirstDate(), e.getLastDate(), Boolean.TRUE.equals(e.getConsumer()), e.getConsumerRules(),
+      e.getCategory(), e.getCategorySource(), tags);
   }
 
   // ==================== 客户（黑名单）列表 ====================
@@ -1336,7 +1361,8 @@ public class RiskDatabaseService {
                                  int accountCount, int txnCount, int incomeCount, BigDecimal incomeTotal,
                                  int expenseCount, BigDecimal expenseTotal, int holderCount,
                                  LocalDate firstDate, LocalDate lastDate, boolean consumer,
-                                 String consumerRules, List<TagView> tags) {
+                                 String consumerRules, String category, String categorySource,
+                                 List<TagView> tags) {
   }
 
   public record CustomerView(String nameKey, String name, int accountCount, int statementCount,

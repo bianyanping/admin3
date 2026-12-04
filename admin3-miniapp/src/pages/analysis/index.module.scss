@@ -158,6 +158,8 @@
 }
 
 .cardTitle {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: $font-size-md;
   font-weight: $font-weight-semibold;
   color: $color-text-primary;
@@ -1084,4 +1086,116 @@
   text-align: center;
   font-size: $font-size-xs;
   color: $color-text-tertiary;
+}
+
+/* ===== 风控指标 ===== */
+.metricCardHead {
+  margin-bottom: 0;
+}
+
+.metricTitleRow {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.metricExport {
+  flex-shrink: 0;
+  padding: 2rpx 12rpx;
+  font-size: $font-size-xs;
+  color: $color-primary;
+  border: 1rpx solid $color-primary;
+  border-radius: 4rpx;
+}
+
+.metricGroup {
+  margin-top: $spacing-sm;
+  padding-top: $spacing-sm;
+  border-top: 1rpx solid $color-divider;
+}
+
+.metricGroupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: $spacing-xs;
+}
+
+.metricGroupTitle {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.metricRow {
+  padding: $spacing-xs 0;
+}
+
+.metricLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.metricName {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+}
+
+.metricValue {
+  margin-left: $spacing-sm;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+}
+
+.metricNormal {
+  color: $color-text-primary;
+}
+
+.metricWarn {
+  color: #e6a23c;
+}
+
+.metricDanger {
+  color: #f56c6c;
+}
+
+.metricUnknown {
+  color: $color-text-tertiary;
+  font-weight: normal;
+}
+
+.metricNote {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: $color-text-tertiary;
+  line-height: 1.5;
+}
+
+.metricItems {
+  margin-top: $spacing-xs;
+  padding: $spacing-xs $spacing-sm;
+  background: $color-bg-page;
+  border-radius: $radius-sm;
+}
+
+.metricItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4rpx 0;
+}
+
+.metricItemName {
+  flex: 1;
+  font-size: 22rpx;
+  color: $color-text-secondary;
+}
+
+.metricItemValue {
+  margin-left: $spacing-sm;
+  font-size: 22rpx;
+  color: $color-text-primary;
 }

@@ -64,8 +64,14 @@ public final class ExcelStatementParser {
   private static final String F_POSTSCRIPT = "postscript";
   private static final String F_REMARK = "remark";
   private static final String F_CHANNEL = "channel";
+  /** 支付方式（微信账单）：与「交易类型」分列，交易类型才是摘要口径 */
+  private static final String F_PAY_METHOD = "payMethod";
   private static final String F_SEQ = "seq";
   private static final String F_OWN_ACCOUNT = "ownAccount";
+  /** 年/月/日分列（建行老版对账单） */
+  private static final String F_YEAR = "year";
+  private static final String F_MONTH = "month";
+  private static final String F_DAY = "day";
   /** 业务类型（中国银行对公导出：交易类型=来账/往账，业务类型=网上支付/收费…） */
   private static final String F_BIZ_TYPE = "bizType";
   private static final String F_PAYER_NAME = "payerName";
@@ -84,18 +90,22 @@ public final class ExcelStatementParser {
     put(F_DATETIME, "交易日期时间", "交易日期及时间", "记账时间", "入账时间", "发生时间", "交易发生时间", "日期时间", "交易日期和时间");
     put(F_TIME, "交易时间", "交易时刻", "时间", "交易时分", "时分秒");
     put(F_AMOUNT, "交易金额", "发生额", "金额", "交易发生额", "交易额", "本次交易金额", "本次发生额", "收支金额");
-    put(F_INCOME, "收入金额", "贷方金额", "收入", "存入金额", "进账金额", "贷方发生额", "收款金额", "入账金额", "收入额", "转入金额");
-    put(F_EXPENSE, "支出金额", "借方金额", "支出", "支取金额", "出账金额", "借方发生额", "付款金额", "出账额", "支出额", "转出金额");
+    put(F_INCOME, "收入金额", "贷方金额", "收入", "存入金额", "进账金额", "贷方发生额", "收款金额", "入账金额", "收入额", "转入金额", "收");
+    put(F_EXPENSE, "支出金额", "借方金额", "支出", "支取金额", "出账金额", "借方发生额", "付款金额", "出账额", "支出额", "转出金额", "支");
+    put(F_YEAR, "年");
+    put(F_MONTH, "月");
+    put(F_DAY, "日");
     put(F_BALANCE, "账户余额", "余额", "交易后余额", "本次余额", "当前余额", "结余", "交易后账户余额", "可用余额");
     put(F_DIRECTION, "借贷标志", "收付标志", "交易方向", "借贷", "收/支", "收支标志", "收付方向", "借贷方向", "收付类型", "收支类型");
     put(F_CP_NAME, "对方户名", "交易对方", "对方账户名称", "对方名称", "对手户名", "交易对手", "对方单位名称",
       "对手方名称", "对方客户名称", "收付款人", "对方姓名", "对方", "对方单位");
     put(F_CP_ACCOUNT, "对方账号", "对方账户", "对方卡号", "对方账户账号", "对手账号", "对方账号/卡号", "对方账户号");
     put(F_SUMMARY, "摘要", "交易摘要", "摘要说明");
-    put(F_PURPOSE, "用途", "交易用途", "资金用途");
-    put(F_POSTSCRIPT, "附言", "交易附言");
+    put(F_PURPOSE, "用途", "交易用途", "资金用途", "商品", "商品名称");
+    put(F_POSTSCRIPT, "附言", "交易附言", "当前状态", "交易状态");
     put(F_REMARK, "备注", "说明", "其他说明");
     put(F_CHANNEL, "交易渠道", "渠道", "交易方式", "业务渠道", "交易类型");
+    put(F_PAY_METHOD, "支付方式", "付款方式");
     put(F_SEQ, "序号", "交易序号", "流水号", "明细序号", "编号", "交易流水号");
     put(F_OWN_ACCOUNT, "本方账号", "本方账户", "本方卡号", "本方账户账号", "本账户账号");
     // 中国银行对公明细：付款人/收款人分列，本方是哪一侧取决于账号
@@ -115,8 +125,8 @@ public final class ExcelStatementParser {
   }
 
   /** 表头区信息标签 */
-  private static final String[] LABEL_HOLDER = {"账户名称", "账户户名", "户名", "客户名称", "持卡人姓名", "持卡人", "姓名"};
-  private static final String[] LABEL_ACCOUNT = {"账号/户名", "账号", "卡号", "账户", "账户号码", "账户号", "银行账号",
+  private static final String[] LABEL_HOLDER = {"账户名称", "账户户名", "户名", "客户名称", "开户名称", "持卡人姓名", "持卡人", "姓名", "微信昵称"};
+  private static final String[] LABEL_ACCOUNT = {"账号/户名", "账号", "帐号", "卡号", "账户", "账户号码", "账户号", "银行账号",
     "查询账号", "本方账号", "本方账户"};
   private static final String[] LABEL_BANK = {"开户行", "开户银行", "银行名称"};
   private static final String[] LABEL_CURRENCY = {"币种"};
@@ -128,9 +138,9 @@ public final class ExcelStatementParser {
     "(\\d{8})\\s*[-~至到—－]\\s*(\\d{8})");
   /** 一行内可能连续出现多个「标签：值」，如「户名：王五  账号：6222…」 */
   private static final Pattern INLINE_META = Pattern.compile(
-    "(账户名称|账户户名|户名|客户名称|持卡人姓名|持卡人|姓名|账号/户名|账号|卡号|账户号码|账户号|银行账号|开户行|开户银行|银行名称|币种)"
+    "(账户名称|账户户名|户名|客户名称|开户名称|持卡人姓名|持卡人|姓名|微信昵称|账号/户名|账号|帐号|卡号|账户号码|账户号|银行账号|开户行|开户银行|银行名称|币种)"
       + "\\s*[：:]\\s*([^：:]*)"
-      + "(?=\\s*(?:账户名称|账户户名|户名|客户名称|持卡人姓名|持卡人|姓名|账号/户名|账号|卡号|账户号码|账户号|银行账号|开户行|开户银行|银行名称|币种)\\s*[：:]|\\s*$)");
+      + "(?=\\s*(?:账户名称|账户户名|户名|客户名称|开户名称|持卡人姓名|持卡人|姓名|微信昵称|账号/户名|账号|帐号|卡号|账户号码|账户号|银行账号|开户行|开户银行|银行名称|币种)\\s*[：:]|\\s*$)");
   private static final Pattern DATE_TEXT = Pattern.compile(
     "(\\d{4})[-/.年](\\d{1,2})[-/.月](\\d{1,2})日?(?:[\\sT]*(\\d{1,2})[:：时](\\d{1,2})(?:[:：分](\\d{1,2}))?)?");
   private static final Pattern COMPACT_DATE = Pattern.compile("^(\\d{4})(\\d{2})(\\d{2})$");
@@ -141,6 +151,8 @@ public final class ExcelStatementParser {
   private static final int MAX_HEADER_SCAN_ROWS = 40;
   /** 判定表头需要命中的最少列数 */
   private static final int MIN_HEADER_FIELDS = 3;
+  /** 微信支付账单明细标题：表头前有多行说明，需按微信口径补户名/账号并重映射列 */
+  private static final String WECHAT_TITLE = "微信支付账单明细";
 
   private final DataFormatter formatter = new DataFormatter(Locale.CHINA);
   private final Sheet sheet;
@@ -163,25 +175,41 @@ public final class ExcelStatementParser {
    */
   public static BankStatementDTO parse(File excel, String fileName) throws IOException {
     try (Workbook workbook = WorkbookFactory.create(excel)) {
-      Sheet target = null;
-      HeaderMatch header = null;
+      List<Sheet> candidates = new ArrayList<>();
+      List<HeaderMatch> matches = new ArrayList<>();
       for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
         Sheet sheet = workbook.getSheetAt(i);
         HeaderMatch match = detectHeader(sheet);
         if (match == null || !hasDataRow(sheet, match)) {
           continue;
         }
-        if (target != null) {
-          throw new BusinessException(CommonResultStatus.FAIL,
-            "该 Excel 包含多个账单工作表，请拆分后分别导入");
-        }
-        target = sheet;
-        header = match;
+        candidates.add(sheet);
+        matches.add(match);
       }
-      if (target == null) {
+      if (candidates.isEmpty()) {
         throw new BusinessException(CommonResultStatus.FAIL,
           "未识别到账单表头，请确认文件包含「交易日期 + 交易金额」等列，或另存为规范的明细表后重试");
       }
+      int chosen = 0;
+      if (candidates.size() > 1) {
+        // 一个工作簿里可能既有银行流水，也有自建的借支/台账（版式相同）。
+        // 优先选表头区能解析出账号或户名的那张；仍不唯一时再要求拆分。
+        List<Integer> withMeta = new ArrayList<>();
+        for (int i = 0; i < candidates.size(); i++) {
+          Meta probe = new Meta();
+          new ExcelStatementParser(candidates.get(i)).readHeaderArea(matches.get(i).startRow, probe);
+          if (probe.accountNo != null || probe.holder != null) {
+            withMeta.add(i);
+          }
+        }
+        if (withMeta.size() != 1) {
+          throw new BusinessException(CommonResultStatus.FAIL,
+            "该 Excel 包含多个账单工作表，请拆分后分别导入");
+        }
+        chosen = withMeta.get(0);
+      }
+      Sheet target = candidates.get(chosen);
+      HeaderMatch header = matches.get(chosen);
       LOG.info("Excel {} 表头位于第 {} 行，识别列 {}", fileName, header.startRow + 1, header.fields);
       return new ExcelStatementParser(target).read(header, fileName);
     } catch (BusinessException e) {
@@ -246,11 +274,13 @@ public final class ExcelStatementParser {
       }
     }
     // 只有「交易时间」一列且没有日期列时，该列通常是完整日期时间
-    if (!fields.containsKey(F_DATE) && !fields.containsKey(F_DATETIME) && fields.containsKey(F_TIME)) {
+    boolean hasYmd = fields.containsKey(F_YEAR) && fields.containsKey(F_MONTH) && fields.containsKey(F_DAY);
+    if (!fields.containsKey(F_DATE) && !fields.containsKey(F_DATETIME)
+      && !hasYmd && fields.containsKey(F_TIME)) {
       Integer col = fields.remove(F_TIME);
       fields.put(F_DATETIME, col);
     }
-    boolean hasDate = fields.containsKey(F_DATE) || fields.containsKey(F_DATETIME);
+    boolean hasDate = fields.containsKey(F_DATE) || fields.containsKey(F_DATETIME) || hasYmd;
     boolean hasAmount = fields.containsKey(F_AMOUNT)
       || fields.containsKey(F_INCOME) || fields.containsKey(F_EXPENSE);
     if (!hasDate || !hasAmount || fields.size() < MIN_HEADER_FIELDS) {
@@ -294,6 +324,11 @@ public final class ExcelStatementParser {
     // 带括号说明的列名：「交易金额(收入)」「金额（支出）」
     Matcher m = Pattern.compile("^(.+?)\\(([^)]*)\\)$").matcher(normalized);
     if (m.matches()) {
+      String base = ALIASES.get(m.group(1));
+      // 「余额(借方)」是余额列，不能按括号里的借贷方向当成收入/支出列
+      if (F_BALANCE.equals(base)) {
+        return F_BALANCE;
+      }
       String inner = m.group(2);
       if (inner.contains("收入") || inner.contains("贷") || inner.contains("存入")) {
         return F_INCOME;
@@ -301,7 +336,7 @@ public final class ExcelStatementParser {
       if (inner.contains("支出") || inner.contains("借") || inner.contains("支取")) {
         return F_EXPENSE;
       }
-      return ALIASES.get(m.group(1));
+      return base;
     }
     return null;
   }
@@ -342,6 +377,9 @@ public final class ExcelStatementParser {
   private BankStatementDTO read(HeaderMatch header, String fileName) {
     Meta meta = new Meta();
     meta.rawHeaderText = readHeaderArea(header.startRow, meta);
+    if (meta.rawHeaderText.contains(WECHAT_TITLE)) {
+      applyWechatHeader(header, meta);
+    }
 
     int dataStart = header.startRow + header.rowCount;
     List<TransactionDTO> transactions = new ArrayList<>();
@@ -401,7 +439,15 @@ public final class ExcelStatementParser {
 
   private TransactionDTO readTransaction(Row row, Map<String, Integer> fields, Meta meta) {
     LocalDateTime dateTime = dateTimeOf(mergedCell(row, fields.get(F_DATETIME)));
+    if (dateTime == null) {
+      // 工行等导出：「入账时间」只有时分秒，完整日期时间在「交易时间」列
+      dateTime = dateTimeOf(mergedCell(row, fields.get(F_TIME)));
+    }
     LocalDate date = dateTime != null ? dateTime.toLocalDate() : dateOf(mergedCell(row, fields.get(F_DATE)));
+    if (date == null) {
+      // 建行老版对账单：年 / 月 / 日 三列
+      date = dateFromYmd(row, fields);
+    }
     String time = timeOf(mergedCell(row, fields.get(F_TIME)));
     if (time == null && dateTime != null && !dateTime.toLocalTime().equals(LocalTime.MIDNIGHT)) {
       time = String.format("%02d:%02d:%02d", dateTime.getHour(), dateTime.getMinute(), dateTime.getSecond());
@@ -413,7 +459,8 @@ public final class ExcelStatementParser {
     // 中行对公：交易类型列是「来账/往账」，真正的渠道在「业务类型」
     String channelText = textOf(mergedCell(row, fields.get(F_CHANNEL)));
     String bizType = textOf(mergedCell(row, fields.get(F_BIZ_TYPE)));
-    String direction = normalizeDirection(textOf(mergedCell(row, fields.get(F_DIRECTION))));
+    String rawDirection = textOf(mergedCell(row, fields.get(F_DIRECTION)));
+    String direction = normalizeDirection(rawDirection);
     if (direction == null) {
       if (channelText.contains("来账")) {
         direction = "入";
@@ -432,6 +479,10 @@ public final class ExcelStatementParser {
             amount = amount.negate();
           } else if ("入".equals(direction) && amount.signum() < 0) {
             amount = amount.abs();
+          } else if ("其他".equals(direction)) {
+            // 不计收支（微信账单里的「/」）：金额保持正数，但不参与收支合计
+            amount = amount.abs();
+            explicit = true;
           }
         } else {
           direction = amount.signum() < 0 ? "出" : (amount.signum() > 0 ? "入" : null);
@@ -442,14 +493,13 @@ public final class ExcelStatementParser {
     if (amount == null && (fields.containsKey(F_INCOME) || fields.containsKey(F_EXPENSE))) {
       BigDecimal income = amountOf(mergedCell(row, fields.get(F_INCOME)));
       BigDecimal expense = amountOf(mergedCell(row, fields.get(F_EXPENSE)));
-      boolean hasIncome = income != null && income.signum() != 0;
-      boolean hasExpense = expense != null && expense.signum() != 0;
-      if (hasIncome) {
-        amount = income.abs();
-        direction = "入";
-      } else if (hasExpense) {
-        amount = expense.abs().negate();
-        direction = "出";
+      // 保留单元格原始符号：支出列为负数表示退款/冲正，方向应反过来
+      if (income != null && income.signum() != 0) {
+        amount = income;
+        direction = income.signum() > 0 ? "入" : "出";
+      } else if (expense != null && expense.signum() != 0) {
+        amount = expense.negate();
+        direction = expense.signum() > 0 ? "出" : "入";
       }
       explicit = false;
     }
@@ -468,6 +518,10 @@ public final class ExcelStatementParser {
     tx.setAmount(amount.setScale(2, RoundingMode.HALF_UP));
     tx.setBalance(scale(amountOf(mergedCell(row, fields.get(F_BALANCE)))));
     tx.setDirection(direction);
+    if ("其他".equals(direction)) {
+      // 数据源明确标注不计收支（微信账单的「/」或「不计收支」）
+      tx.setRawDirection("其他");
+    }
     tx.setAmountSignExplicit(explicit);
     String cpName = textOf(mergedCell(row, fields.get(F_CP_NAME)));
     String cpAcc = textOf(mergedCell(row, fields.get(F_CP_ACCOUNT)));
@@ -492,13 +546,13 @@ public final class ExcelStatementParser {
           payerIsCounterparty ? fields.get(F_PAYER_ACCOUNT) : fields.get(F_PAYEE_ACCOUNT)));
       }
     }
-    tx.setCounterpartyName(cpName);
-    tx.setCounterpartyAccount(cpAcc);
-    tx.setSummary(textOf(mergedCell(row, fields.get(F_SUMMARY))));
-    tx.setPurpose(textOf(mergedCell(row, fields.get(F_PURPOSE))));
-    tx.setPostscript(textOf(mergedCell(row, fields.get(F_POSTSCRIPT))));
-    tx.setRemark(textOf(mergedCell(row, fields.get(F_REMARK))));
-    tx.setChannel(bizType.isEmpty() ? channelText : bizType);
+    tx.setCounterpartyName(blankToNull(cpName));
+    tx.setCounterpartyAccount(blankToNull(cpAcc));
+    tx.setSummary(blankToNull(textOf(mergedCell(row, fields.get(F_SUMMARY)))));
+    tx.setPurpose(blankToNull(textOf(mergedCell(row, fields.get(F_PURPOSE)))));
+    tx.setPostscript(blankToNull(textOf(mergedCell(row, fields.get(F_POSTSCRIPT)))));
+    tx.setRemark(blankToNull(textOf(mergedCell(row, fields.get(F_REMARK)))));
+    tx.setChannel(blankToNull(bizType.isEmpty() ? channelText : bizType));
     Integer seq = intOf(mergedCell(row, fields.get(F_SEQ)));
     // 「交易流水号」等超长编号不适合当展示序号（int 会溢出成负数），交给外层按行号生成
     if (seq != null && (seq <= 0 || seq > 10_000_000)) {
@@ -506,6 +560,29 @@ public final class ExcelStatementParser {
     }
     tx.setSeqNo(seq);
     return tx;
+  }
+
+  /**
+   * 微信支付账单：表头只有「微信昵称」没有账号，用昵称兜底账号；
+   * 「交易类型」是摘要口径（转账/商户消费…），「支付方式」才是渠道，二者需要重新映射。
+   */
+  private void applyWechatHeader(HeaderMatch header, Meta meta) {
+    if (meta.bankName == null || meta.bankName.isBlank()) {
+      meta.bankName = "微信支付";
+    }
+    if ((meta.accountNo == null || meta.accountNo.isBlank()) && meta.holder != null) {
+      meta.accountNo = meta.holder;
+    }
+    Integer txnTypeCol = header.fields.get(F_CHANNEL);
+    Integer payMethodCol = header.fields.get(F_PAY_METHOD);
+    if (txnTypeCol != null) {
+      header.fields.putIfAbsent(F_SUMMARY, txnTypeCol);
+    }
+    if (payMethodCol != null) {
+      header.fields.put(F_CHANNEL, payMethodCol);
+    } else {
+      header.fields.remove(F_CHANNEL);
+    }
   }
 
   /** 表头区（表头行以上）提取户名/账号/账期/银行 */
@@ -618,7 +695,7 @@ public final class ExcelStatementParser {
       return;
     }
     switch (key) {
-      case "holder" -> meta.holder = text;
+      case "holder" -> meta.holder = stripBrackets(text);
       case "account" -> {
         if (combined) {
           String[] parts = text.split("[\\s\\u00A0\\u3000]+", 2);
@@ -788,6 +865,23 @@ public final class ExcelStatementParser {
     return normalizeCellText(cell).trim();
   }
 
+  /** 单元格占位符「/」视为空，避免把微信账单的占位值写进明细 */
+  private static String blankToNull(String value) {
+    if (value == null) {
+      return null;
+    }
+    String trimmed = value.trim();
+    return trimmed.isEmpty() || "/".equals(trimmed) || "／".equals(trimmed) ? null : trimmed;
+  }
+
+  /** 微信账单的「微信昵称：[xxx]」去掉方括号 */
+  private static String stripBrackets(String value) {
+    if (value == null) {
+      return null;
+    }
+    return value.replaceAll("^[\\[【]|[\\]】]$", "").trim();
+  }
+
   private String normalizeCellText(Cell cell) {
     if (cell == null) {
       return "";
@@ -912,6 +1006,24 @@ public final class ExcelStatementParser {
     return dateTime == null ? null : dateTime.toLocalDate();
   }
 
+  /** 年 / 月 / 日 分列拼日期（建行老版对账单），任一列缺失或非法返回 null */
+  private LocalDate dateFromYmd(Row row, Map<String, Integer> fields) {
+    if (!fields.containsKey(F_YEAR) || !fields.containsKey(F_MONTH) || !fields.containsKey(F_DAY)) {
+      return null;
+    }
+    Integer year = intOf(mergedCell(row, fields.get(F_YEAR)));
+    Integer month = intOf(mergedCell(row, fields.get(F_MONTH)));
+    Integer day = intOf(mergedCell(row, fields.get(F_DAY)));
+    if (year == null || month == null || day == null) {
+      return null;
+    }
+    try {
+      return LocalDate.of(year, month, day);
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
   private static LocalDate dateOf(String text) {
     if (text == null) {
       return null;
@@ -993,7 +1105,9 @@ public final class ExcelStatementParser {
       return null;
     }
     String value = text.trim();
-    if (value.contains("其他")) {
+    // 微信账单：「收/支」列用「/」表示不计收支，另一些导出写「不计收支」或「中性交易」
+    if (value.contains("不计收支") || value.contains("中性") || value.contains("其他")
+      || "/".equals(value) || "／".equals(value) || "-".equals(value) || "—".equals(value)) {
       return "其他";
     }
     boolean in = value.contains("收") || value.contains("入") || value.contains("贷") || value.contains("存");

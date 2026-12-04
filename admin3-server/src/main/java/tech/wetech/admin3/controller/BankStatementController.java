@@ -226,7 +226,7 @@ public class BankStatementController {
   /**
    * 手动修改流水单基本信息（户名、账号、账期等）。
    */
-  @PutMapping("/{id}")
+  @PutMapping("/{id:[0-9]+}")
   @RequiresPermissions("bankStatement:upload")
   public ResponseEntity<BankStatement> update(@PathVariable Long id, @RequestBody @Valid StatementRequest request) {
     BankStatement statement = bankStatementRepository.findById(id)
@@ -242,7 +242,7 @@ public class BankStatementController {
   /**
    * 删除流水单：关联的交易明细（JPA 级联）、分享记录、网贷命中记录一并清理。
    */
-  @DeleteMapping("/{id}")
+  @DeleteMapping("/{id:[0-9]+}")
   @RequiresPermissions("bankStatement:upload")
   @Transactional
   public ResponseEntity<Void> delete(@PathVariable Long id) {
@@ -1094,7 +1094,7 @@ public class BankStatementController {
   /**
    * 流水单详情。
    */
-  @GetMapping("/{id}")
+  @GetMapping("/{id:[0-9]+}")
   @RequiresPermissions("bankStatement:view")
   public ResponseEntity<BankStatement> detail(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
@@ -1106,7 +1106,7 @@ public class BankStatementController {
   /**
    * 某流水单的交易明细分页。
    */
-  @GetMapping("/{id}/transactions")
+  @GetMapping("/{id:[0-9]+}/transactions")
   @RequiresPermissions("bankStatement:transaction:view")
   public ResponseEntity<Page<BankStatementTransaction>> transactions(
     @PathVariable Long id,
@@ -1164,7 +1164,7 @@ public class BankStatementController {
   /**
    * 导出某流水单的全部交易明细为 CSV。
    */
-  @GetMapping(value = "/{id}/transactions/export", produces = "text/csv;charset=UTF-8")
+  @GetMapping(value = "/{id:[0-9]+}/transactions/export", produces = "text/csv;charset=UTF-8")
   @RequiresPermissions("bankStatement:transaction:export")
   public ResponseEntity<byte[]> exportTransactions(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
@@ -1245,7 +1245,7 @@ public class BankStatementController {
   /**
    * 下载流水单对应的原始 PDF 文件。
    */
-  @GetMapping("/{id}/source-file")
+  @GetMapping("/{id:[0-9]+}/source-file")
   @RequiresPermissions("bankStatement:download")
   public ResponseEntity<Resource> downloadSourceFile(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
@@ -1297,7 +1297,7 @@ public class BankStatementController {
   /**
    * 某流水单当前已分享给哪些用户。
    */
-  @GetMapping("/{id}/shares")
+  @GetMapping("/{id:[0-9]+}/shares")
   @RequiresPermissions("bankStatement:share")
   public ResponseEntity<List<BankStatementShare>> shares(@PathVariable Long id) {
     BankStatement statement = bankStatementRepository.findById(id)
@@ -1312,7 +1312,7 @@ public class BankStatementController {
   public record ShareRequest(Long userId) {
   }
 
-  @PostMapping("/{id}/share")
+  @PostMapping("/{id:[0-9]+}/share")
   @RequiresPermissions("bankStatement:share")
   public ResponseEntity<?> shareToUser(@PathVariable Long id, @RequestBody ShareRequest request) {
     if (request.userId() == null) {
@@ -1344,7 +1344,7 @@ public class BankStatementController {
   /**
    * 取消分享：删除某用户对该流水单的共享。
    */
-  @DeleteMapping("/{id}/share/{granteeUserId}")
+  @DeleteMapping("/{id:[0-9]+}/share/{granteeUserId:[0-9]+}")
   @RequiresPermissions("bankStatement:share")
   public ResponseEntity<?> revokeShare(@PathVariable Long id, @PathVariable Long granteeUserId) {
     shareRepository.deleteByStatementIdAndGranteeUserId(id, granteeUserId);

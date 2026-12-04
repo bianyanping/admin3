@@ -5,6 +5,14 @@
       <h3 class="collapse-head" @click="toggleCard('summary')">
         {{ statement.bankName }} · {{ statement.accountHolder }}
         <RiskTags :tags="customerTags.tagsFor(statement.accountHolder)" />
+        <el-button
+          class="analysis-entry"
+          type="primary"
+          link
+          :icon="TrendCharts"
+          v-action:bankStatement:analysis
+          @click.stop="goAnalysis"
+        >收支分析</el-button>
       </h3>
       <div class="summary-grid collapse-body">
         <div><label>账号</label><span>{{ statement.accountNo }}</span></div>
@@ -140,9 +148,9 @@
 
 <script setup lang="ts">
 import {onMounted, reactive, ref, watch} from 'vue';
-import {useRoute} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import {ElMessage} from 'element-plus';
-import {ArrowLeft, Download, Search} from '@element-plus/icons-vue';
+import {ArrowLeft, Download, Search, TrendCharts} from '@element-plus/icons-vue';
 import {
   exportTransactions,
   getRiskAlerts,
@@ -160,8 +168,22 @@ import RiskAlertPanel from '../components/RiskAlertPanel.vue';
 import MoneyText from '../components/MoneyText.vue';
 
 const route = useRoute();
+const router = useRouter();
 const id = Number(route.params.id);
 const statement = ref<any>(null);
+
+/** 携带当前户名与账期跳转到收支分析，进入后自动选中该户名 */
+const goAnalysis = () => {
+  const holder = statement.value?.accountHolder;
+  if (!holder) {
+    ElMessage.warning('缺少户名信息');
+    return;
+  }
+  const query: Record<string, string> = {holder};
+  if (statement.value?.startDate) query.startDate = statement.value.startDate;
+  if (statement.value?.endDate) query.endDate = statement.value.endDate;
+  router.push({path: '/bank-statement-analysis', query});
+};
 // 顶部汇总卡片折叠：点击标题收展，状态按页面存本地
 const {isCardCollapsed, toggleCard} = useCardCollapse('PAGE_CARDS_COLLAPSED_bank-statement-transactions');
 const isMobile = useIsMobile();
@@ -310,6 +332,7 @@ const handleExport = () => {
 }
 .summary-card { flex: none; background: #f5f7fa; padding: 16px 20px; border-radius: 6px; margin-bottom: 16px; }
 .summary-card h3 { margin: 0 0 12px; }
+.analysis-entry { margin-left: 12px; vertical-align: baseline; }
 
 /* 收支明细区块标题：点击标题折叠列表 */
 /* 收支明细区块吃掉剩余高度：自身 + 内容区 + 表格容器三层 flex，表格只占容器剩余空间 */

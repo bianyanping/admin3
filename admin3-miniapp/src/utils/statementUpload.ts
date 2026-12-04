@@ -152,6 +152,39 @@ export async function uploadStatementWithPrompt(
 
 /** 统一展示导入结果：重复账期、校验提示、入库摘要 */
 export function showImportResult(result: StatementImportResult) {
+  if (result.documentType === 'CREDIT_REPORT') {
+    if (result.duplicated) {
+      Taro.showModal({
+        title: '无需重复上传',
+        content: '该文件已存在，未重复入库。',
+        confirmText: '查看列表'
+      }).then((res) => {
+        if (res.confirm) {
+          Taro.navigateTo({ url: '/pages/credit-reports/index' });
+        }
+      });
+      return;
+    }
+    const lines = [
+      `主体：${result.reportName || '--'}`,
+      `文件编号：${result.reportNo || '--'}`,
+      `明细：${result.reportItemCount ?? 0} 条`
+    ];
+    // 上传结果直接串联到报告明细；拿不到主键时退回报告列表
+    Taro.showModal({
+      title: '上传成功',
+      content: lines.join('\n'),
+      confirmText: '查看报告',
+      cancelText: '知道了'
+    }).then((res) => {
+      if (!res.confirm) return;
+      const url = result.reportId
+        ? `/pages/credit-report-detail/index?id=${result.reportId}`
+        : '/pages/credit-reports/index';
+      Taro.navigateTo({ url });
+    });
+    return;
+  }
   if (result.duplicated) {
     Taro.showModal({
       title: '无需重复上传',

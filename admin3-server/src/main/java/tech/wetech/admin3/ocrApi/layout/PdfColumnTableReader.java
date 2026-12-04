@@ -230,22 +230,25 @@ public final class PdfColumnTableReader {
         if (positions == null || positions.isEmpty() || index < 0 || index >= pages.size()) {
           return;
         }
-        // 水印等装饰文字字号明显大于表格文字，直接丢弃，避免混入单元格
-        for (TextPosition tp : positions) {
-          if (tp.getFontSizeInPt() > maxFontSize) {
-            return;
-          }
-        }
         PageData page = pages.get(index);
         StringBuilder sb = new StringBuilder();
         List<Glyph> glyphs = new ArrayList<>();
         float x0 = Float.MAX_VALUE;
         float x1 = -Float.MAX_VALUE;
         float y = positions.get(0).getYDirAdj();
+        // 水印等装饰文字字号明显大于表格文字：只剔除该字形，保留同一文本段里的正常字符。
+        // 水印常与金额/日期重叠，PDFBox 会把两者并进同一个文本段（如「+131.00」变成
+        // 「+131.0E0」，E 为 20pt 水印），若整段丢弃会直接丢失金额，导致该行被跳过。
         for (TextPosition tp : positions) {
+          if (tp.getFontSizeInPt() > maxFontSize) {
+            continue;
+          }
           String unicode = tp.getUnicode();
           if (unicode == null || unicode.isEmpty()) {
             continue;
+          }
+          if (glyphs.isEmpty()) {
+            y = tp.getYDirAdj();
           }
           glyphs.add(new Glyph(unicode, tp.getXDirAdj() + tp.getWidthDirAdj() / 2f, tp.getYDirAdj()));
           sb.append(unicode);

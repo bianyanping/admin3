@@ -101,21 +101,18 @@
 
 ### 2.8 小程序上传通道
 
-小程序的 `callContainer` 存在单次 15 秒超时、JSON 文本约 100KiB、二进制约 20MiB 的限制，因此后端提供多种上传方式：
+小程序不再使用云托管（`callContainer` / 云环境），统一走基于域名的 HTTP 直连：
 
-- 二进制直传，立即返回 `taskId`，客户端轮询导入任务；
-- 分片上传，客户端把文件切片后逐片上传，合并后提交解析任务；
-- 云存储中转，客户端先上传到微信云存储，再把临时直链交给服务端下载解析；
-- 客户端根据失败原因自动切换银行选择、密码输入或备用通道。
+- 请求与上传共用同一个可配置 base URL：正式构建为已备案 HTTPS 域名，本地调试为 `http://127.0.0.1:80`；
+- 上传走普通 multipart 接口 `POST /bank-statements/import`，服务端解析后直接返回结果；
+- 客户端根据失败原因自动切换银行选择、密码输入后重传；
+- 后端保留的 `import-binary` / `import-chunk` / `import-url` 异步通道仅为兼容历史客户端，小程序端已不再调用。
 
 ### 2.9 页面与接口对照
 
 | 功能 | Web 页面 | 小程序页面 | 主要接口 |
 | --- | --- | --- | --- |
 | 上传流水 | 收支账单 → 上传账单 | 首页 / 账单 → 上传 | `POST /bank-statements/import` |
-| 异步导入 | — | 上传任务进度 | `POST /bank-statements/import-binary`、`GET /bank-statements/import-tasks/{taskId}` |
-| 分片上传 | — | 大文件上传 | `/bank-statements/import-chunk/*` |
-| 云存储中转 | — | 备用上传通道 | `POST /bank-statements/import-url` |
 | 导入模板 | 收支账单 → 下载导入模板 | — | `GET /bank-statements/import-template` |
 | 下载原文件 | 收支账单 → 下载原文件 | — | `GET /bank-statements/{id}/source-file` |
 | 信用报告上传 | 个人标记库 → 征信报告 | 仅查看 | `POST /credit-reports` |

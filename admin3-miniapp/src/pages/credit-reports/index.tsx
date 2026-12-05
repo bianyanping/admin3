@@ -11,7 +11,7 @@ const PAGE_SIZE = 10;
 
 /** 报告类型：企业 / 个人，与 Web 端展示一致 */
 const reportTypeLabel = (type?: string | null): string =>
-  (type || '').toUpperCase() === 'CORP' ? '企业信用报告' : '个人信用报告';
+  (type || '').toUpperCase() === 'CORP' ? '企业综合信息' : '个人综合信息';
 
 /** 报告时间/AI 返回可能是 ISO 或「yyyy-MM-dd HH:mm:ss」，统一展示到分钟 */
 const formatTime = (value?: string | null): string => {
@@ -116,7 +116,7 @@ const CreditReportsPage: React.FC = () => {
       </View>
 
       <View className={styles.summary}>
-        <Text className={styles.summaryText}>共 {total} 份信用报告</Text>
+        <Text className={styles.summaryText}>共 {total} 份综合信息</Text>
       </View>
 
       <View className={styles.list}>
@@ -164,7 +164,7 @@ const CreditReportsPage: React.FC = () => {
 
       {!loading && list.length === 0 ? (
         <EmptyState
-          text={permissionDenied ? '暂无查看权限' : '暂无信用报告，上传报告后这里会自动展示'}
+          text={permissionDenied ? '暂无查看权限' : '暂无综合信息，上传报告后这里会自动展示'}
         />
       ) : null}
       {loading ? <Text className={styles.loadingText}>加载中...</Text> : null}

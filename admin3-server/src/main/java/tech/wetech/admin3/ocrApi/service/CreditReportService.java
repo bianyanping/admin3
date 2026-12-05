@@ -96,7 +96,7 @@ public class CreditReportService {
   public CreditReport importReport(CreditReport report) {
     if (report.getReportNo() == null || report.getReportNo().isBlank()) {
       throw new BusinessException(CommonResultStatus.FAIL,
-        "未能识别报告编号，请确认文件为标准个人或企业信用报告");
+        "未能识别报告编号，请确认文件为标准个人或企业报告");
     }
     Optional<CreditReport> existing = creditReportRepository.findByReportNo(report.getReportNo());
     if (existing.isPresent()) {
@@ -134,7 +134,7 @@ public class CreditReportService {
   @Transactional
   public void deleteReport(Long id) {
     CreditReport report = creditReportRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "征信报告不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "综合信息不存在"));
     creditReportRepository.delete(report);
   }
 

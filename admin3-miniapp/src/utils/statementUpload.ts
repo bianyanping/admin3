@@ -119,7 +119,14 @@ export async function uploadStatementWithPrompt(
   let password: string | undefined;
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
-      return await uploadStatementPdf(file.path, file.name, bankCode, password, options.onProgress);
+      return await uploadStatementPdf(
+        file.path,
+        file.name,
+        bankCode,
+        password,
+        options.onProgress,
+        file.size
+      );
     } catch (err) {
       const message = (err as Error)?.message || '';
       // 诊断日志：真机上用来确认异常类型与分支走向（是否为 PdfPasswordError、消息是否含密码关键字）

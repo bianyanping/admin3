@@ -413,7 +413,7 @@ const MinePage: React.FC = () => {
       <View className={styles.menuCard}>
         {canViewCreditReports ? (
           <View className={styles.menuItem} onClick={handleCreditReports}>
-            <Text className={styles.menuText}>信用报告</Text>
+            <Text className={styles.menuText}>综合信息</Text>
             <Text className={styles.menuArrow}>›</Text>
           </View>
         ) : null}

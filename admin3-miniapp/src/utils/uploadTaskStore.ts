@@ -7,7 +7,7 @@ import type { UploadProgress, UploadStage } from '@/services/api';
 export interface UploadTaskState {
   /** 是否有进行中的上传/解析任务 */
   active: boolean;
-  /** 当前阶段：读取文件 / 分片上传 / 轮询解析 */
+  /** 当前阶段：读取文件 / 单次上传 / 分片上传 / 轮询解析 */
   stage?: UploadStage;
   /** 直接展示的一句话，例如「正在上传第 3/21 片」「解析中，已等待 42 秒」 */
   text: string;

@@ -24,7 +24,10 @@ server:
     context-path: /
   port: 443
   ssl:
-    key-store: classpath:yhzdls.site.pfx
+    # 证书是外部资产（*.pfx 已在 .gitignore 中，不随仓库/镜像分发）。默认从 classpath 取；
+    # 部署时可用 SSL_KEY_STORE 指向服务器上的证书绝对路径，例如 file:/opt/admin3/yhzdls.site.pfx，
+    # 这样更换证书不必重新打包 jar。
+    key-store: ${SSL_KEY_STORE:classpath:yhzdls.site.pfx}
     key-store-type: PKCS12
     key-store-password: ${SSL_KEY_STORE_PASSWORD:}
     enabled-protocols: TLSv1.3,TLSv1.2

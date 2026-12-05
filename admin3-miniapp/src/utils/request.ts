@@ -1,14 +1,5 @@
 import Taro from '@tarojs/taro';
-import { TOKEN_KEY, USE_ANY_SERVICE, canUseAnyService, resolveApiBase } from '@/config';
-import {
-  callContainer,
-  describeChannelError,
-  initAnyService,
-  isAnyServiceBroken,
-  isChannelUnavailable,
-  markAnyServiceBroken
-} from './cloudContainer';
-
+import { TOKEN_KEY, resolveApiBase } from '@/config';
 
 export const getToken = (): string => {
   try {
@@ -57,7 +48,7 @@ export const redirectToLogin = () => {
   Taro.reLaunch({ url: '/pages/login/index' }).then(reset, reset);
 };
 
-/** 统一处理响应：两种通道（callContainer / Taro.request）返回结构一致，错误语义也保持一致 */
+/** 统一处理响应：401 清理会话并回登录页，其余错误抛出可读 message */
 function handleResponse<T>(statusCode: number, payload: any, token: string): T {
   if (statusCode === 401) {
     const message = payload?.message;
@@ -70,7 +61,7 @@ function handleResponse<T>(statusCode: number, payload: any, token: string): T {
   }
   if (statusCode >= 400) {
     const message = payload?.message;
-    // 带上状态码：轮询接口据此把 404（任务丢失/已清理）与普通网络抖动区分开
+    // 带上状态码：调用方据此区分 403/404 等业务语义与普通网络抖动
     const error = new Error(message || `请求失败（${statusCode}）`) as Error & { statusCode?: number };
     error.statusCode = statusCode;
     throw error;
@@ -78,7 +69,12 @@ function handleResponse<T>(statusCode: number, payload: any, token: string): T {
   return payload as T;
 }
 
-/** 带会话 token 的后端请求封装，错误统一抛出 message */
+/**
+ * 带会话 token 的后端请求封装，错误统一抛出 message。
+ *
+ * 小程序端走 wx.request、H5 走 fetch（均由 Taro.request 适配），
+ * 目标地址统一取自 {@link resolveApiBase}（远程域名或本地调试地址）。
+ */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const token = getToken();
   const method = options.method || 'GET';
@@ -92,24 +88,6 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         return acc;
       }, {})
     : undefined;
-
-  // 云通道优先：仅当 callContainer 出现“未到达后端”的错误才回退直连
-  if (USE_ANY_SERVICE && canUseAnyService() && !isAnyServiceBroken() && initAnyService()) {
-    try {
-      const result = await callContainer(path, method, data, token);
-      return handleResponse<T>(result.statusCode, result.data, token);
-    } catch (err) {
-      // 只有“请求根本没到达后端”的错误才回退，避免后端已处理时重复写入
-      if (!isChannelUnavailable(err)) {
-        throw err;
-      }
-      // 标记通道不可用：本次运行后续请求直接走 https，不再每次都先失败一遍
-      markAnyServiceBroken();
-      console.warn(
-        `[AnyService] 云通道失败原因：${describeChannelError(err)}；本请求已回退到 ${base}${path}`
-      );
-    }
-  }
 
   const response = await Taro.request({
     url: `${base}${path}`,

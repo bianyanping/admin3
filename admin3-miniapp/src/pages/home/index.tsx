@@ -211,7 +211,7 @@ const HomePage: React.FC = () => {
       <View className={styles.header}>
         <Text className={styles.headerTitle}>上传账单</Text>
         <Text className={styles.headerSub}>
-          从微信聊天记录选择账单，自动识别银行与账期并入库
+          本工具仅提供账单解析、收支统计、标签管理辅助功能，重视个人信息保护，落实用户数据隔离，数据仅限本人查看使用。
         </Text>
       </View>
 

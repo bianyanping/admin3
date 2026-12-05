@@ -83,7 +83,7 @@ public class RiskReportExportService {
       writeMetrics(workbook, header, moneyStyle, "异常与关联", pick(response.groups(), "A", "L"));
       writeMetrics(workbook, header, moneyStyle, "现金流与额度", pick(response.groups(), "C"));
       writeMetrics(workbook, header, moneyStyle, "数据质量", pick(response.groups(), "Q"));
-      writeMetrics(workbook, header, moneyStyle, "征信摘要", pick(response.groups(), "X"));
+      writeMetrics(workbook, header, moneyStyle, "综合信息摘要", pick(response.groups(), "X"));
       for (Sheet sheet : workbook) {
         for (int i = 0; i < 6; i++) {
           sheet.setColumnWidth(i, 22 * 256);
@@ -93,7 +93,7 @@ public class RiskReportExportService {
       content = out.toByteArray();
     }
 
-    String fileName = "风险报告_" + safeName(response.accountHolder()) + "_"
+    String fileName = "指标统计_" + safeName(response.accountHolder()) + "_"
       + response.periodStart() + "_" + response.periodEnd() + "_"
       + LocalDateTime.now().format(FILE_TIME) + ".xlsx";
     RiskReport report = new RiskReport();
@@ -121,14 +121,14 @@ public class RiskReportExportService {
     try (PDDocument doc = new PDDocument();
          ByteArrayOutputStream out = new ByteArrayOutputStream();
          FontResource fontResource = loadCjkFont(doc)) {
-      doc.getDocumentInformation().setTitle("风险指标报告");
+      doc.getDocumentInformation().setTitle("指标统计报告");
       doc.getDocumentInformation().setAuthor(username == null ? "admin3" : username);
       new PdfReportWriter(doc, fontResource.font(), response.accountHolder()).write(response);
       doc.save(out);
       content = out.toByteArray();
     }
 
-    String fileName = safeName(response.accountHolder()) + ".pdf";
+    String fileName = "指标统计_" + safeName(response.accountHolder()) + ".pdf";
     RiskReport report = new RiskReport();
     report.setOrgId(orgId);
     report.setHolderNorm(response.holderNorm());
@@ -281,9 +281,9 @@ public class RiskReportExportService {
 
     private void write(RiskMetricsResponse response) throws IOException {
       startPage();
-      writeText(MARGIN, y - 18, 20, "风险指标报告", DARK);
+      writeText(MARGIN, y - 18, 20, "指标统计报告", DARK);
       y -= 28;
-      writeText(MARGIN, y - 8, 8.5f, "银行流水单分析 · 与风险指标面板同源", GRAY);
+      writeText(MARGIN, y - 8, 8.5f, "收支分析 · 与指标统计面板同源", GRAY);
       y -= 22;
 
       int total = 0;
@@ -479,7 +479,7 @@ public class RiskReportExportService {
       cs = new PDPageContentStream(doc, page);
       y = PDRectangle.A4.getHeight() - MARGIN;
       if (pageNo > 1) {
-        writeText(MARGIN, y - 9, 8, "风险指标报告 · " + holder, GRAY);
+        writeText(MARGIN, y - 9, 8, "指标统计报告 · " + holder, GRAY);
         y -= 22;
       }
     }
@@ -493,7 +493,7 @@ public class RiskReportExportService {
       for (int i = 1; i <= pages; i++) {
         try (PDPageContentStream footer = new PDPageContentStream(doc, doc.getPage(i - 1),
           PDPageContentStream.AppendMode.APPEND, true, true)) {
-          String text = "风险指标报告 · 第 " + i + " 页 / 共 " + pages + " 页";
+          String text = "指标统计报告 · 第 " + i + " 页 / 共 " + pages + " 页";
           float size = 8f;
           footer.beginText();
           footer.setFont(font, size);

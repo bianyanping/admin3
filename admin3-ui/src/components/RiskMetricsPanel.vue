@@ -1,7 +1,7 @@
 <template>
   <div class="card risk-metrics-panel" :class="{'is-collapsed': isCardCollapsed('panel')}">
     <div class="card-head">
-      <span class="card-title collapse-head" @click="toggleCard('panel')">风险指标</span>
+      <span class="card-title collapse-head" @click="toggleCard('panel')">指标统计</span>
       <span class="card-sub">
         <template v-if="metrics">
           {{ metrics.accountHolder }} · {{ metrics.periodStart }} ~ {{ metrics.periodEnd }}
@@ -39,7 +39,7 @@
       >导出 PDF</el-button>
       <el-button v-if="canManage" size="small" @click="openRelated">关联方</el-button>
       <el-button size="small" @click="openCategory">对手分类</el-button>
-      <el-button size="small" @click="openCredit">征信报告</el-button>
+      <el-button size="small" @click="openCredit">综合信息</el-button>
     </div>
 
     <div v-if="metrics" class="rm-meta">
@@ -58,7 +58,7 @@
     />
 
     <div v-if="error" class="rm-error">
-      <span>风险指标加载失败：{{ error }}</span>
+      <span>指标统计加载失败：{{ error }}</span>
       <el-button text type="primary" size="small" @click="load">重试</el-button>
     </div>
 
@@ -239,8 +239,8 @@
       />
     </el-drawer>
 
-    <!-- 征信报告 -->
-    <el-drawer v-model="creditVisible" title="征信报告" size="900px" append-to-body>
+    <!-- 综合信息 -->
+    <el-drawer v-model="creditVisible" title="综合信息" size="900px" append-to-body>
       <div class="rm-inline-form" v-if="canManage">
         <input ref="creditFileInput" type="file" accept="application/pdf" class="rm-file" @change="onCreditFile" />
         <el-input v-model="creditPassword" size="small" placeholder="PDF 密码（可选）" style="width: 180px" />
@@ -250,7 +250,7 @@
         <div>
           主体：<b>{{ creditSummary.name || '--' }}</b>
           <el-tag size="small" effect="plain" class="rm-group-count">
-            {{ creditSummary.reportType === 'CORP' ? '企业信用报告' : '个人信用报告' }}
+            {{ creditSummary.reportType === 'CORP' ? '企业综合信息' : '个人综合信息' }}
           </el-tag>
         </div>
         <template v-if="creditSummary.reportType === 'CORP'">
@@ -268,11 +268,11 @@
           <div>查询次数：近 1 月 {{ creditSummary.query1m ?? 0 }} / 3 月 {{ creditSummary.query3m ?? 0 }} / 6 月 {{ creditSummary.query6m ?? 0 }}</div>
         </template>
       </div>
-      <div v-else class="rm-drawer-tip">该户名暂无征信报告，上传后 X02–X05 指标即可用。</div>
+      <div v-else class="rm-drawer-tip">该户名暂无综合信息，上传后 X02–X05 指标即可用。</div>
       <el-table :data="creditRows" size="small" max-height="420" @row-click="showCreditDetail">
         <el-table-column label="类型" width="120">
           <template #default="{ row }">
-            {{ row.reportType === 'CORP' ? '企业信用报告' : '个人信用报告' }}
+            {{ row.reportType === 'CORP' ? '企业综合信息' : '个人综合信息' }}
           </template>
         </el-table-column>
         <el-table-column prop="reportNo" label="报告编号" min-width="170" show-overflow-tooltip />
@@ -282,7 +282,7 @@
         <el-table-column prop="creditCardCount" label="信用卡" width="80" align="right" />
         <el-table-column prop="createUser" label="上传人" width="100" />
       </el-table>
-      <el-dialog v-model="creditDetailVisible" title="征信明细" width="1100px" append-to-body>
+      <el-dialog v-model="creditDetailVisible" title="综合信息明细" width="1100px" append-to-body>
         <el-table :data="creditDetailItems" size="small" max-height="500">
           <el-table-column prop="itemType" label="类型" width="120" />
           <el-table-column prop="orgName" label="机构" min-width="180" show-overflow-tooltip />
@@ -420,7 +420,7 @@ const onExport = async () => {
   exporting.value = true;
   try {
     const response = await exportRiskReport(query());
-    saveBlob(response, `风险报告_${props.holder}.xlsx`);
+    saveBlob(response, `指标统计_${props.holder}.xlsx`);
   } catch (e: any) {
     ElMessage.error(await readBlobErrorMessage(e) || '导出失败');
   } finally {
@@ -433,7 +433,7 @@ const onExportPdf = async () => {
   exportingPdf.value = true;
   try {
     const response = await exportRiskReportPdf(query());
-    saveBlob(response, `${props.holder}.pdf`);
+    saveBlob(response, `指标统计_${props.holder}.pdf`);
   } catch (e: any) {
     ElMessage.error(await readBlobErrorMessage(e) || '导出 PDF 失败');
   } finally {
@@ -639,7 +639,7 @@ const loadCredit = async () => {
     const summaryRes: any = await getCreditSummary(props.holder);
     creditSummary.value = (summaryRes?.data || null) as CreditReportSummary | null;
   } catch (e: any) {
-    ElMessage.error(e?.message || '征信加载失败');
+    ElMessage.error(e?.message || '综合信息加载失败');
   }
 };
 
@@ -666,7 +666,7 @@ const uploadCredit = async () => {
       ElMessage.warning(result.message || '报告已存在');
     } else {
       const typeLabel = result?.reportType === 'CORP' ? '企业' : '个人';
-      ElMessage.success(`${typeLabel}信用报告已解析入库：${result?.name || ''}，明细 ${result?.itemCount ?? 0} 条`);
+      ElMessage.success(`${typeLabel}报告已解析入库：${result?.name || ''}，明细 ${result?.itemCount ?? 0} 条`);
     }
     creditFile.value = null;
     if (creditFileInput.value) {

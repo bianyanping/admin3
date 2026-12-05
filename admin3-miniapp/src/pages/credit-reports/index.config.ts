@@ -1,5 +1,5 @@
 export default definePageConfig({
-  navigationBarTitleText: '信用报告',
+  navigationBarTitleText: '综合信息',
   navigationBarBackgroundColor: '#165dff',
   navigationBarTextStyle: 'white',
   backgroundTextStyle: 'light',

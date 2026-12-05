@@ -1,12 +1,6 @@
 import Taro from '@tarojs/taro';
-import { callFunction } from './cloud';
 import { clearToken, getToken, redirectToLogin, request, setToken } from '@/utils/request';
-import { canUseAnyService, resolveApiBase, USE_ANY_SERVICE } from '@/config';
-import {
-  callContainer,
-  callContainerBinary,
-  describeChannelError
-} from '@/utils/cloudContainer';
+import { resolveApiBase } from '@/config';
 import type {
   AccountHolderOption,
   CashWithdrawalAnalysis,
@@ -41,6 +35,12 @@ import type {
  */
 
 const isWeapp = process.env.TARO_ENV === 'weapp';
+
+/** 非微信端（H5 预览）加载 src/data 下的本地 mock，不访问后端 */
+async function loadMock<T>(name: string, data?: Record<string, any>): Promise<T> {
+  const module = await import(`../data/${name}`);
+  return module.default(data) as T;
+}
 
 /** 微信尚未绑定后台账号 */
 export type NeedBindError = Error & {
@@ -488,7 +488,7 @@ const toProfile = (raw: RawMiniUser): UserProfile => ({
 /** 微信登录：已绑定返回用户信息，未绑定抛 NeedBindError */
 export async function login(): Promise<{ user: UserProfile }> {
   if (!isWeapp) {
-    return callFunction<{ user: UserProfile }>('login');
+    return loadMock<{ user: UserProfile }>('login');
   }
   const { code } = await Taro.login();
   const result = await request<RawLoginResult>('/api/miniapp/login', {
@@ -508,7 +508,7 @@ export async function bindAccount(
   password: string
 ): Promise<{ user: UserProfile }> {
   if (!isWeapp) {
-    return callFunction<{ user: UserProfile }>('login');
+    return loadMock<{ user: UserProfile }>('login');
   }
   const { code } = await Taro.login();
   const result = await request<RawLoginResult>('/api/miniapp/bind', {
@@ -540,7 +540,7 @@ export function resolveAvatarUrl(value?: string | null): string {
 }
 
 /**
- * 读取本地文件为 ArrayBuffer（云通道二进制上传用）。
+ * 读取本地文件为 ArrayBuffer（头像分片上传用）。
  *
  * <p>显式指定 base64 编码读取：不传 encoding 时不同运行环境的返回类型不一致
  * （ArrayBuffer 或字符串），直接判断 instanceof ArrayBuffer 会把正常返回误判成失败。
@@ -583,7 +583,7 @@ const pickUploadedUrl = (payload: any): string => {
   return url;
 };
 
-/** 头像分片大小：64KB 原文 base64 后约 87KB，低于云通道 JSON 请求体 100KiB 上限 */
+/** 头像分片大小：64KB 原文 base64 后约 87KB，单片请求体保持较小，弱网下更稳定 */
 const AVATAR_CHUNK_BYTES = 64 * 1024;
 
 /** 根据文件名推断图片 MIME，便于后端按图片类型落库 */
@@ -606,9 +606,8 @@ const guessImageContentType = (fileName: string): string => {
 /**
  * 头像分片上传（JSON + base64）。
  *
- * <p>云通道对 ArrayBuffer 请求体不稳定（-606001 等系统错误），统一改成 64KB 原文一片、
- * base64 后放进 JSON，逐片调用后端；初始化/分片/合并都走 {@link request}，
- * 云通道不可用时由 request 自动回退到 https 直连，无需再单独实现 multipart 兜底。
+ * <p>把图片切成 64KB 原文一片、base64 后放进 JSON 逐片上传；
+ * 初始化/分片/合并都走 {@link request}（域名 HTTP 接口）。
  */
 const uploadAvatarByChunks = async (filePath: string, fileName: string): Promise<string> => {
   const buffer = await readFileAsArrayBuffer(filePath);
@@ -685,7 +684,7 @@ export async function changePassword(oldPassword: string, newPassword: string): 
 
 export async function getDashboard(days: number): Promise<DashboardStats> {
   if (!isWeapp) {
-    return callFunction<DashboardStats>('getDashboard', { days });
+    return loadMock<DashboardStats>('getDashboard', { days });
   }
   const raw = await request<RawDashboard>('/bank-statements/dashboard', {
     data: { days }
@@ -727,7 +726,7 @@ export async function getStatements(
   query: StatementQuery = {}
 ): Promise<PageResult<Statement>> {
   if (!isWeapp) {
-    return callFunction<PageResult<Statement>>('getStatements', query);
+    return loadMock<PageResult<Statement>>('getStatements', query);
   }
   const raw = await request<PageResponse<RawStatement>>('/bank-statements', {
     data: {
@@ -745,7 +744,7 @@ export async function getStatements(
 
 export async function getStatementDetail(id: string): Promise<Statement> {
   if (!isWeapp) {
-    return callFunction<Statement>('getStatementDetail', { id });
+    return loadMock<Statement>('getStatementDetail', { id });
   }
   const raw = await request<RawStatement>(`/bank-statements/${id}`);
   return toStatement(raw);
@@ -764,7 +763,7 @@ export async function getTransactions(
   query: TransactionQuery
 ): Promise<PageResult<Transaction>> {
   if (!isWeapp) {
-    return callFunction<PageResult<Transaction>>('getTransactions', query);
+    return loadMock<PageResult<Transaction>>('getTransactions', query);
   }
   const raw = await request<PageResponse<RawTransaction>>(
     `/bank-statements/${query.statementId}/transactions`,
@@ -976,7 +975,7 @@ const toOverview = (raw: RawBalanceOverview | null) => {
 /** 流水单分析：可选户名列表（含账户数、流水单数） */
 export async function getAccountHolders(): Promise<AccountHolderOption[]> {
   if (!isWeapp) {
-    return callFunction<AccountHolderOption[]>('getAccountHolders');
+    return loadMock<AccountHolderOption[]>('getAccountHolders');
   }
   const raw = await request<RawHolderOption[]>('/bank-statements/account-holders');
   return (raw || []).map((item) => ({
@@ -989,7 +988,7 @@ export async function getAccountHolders(): Promise<AccountHolderOption[]> {
 /** 流水单分析：按户名汇总所有账户总入账/总出款，以及逐月收支 */
 export async function getHolderAnalysis(accountHolder: string): Promise<HolderAnalysis> {
   if (!isWeapp) {
-    return callFunction<HolderAnalysis>('getHolderAnalysis', { accountHolder });
+    return loadMock<HolderAnalysis>('getHolderAnalysis', { accountHolder });
   }
   const raw = await request<RawHolderAnalysis>('/bank-statements/analysis', {
     data: { accountHolder }
@@ -1031,7 +1030,7 @@ export async function getHolderAnalysis(accountHolder: string): Promise<HolderAn
 /** 风控指标（与 Web 同源）：按户名返回 R/B/D/A/L/C/Q/X 维度指标 */
 export async function getRiskMetrics(accountHolder: string): Promise<RiskMetricsResponse | null> {
   if (!isWeapp) {
-    return callFunction<RiskMetricsResponse | null>('getRiskMetrics', { accountHolder });
+    return loadMock<RiskMetricsResponse | null>('getRiskMetrics', { accountHolder });
   }
   return request<RiskMetricsResponse>('/bank-statements/metrics', {
     data: { accountHolder }
@@ -1069,7 +1068,7 @@ export async function getCreditReports(params: {
 /** 征信报告详情：概要 + 账户/查询明细（类型、机构、金额、余额、状态等） */
 export async function getCreditReportDetail(id: number): Promise<CreditReportDetail> {
   if (!isWeapp) {
-    throw new Error('请在微信中查看征信报告');
+    throw new Error('请在微信中查看综合信息');
   }
   return request<CreditReportDetail>(`/credit-reports/${id}`);
 }
@@ -1172,7 +1171,7 @@ export async function exportRiskMetricsPdf(accountHolder: string): Promise<strin
   size?: number
 ): Promise<CounterpartyAnalysis> {
   if (!isWeapp) {
-    return callFunction<CounterpartyAnalysis>('getCounterpartyAnalysis', { accountHolder });
+    return loadMock<CounterpartyAnalysis>('getCounterpartyAnalysis', { accountHolder });
   }
   const raw = await request<RawCounterpartyAnalysis>('/bank-statements/counterparties', {
     data: { accountHolder, page, size }
@@ -1469,21 +1468,19 @@ export async function getFrequentExpenses(params: {
   };
 }
 
-/** 云通道二进制直传的大小上限（仅小文件尝试，失败立即切分片 JSON） */
-const MAX_CLOUD_UPLOAD_BYTES = 20 * 1024 * 1024;
-/** 分片原始字节数：64KB base64 后约 87KB，低于 callContainer JSON 100KiB 文本上限 */
+/** 小文件走 multipart 单次上传；超过该阈值改走分片上传（大文件、弱网更稳） */
+const DIRECT_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
+/** 分片原始字节数：64KB base64 后约 87KB，单片请求体较小，弱网下更稳 */
 const CHUNK_RAW_BYTES = 64 * 1024;
-/** 只有不超过该大小的文件才先试一次二进制直传（体验版 SDK 可能在发请求前拒绝 ArrayBuffer） */
-const SINGLE_BINARY_MAX_BYTES = 512 * 1024;
+/** 分片上传整体超时 */
+const UPLOAD_TOTAL_TIMEOUT_MS = 10 * 60 * 1000;
 /** 异步导入最长轮询时长 */
 const IMPORT_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 /** 轮询间隔退避上限：1s → 2s → 3s … 最多 8s，减少无谓请求 */
 const IMPORT_POLL_MAX_INTERVAL_MS = 8000;
-/** 分片上传整体超时（单片另有 20 秒 callContainer 超时兜底） */
-const UPLOAD_TOTAL_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** 上传阶段，用于界面进度与 Console 定位 */
-export type UploadStage = 'prepare' | 'init' | 'chunk' | 'complete' | 'poll';
+export type UploadStage = 'prepare' | 'upload' | 'chunk' | 'poll';
 
 export interface UploadProgress {
   stage: UploadStage;
@@ -1498,7 +1495,7 @@ export interface UploadProgress {
 
 export type UploadProgressHandler = (progress: UploadProgress) => void;
 
-/** 从错误上取 HTTP 状态码（request 统一附加），用于区分 404 任务丢失等情况 */
+/** 从错误上取 HTTP 状态码（request 统一附加） */
 const statusOf = (err: unknown): number | undefined =>
   (err as { statusCode?: number })?.statusCode;
 
@@ -1507,7 +1504,7 @@ const delay = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-/** 读取本地文件为 ArrayBuffer（callContainer 二进制上传用） */
+/** 读取本地文件为 ArrayBuffer（分片上传用） */
 const readFileBuffer = (filePath: string): Promise<ArrayBuffer> =>
   new Promise((resolve, reject) => {
     Taro.getFileSystemManager().readFile({
@@ -1520,56 +1517,30 @@ const readFileBuffer = (filePath: string): Promise<ArrayBuffer> =>
 /**
  * 上传流水文件（PDF / 图片 / Excel）并解析入库。
  *
- * <p>上传链路（按顺序尝试，任一成功即返回）：
+ * <p>全部走基于域名的普通 HTTP 接口，目标地址由 {@link resolveApiBase} 决定
+ * （远程为已备案域名，本地调试为 http://127.0.0.1:80）：
  * <ol>
- *   <li><b>云通道二进制</b>：callContainer 的 ArrayBuffer 请求（上限 20MiB；JSON 文本仅 100KiB，
- *       不能走 base64）。单次调用超时上限 15 秒，所以后端收文件后立即返回 taskId，再轮询结果；</li>
- *   <li><b>云存储中转</b>：先把文件上传到微信云存储，把临时 https 直链交给后端下载并解析，
- *       绕开真机对二进制请求体/15 秒超时的限制（体验版可用）；</li>
- *   <li><b>直连兜底</b>：Taro.uploadFile multipart，仅公网 HTTPS 域名可用（体验版不可用）。</li>
+ *   <li>≤2MB：`POST /bank-statements/import` multipart 单次上传，服务端同步返回结果；</li>
+ *   <li>&gt;2MB：`/bank-statements/import-chunk/*` 分片上传，合并后轮询解析任务取结果。</li>
  * </ol>
- *
- * <p>失败提示会带上阶段与各链路原因，便于区分是读取、上传还是解析失败。
+ * 加密 PDF 需要密码时由上层弹密码层后带密码重传。
  */
 export async function uploadStatementPdf(
   filePath: string,
   fileName: string,
   bankCode?: string,
   password?: string,
-  onProgress?: UploadProgressHandler
+  onProgress?: UploadProgressHandler,
+  fileSize?: number
 ): Promise<StatementImportResult> {
   const token = getToken();
-  const reasons: string[] = [];
-  onProgress?.({ stage: 'prepare', text: '正在读取文件' });
-  if (USE_ANY_SERVICE && canUseAnyService()) {
-    try {
-      return await uploadViaCloud(filePath, fileName, bankCode, password, token, onProgress);
-    } catch (err) {
-      if (isFinalUploadError(err)) throw err;
-      reasons.push(`云通道上传：${errorText(err)}`);
-      console.warn(`[Upload] 云通道上传失败：${errorText(err)}；尝试云存储中转`);
-    }
-    try {
-      return await uploadViaCloudStorage(filePath, fileName, bankCode, password, onProgress);
-    } catch (err) {
-      if (isFinalUploadError(err)) throw err;
-      reasons.push(`云存储中转：${errorText(err)}`);
-      console.warn(`[Upload] 云存储中转失败：${errorText(err)}；尝试直连上传`);
-    }
+  if ((fileSize || 0) > DIRECT_UPLOAD_MAX_BYTES) {
+    return uploadViaChunks(filePath, fileName, bankCode, password, onProgress);
   }
-  try {
-    return await uploadDirect(filePath, fileName, bankCode, password, token);
-  } catch (err) {
-    if (isFinalUploadError(err)) throw err;
-    reasons.push(`直连上传：${errorText(err)}`);
-    throw new Error(
-      `上传失败（${reasons.join('；')}）。体验版只能依赖云通道，请把此提示发给管理员，`
-        + '并检查服务端 /bank-statements/import-binary、/import-url 的访问日志。'
-    );
-  }
+  return uploadDirect(filePath, fileName, bankCode, password, token, onProgress);
 }
 
-/** 业务失败（服务端已明确响应），不再换链路重试，避免重复导入 */
+/** 业务失败（服务端已明确响应），不再重试，避免重复提交 */
 interface UploadError extends Error {
   uploadFinal?: boolean;
 }
@@ -1592,13 +1563,14 @@ export const isPasswordRequiredMessage = (message?: string | null): boolean =>
   /加密|打开密码|密码错误|密码不正确|请输入密码|需要密码|password/i.test(message || '');
 
 /**
- * 需要 PDF 打开密码（异步任务返回 FAILED + PASSWORD_REQUIRED / PASSWORD_INVALID）。
+ * 需要 PDF 打开密码（后端返回加密 / 密码错误提示）。
  *
- * <p>标记为 final：不再切换到云存储/直连链路重复上传，由上层弹密码层后带密码重传。
+ * <p>由上层弹密码层后带密码重传。
  */
 export class PdfPasswordError extends Error {
   /** true 表示密码不对，可原地重新输入 */
   readonly invalid: boolean;
+  /** 标记为最终错误：轮询/重试逻辑直接上抛，由上层弹密码层重传 */
   readonly uploadFinal = true;
 
   constructor(message: string, invalid: boolean) {
@@ -1608,16 +1580,42 @@ export class PdfPasswordError extends Error {
   }
 }
 
-const errorText = (err: unknown): string =>
-  err instanceof Error && err.message ? err.message : describeChannelError(err);
+const errorText = (err: unknown): string => {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  const errMsg = (err as { errMsg?: string })?.errMsg;
+  return errMsg || String(err || '未知错误');
+};
 
-/** 云通道：小文件先试二进制直传，不支持时立即切分片 JSON */
-async function uploadViaCloud(
+/** 纯 JS base64 编码（避免依赖 wx.arrayBufferToBase64 的平台差异） */
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+const toBase64 = (bytes: Uint8Array): string => {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out += BASE64_CHARS[b0 >> 2];
+    out += BASE64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
+    out += i + 1 < bytes.length ? BASE64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += i + 2 < bytes.length ? BASE64_CHARS[b2 & 63] : '=';
+  }
+  return out;
+};
+
+/**
+ * 分片上传（普通 HTTP 接口）。
+ *
+ * <p>把文件切成 64KB 原始字节的片，base64 后放进 JSON 逐片 POST；
+ * 合并接口返回 taskId 后轮询解析结果，避免长连接一直挂到 OCR 结束。
+ */
+async function uploadViaChunks(
   filePath: string,
   fileName: string,
   bankCode: string | undefined,
   password: string | undefined,
-  token: string,
   onProgress?: UploadProgressHandler
 ): Promise<StatementImportResult> {
   let buffer: ArrayBuffer;
@@ -1626,80 +1624,13 @@ async function uploadViaCloud(
   } catch (err) {
     throw finalError(`[读取文件] ${errorText(err)}`);
   }
-  if (buffer.byteLength > MAX_CLOUD_UPLOAD_BYTES) {
-    throw finalError('[云通道上传] 文件超过 20MB，请压缩后再试');
+  if (!buffer || buffer.byteLength === 0) {
+    throw finalError('[读取文件] 文件内容为空，请重新选择');
   }
-  // 小文件优先尝试一次二进制直传；大文件直接走分片，避免白白等待 SDK 拒绝
-  if (buffer.byteLength <= SINGLE_BINARY_MAX_BYTES) {
-    try {
-      return await uploadViaBinary(fileName, bankCode, password, token, buffer, onProgress);
-    } catch (err) {
-      if (isFinalUploadError(err)) throw err;
-      console.warn(`[Upload] 二进制直传不可用：${errorText(err)}；切换分片 JSON 上传`);
-    }
-  }
-  return uploadViaChunkedJson(fileName, bankCode, password, token, buffer, onProgress);
-}
-
-/** 二进制直传（callContainer 的 ArrayBuffer 请求），仅小文件快速路径 */
-async function uploadViaBinary(
-  fileName: string,
-  bankCode: string | undefined,
-  password: string | undefined,
-  token: string,
-  buffer: ArrayBuffer,
-  onProgress?: UploadProgressHandler
-): Promise<StatementImportResult> {
-  console.info(`[Upload] 阶段=二进制直传 size=${buffer.byteLength} name=${fileName}`);
-  onProgress?.({ stage: 'init', text: '正在上传文件' });
-  const params = [`fileName=${encodeURIComponent(fileName)}`];
-  if (bankCode) {
-    params.push(`bankCode=${encodeURIComponent(bankCode)}`);
-  }
-  if (password) {
-    params.push(`password=${encodeURIComponent(password)}`);
-  }
-  const res = await callContainerBinary(
-    `/bank-statements/import-binary?${params.join('&')}`,
-    buffer,
-    token
-  );
-  if (res.statusCode === 401) {
-    clearToken();
-    redirectToLogin();
-    throw finalError('[云通道上传] 登录已过期，请重新登录');
-  }
-  if (res.statusCode >= 400) {
-    throw finalError(`[云通道上传] ${res.data?.message || `服务端返回 ${res.statusCode}`}`);
-  }
-  const taskId = res.data?.taskId as string | undefined;
-  if (!taskId) {
-    throw new Error('服务端未返回任务编号');
-  }
-  console.info(`[Upload] 二进制直传完成 taskId=${taskId}`);
-  return pollImportTask(taskId, onProgress);
-}
-
-/**
- * 分片 JSON 上传（体验版主通道）。
- *
- * <p>体验版里 callContainer 对 ArrayBuffer 请求体会在发请求前被 SDK 拒绝（错误对象为空），
- * 但 JSON 文本请求体（≤100KiB）稳定可用。因此把文件切成 64KB 原始字节的片，
- * base64 后放进 JSON body 逐片上传；每片独立 15 秒超时，大文件也不会整体超时。
- */
-async function uploadViaChunkedJson(
-  fileName: string,
-  bankCode: string | undefined,
-  password: string | undefined,
-  token: string,
-  buffer: ArrayBuffer,
-  onProgress?: UploadProgressHandler
-): Promise<StatementImportResult> {
   const totalChunks = Math.ceil(buffer.byteLength / CHUNK_RAW_BYTES);
   const deadline = Date.now() + UPLOAD_TOTAL_TIMEOUT_MS;
   console.info(`[Upload] 阶段=分片上传 size=${buffer.byteLength} chunks=${totalChunks}`);
-  onProgress?.({ stage: 'init', text: '正在创建上传任务' });
-  console.info(`[Upload] init 请求 chunks=${totalChunks}`);
+  onProgress?.({ stage: 'upload', text: '正在创建上传任务' });
   const created = await request<{ uploadId?: string }>('/bank-statements/import-chunk/init', {
     method: 'POST',
     data: {
@@ -1712,7 +1643,7 @@ async function uploadViaChunkedJson(
   });
   const uploadId = created?.uploadId;
   if (!uploadId) {
-    throw new Error('服务端未返回 uploadId');
+    throw finalError('服务端未返回 uploadId');
   }
   console.info(`[Upload] init 响应 uploadId=${uploadId} chunks=${totalChunks}`);
   for (let index = 0; index < totalChunks; index++) {
@@ -1734,31 +1665,20 @@ async function uploadViaChunkedJson(
     // 每片最多重试 1 次：同一片重复上传服务端会覆盖，不会产生重复数据
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const res = await callContainer(
-          `/bank-statements/import-chunk/${uploadId}/${index}`,
-          'POST',
-          { data },
-          token
-        );
-        console.info(
-          `[Upload] 第 ${index + 1}/${totalChunks} 片 → HTTP ${res.statusCode}（base64 ${data.length}B）`
-        );
-        if (res.statusCode === 401) {
-          clearToken();
-          redirectToLogin();
-          throw finalError('[分片上传] 登录已过期，请重新登录');
-        }
-        if (res.statusCode >= 400) {
-          throw finalError(
-            `[分片上传] 第 ${index + 1}/${totalChunks} 片被拒绝：${
-              res.data?.message || res.statusCode
-            }`
-          );
-        }
+        await request(`/bank-statements/import-chunk/${uploadId}/${index}`, {
+          method: 'POST',
+          data: { data }
+        });
         lastError = null;
         break;
       } catch (err) {
-        if (isFinalUploadError(err)) throw err;
+        const status = statusOf(err);
+        // 4xx 是服务端明确拒绝（登录失效、参数问题），重试没有意义
+        if (status && status >= 400 && status < 500) {
+          throw finalError(
+            `[分片上传] 第 ${index + 1}/${totalChunks} 片被拒绝：${errorText(err)}`
+          );
+        }
         lastError = err;
         console.warn(
           `[Upload] 第 ${index + 1}/${totalChunks} 片失败（第 ${attempt + 1} 次）：${errorText(err)}`
@@ -1771,85 +1691,22 @@ async function uploadViaChunkedJson(
       );
     }
   }
-  onProgress?.({ stage: 'complete', text: '文件已上传，正在合并' });
-  console.info(`[Upload] complete 请求 uploadId=${uploadId}`);
+  onProgress?.({ stage: 'upload', text: '文件已上传，正在合并' });
   const completed = await request<{ taskId?: string }>(
     `/bank-statements/import-chunk/${uploadId}/complete`,
     { method: 'POST' }
   );
   if (!completed?.taskId) {
-    throw new Error('服务端未返回任务编号');
+    throw finalError('服务端未返回任务编号');
   }
-  console.info(`[Upload] complete 响应 taskId=${completed.taskId}，开始轮询`);
   return pollImportTask(completed.taskId, onProgress);
-}
-
-/** 纯 JS base64 编码（避免依赖 wx.arrayBufferToBase64 的平台差异） */
-const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-const toBase64 = (bytes: Uint8Array): string => {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    out += BASE64_CHARS[b0 >> 2];
-    out += BASE64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
-    out += i + 1 < bytes.length ? BASE64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=';
-    out += i + 2 < bytes.length ? BASE64_CHARS[b2 & 63] : '=';
-  }
-  return out;
-};
-
-/**
- * 云存储中转：uploadFile 到微信云存储 → 取临时直链 → 后端下载解析。
- *
- * 用于真机/体验版上二进制上传受限或超时的兜底；文件仍在云内流转，体验版可用。
- */
-async function uploadViaCloudStorage(
-  filePath: string,
-  fileName: string,
-  bankCode: string | undefined,
-  password: string | undefined,
-  onProgress?: UploadProgressHandler
-): Promise<StatementImportResult> {
-  const dot = fileName.lastIndexOf('.');
-  const ext = dot >= 0 ? fileName.slice(dot) : '';
-  const cloudPath = `statement-temp/${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
-  console.info(`[Upload] 阶段=云存储中继 cloudPath=${cloudPath}`);
-  onProgress?.({ stage: 'init', text: '正在上传到云存储' });
-  const cloud = (Taro as any).cloud;
-  const uploaded = await cloud.uploadFile({ cloudPath, filePath });
-  if (!uploaded?.fileID) {
-    throw new Error('云存储未返回 fileID');
-  }
-  const urlResult = await cloud.getTempFileURL({ fileList: [uploaded.fileID] });
-  const tempUrl = urlResult?.fileList?.[0]?.tempFileURL as string | undefined;
-  if (!tempUrl) {
-    throw new Error('云存储未返回临时下载地址');
-  }
-  const created = await request<{ taskId?: string }>('/bank-statements/import-url', {
-    method: 'POST',
-    data: {
-      url: tempUrl,
-      fileName,
-      bankCode: bankCode || undefined,
-      password: password || undefined
-    }
-  });
-  if (!created?.taskId) {
-    throw new Error('服务端未返回任务编号');
-  }
-  console.info(`[Upload] 云存储中继完成 taskId=${created.taskId}，开始轮询`);
-  return pollImportTask(created.taskId, onProgress);
 }
 
 /**
  * 轮询异步导入任务，直到 DONE / FAILED / 超时。
  *
- * <p>兜底规则：
+ * <p>规则：
  * <ul>
- *   <li>每次请求受 callContainer 20 秒超时保护，不会永久 pending；</li>
  *   <li>404 视为任务已丢失（实例重启或内存任务被清理），立即失败并提示重新上传；</li>
  *   <li>连续 3 次请求失败才判定失败，避免一次网络抖动就中断；</li>
  *   <li>总时长超过 10 分钟后按「解析超时」失败。</li>
@@ -1888,12 +1745,8 @@ async function pollImportTask(
         return view.result;
       }
       if (view.status === 'FAILED') {
-        // 诊断日志：完整打印失败响应体，用于区分「后端旧包没有 code」与「前端分支没命中」
-        console.warn(
-          `[Upload] 轮询收到 FAILED taskId=${taskId} 原始响应=${JSON.stringify(view)}`
-        );
         const message = view.message || '导入失败，请重试';
-        // 加密 PDF：后端稳定错误码优先，关键字兜底（旧后端无 code 时也要弹密码层）
+        // 加密 PDF：后端稳定错误码优先，关键字兜底
         if (
           view.code === 'PASSWORD_REQUIRED' ||
           view.code === 'PASSWORD_INVALID' ||
@@ -1909,7 +1762,7 @@ async function pollImportTask(
     } catch (err) {
       if (isFinalUploadError(err)) throw err;
       if (statusOf(err) === 404) {
-        // 内存任务不落库，实例重启/30 分钟清理后会 404，继续轮询毫无意义
+        // 内存任务不落库，实例重启/清理后会 404，继续轮询毫无意义
         throw finalError(
           '[解析失败] 解析任务已丢失（服务可能重启或任务已清理），请重新上传'
         );
@@ -1932,27 +1785,44 @@ async function pollImportTask(
   );
 }
 
-/** 直连兜底：multipart 上传（需公网 HTTPS 域名，体验版不可用） */
+/**
+ * 普通上传：multipart 提交到 `POST /bank-statements/import`，服务端解析后直接返回结果。
+ *
+ * <p>小程序端走 wx.uploadFile、H5 走 fetch（均由 Taro.uploadFile 适配），
+ * 地址由 {@link resolveApiBase} 决定（远程域名 / 本地调试）。
+ * 加密 PDF 的密码提示由后端返回可读文案，这里转成 {@link PdfPasswordError}，
+ * 由上层弹密码层后带密码重传。
+ */
 async function uploadDirect(
   filePath: string,
   fileName: string,
   bankCode: string | undefined,
   password: string | undefined,
-  token: string
+  token: string,
+  onProgress?: UploadProgressHandler
 ): Promise<StatementImportResult> {
   const formData: Record<string, string> = {};
   if (bankCode) formData.bankCode = bankCode;
   if (password) formData.password = password;
-  console.info(`[API] 上传直连 base=${resolveApiBase()}`);
-  const result = await Taro.uploadFile({
-    url: `${resolveApiBase()}/bank-statements/import`,
-    filePath,
-    name: 'file',
-    fileName,
-    timeout: 600000,
-    formData,
-    header: token ? { Authorization: `Bearer ${token}` } : {}
-  });
+  const base = resolveApiBase();
+  console.info(`[Upload] 阶段=单次上传 base=${base} name=${fileName}`);
+  onProgress?.({ stage: 'upload', text: '正在上传并解析，请稍候' });
+
+  let result: { statusCode: number; data: string };
+  try {
+    result = await Taro.uploadFile({
+      url: `${base}/bank-statements/import`,
+      filePath,
+      name: 'file',
+      fileName,
+      timeout: 600000,
+      formData,
+      header: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+  } catch (err) {
+    throw new Error(`上传失败：${errorText(err)}`);
+  }
+
   if (result.statusCode === 401) {
     clearToken();
     redirectToLogin();
@@ -1968,6 +1838,10 @@ async function uploadDirect(
     } catch (err) {
       // 错误体不是 JSON 时保留默认提示
     }
+    // 加密 PDF：后端提示「请输入打开密码 / 密码错误」，转成可识别错误交由上层弹密码层重传
+    if (isPasswordRequiredMessage(message)) {
+      throw new PdfPasswordError(message, Boolean(password));
+    }
     throw new Error(message);
   }
   try {
@@ -1976,3 +1850,5 @@ async function uploadDirect(
     throw new Error('解析返回结果失败，请重试');
   }
 }
+
+

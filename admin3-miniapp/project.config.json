@@ -1,6 +1,5 @@
 {
   "miniprogramRoot": "dist/",
-  "cloudfunctionRoot": "cloudfunctions/",
   "projectname": "TransactionRecords",
   "description": "TransactionRecords",
   "appid": "wx7ae4bc2cdb849451",

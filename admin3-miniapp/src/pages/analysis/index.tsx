@@ -1380,7 +1380,7 @@ const AnalysisPage: React.FC = () => {
               <View className={classnames(styles.cardHead, styles.metricCardHead)}>
                 <View className={styles.metricTitleRow}>
                   <Text className={styles.cardTitle} onClick={() => toggleCard('metrics')}>
-                    风险指标
+                    指标统计
                   </Text>
                   {metrics ? (
                     <Text className={styles.metricExport} onClick={exportMetricsPdf}>
@@ -1395,11 +1395,11 @@ const AnalysisPage: React.FC = () => {
                 </Text>
               </View>
               {!collapsedCards.metrics && (metricsLoading ? (
-                <Text className={styles.metricNote}>风险指标加载中…</Text>
+                <Text className={styles.metricNote}>指标统计加载中…</Text>
               ) : metricsError ? (
-                <Text className={styles.metricWarn}>风险指标加载失败（可能无分析权限），不影响上方统计</Text>
+                <Text className={styles.metricWarn}>指标统计加载失败（可能无分析权限），不影响上方统计</Text>
               ) : !metrics ? (
-                <Text className={styles.metricNote}>暂无风险指标</Text>
+                <Text className={styles.metricNote}>暂无指标统计</Text>
               ) : (
                 <>
                   {extractScopeNote(metrics.periodNote) ? (

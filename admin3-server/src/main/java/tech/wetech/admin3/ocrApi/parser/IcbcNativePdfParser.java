@@ -380,8 +380,10 @@ public final class IcbcNativePdfParser {
       }
 
       result.add(new RawRow(date, time, amount.value(), balance,
-        amount.negative(), amount.positive(), null, null, List.of(),
-        blankToNull(row.get("summary")), null, null, null, null, null));
+        amount.negative(), amount.positive(), null,
+        blankToNull(row.get("counterpartyAccount")), List.of(),
+        blankToNull(row.get("summary")), blankToNull(row.get("counterpartyName")),
+        null, null, null, blankToNull(row.get("channel"))));
     }
     return result;
   }
@@ -399,6 +401,10 @@ public final class IcbcNativePdfParser {
     labels.put("地区", "region");
     labels.put("收入/支出金额", "amount");
     labels.put("余额", "balance");
+    // 部分分行版式在余额右侧还有「对方户名/对方账号」，不登记这两列时，户名里的数字会被
+    // 并进余额单元格（例如对方户名「A*6」+ 余额「1,010.59」→ 61010.59），导致余额断裂。
+    labels.put("对方户名", "counterpartyName");
+    labels.put("对方账号", "counterpartyAccount");
     labels.put("渠道", "channel");
     return labels;
   }

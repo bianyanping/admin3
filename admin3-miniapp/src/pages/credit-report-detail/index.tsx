@@ -9,7 +9,7 @@ import type { CreditReportDetail, CreditReportItem } from '@/types';
 
 /** 报告类型：企业 / 个人 */
 const reportTypeLabel = (type?: string | null): string =>
-  (type || '').toUpperCase() === 'CORP' ? '企业信用报告' : '个人信用报告';
+  (type || '').toUpperCase() === 'CORP' ? '企业综合信息' : '个人综合信息';
 
 /** 明细类型：与 Web 征信明细表的中文标签保持一致 */
 const itemTypeLabel = (type?: string | null): string => {

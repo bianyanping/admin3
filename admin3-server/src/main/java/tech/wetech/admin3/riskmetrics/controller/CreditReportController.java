@@ -69,13 +69,13 @@ public class CreditReportController {
     @RequestParam("file") MultipartFile file,
     @RequestParam(value = "password", required = false) String password) throws IOException {
     if (file == null || file.isEmpty()) {
-      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "请选择征信 PDF 文件");
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "请选择综合信息 PDF 文件");
     }
     CreditReport report = creditReportService.parseUploadedPdf(
       file.getBytes(), file.getOriginalFilename(), password);
     if (report == null) {
       throw new BusinessException(CommonResultStatus.FAIL,
-        "征信报告解析失败，请确认文件为标准个人或企业信用报告");
+        "综合信息解析失败，请确认文件为标准个人或企业报告");
     }
     // 报告归属上传人所在组织，列表/明细按该组织范围隔离
     report.setOrgId(orgScope.writeOrgId());
@@ -183,7 +183,7 @@ public class CreditReportController {
   @RequiresPermissions(PERM_MANAGE)
   public ResponseEntity<Void> delete(@PathVariable("id") Long id) {
     CreditReport report = creditReportRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "征信报告不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "综合信息不存在"));
     requireVisible(report);
     creditReportService.deleteReport(id);
     return ResponseEntity.noContent().build();
@@ -194,7 +194,7 @@ public class CreditReportController {
   @org.springframework.transaction.annotation.Transactional(readOnly = true)
   public ResponseEntity<Map<String, Object>> detail(@PathVariable("id") Long id) {
     CreditReport report = creditReportRepository.findById(id)
-      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "征信报告不存在"));
+      .orElseThrow(() -> new BusinessException(CommonResultStatus.RECORD_NOT_EXIST, "综合信息不存在"));
     requireVisible(report);
     boolean masked = !canManage();
     Map<String, Object> result = new LinkedHashMap<>();
@@ -343,7 +343,7 @@ public class CreditReportController {
   /** 组织数据隔离：越权访问直接拒绝，不返回任何报告内容 */
   private void requireVisible(CreditReport report) {
     if (!orgScope.canAccess(report.getOrgId())) {
-      throw new BusinessException(CommonResultStatus.FORBIDDEN, "无权查看该信用报告");
+      throw new BusinessException(CommonResultStatus.FORBIDDEN, "无权查看该综合信息");
     }
   }
 

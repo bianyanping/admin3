@@ -286,8 +286,8 @@
         </div>
       </el-tab-pane>
 
-      <!-- ==================== ④ 征信报告 ==================== -->
-      <el-tab-pane v-if="canViewCounterparty" label="征信报告" name="credit">
+      <!-- ==================== ④ 综合信息 ==================== -->
+      <el-tab-pane v-if="canViewCounterparty" label="综合信息" name="credit">
         <div class="handle-box">
           <el-input
             v-model="creditName"
@@ -297,7 +297,7 @@
             @keyup.enter="searchCredit"
           ></el-input>
           <el-button type="primary" :icon="Search" @click="searchCredit">搜索</el-button>
-          <span class="card-sub">上传个人或企业信用报告 PDF，解析结果用于征信类风险指标（X02–X05）</span>
+          <span class="card-sub">上传个人或企业报告 PDF，解析结果用于指标统计（X02–X05）</span>
         </div>
 
         <div v-if="canManageCounterparty" class="handle-box">
@@ -310,7 +310,7 @@
           <el-table-column label="类型" width="110">
             <template #default="{ row }">
               <el-tag size="small" :type="row.reportType === 'CORP' ? 'success' : 'info'" disable-transitions>
-                {{ row.reportType === 'CORP' ? '企业信用报告' : '个人信用报告' }}
+                {{ row.reportType === 'CORP' ? '企业综合信息' : '个人综合信息' }}
               </el-tag>
             </template>
           </el-table-column>
@@ -353,7 +353,7 @@
         </el-table>
         <el-empty
           v-if="!creditLoading && creditRows.length === 0"
-          description="暂无征信报告；上传后可在流水分析页看到征信类指标"
+          description="暂无综合信息；上传后可在收支分析页看到相关指标"
         ></el-empty>
 
         <div class="pagination">
@@ -367,7 +367,7 @@
           ></el-pagination>
         </div>
 
-        <el-dialog v-model="creditDetailVisible" title="征信明细" width="1100px" append-to-body>
+        <el-dialog v-model="creditDetailVisible" title="综合信息明细" width="1100px" append-to-body>
           <el-table :data="creditDetailItems" size="small" max-height="520">
             <el-table-column label="类型" width="110">
               <template #default="{ row }">{{ creditItemTypeLabel(row.itemType) }}</template>
@@ -688,7 +688,7 @@ const loadCredit = async () => {
     creditRows.value = (res?.data?.content || []) as CreditReportRow[];
     creditTotal.value = res?.data?.totalElements || 0;
   } catch (e: any) {
-    ElMessage.error(e?.message || '征信报告加载失败');
+    ElMessage.error(e?.message || '综合信息加载失败');
   } finally {
     creditLoading.value = false;
   }
@@ -711,7 +711,7 @@ const onCreditFile = (event: Event) => {
 
 const uploadCredit = async () => {
   if (!creditFile.value) {
-    ElMessage.warning('请选择征信 PDF 文件');
+    ElMessage.warning('请选择综合信息 PDF 文件');
     return;
   }
   creditUploading.value = true;
@@ -722,7 +722,7 @@ const uploadCredit = async () => {
       ElMessage.warning(result.message || '该报告已存在');
     } else {
       const typeLabel = result?.reportType === 'CORP' ? '企业' : '个人';
-      ElMessage.success(`${typeLabel}信用报告已解析入库：${result?.name || ''}，明细 ${result?.itemCount ?? 0} 条`);
+      ElMessage.success(`${typeLabel}报告已解析入库：${result?.name || ''}，明细 ${result?.itemCount ?? 0} 条`);
     }
     creditFile.value = null;
     if (creditFileInput.value) {
@@ -742,14 +742,14 @@ const showCreditDetail = async (row: CreditReportRow) => {
     creditDetailItems.value = res?.data?.items || [];
     creditDetailVisible.value = true;
   } catch (e: any) {
-    ElMessage.error(e?.message || '征信明细加载失败');
+    ElMessage.error(e?.message || '综合信息明细加载失败');
   }
 };
 
 const handleDeleteCredit = (row: CreditReportRow) => {
   ElMessageBox.confirm(
-    `确认删除「${row.name || row.reportNo}」的征信报告？报告明细将一并删除，且不可恢复。`,
-    '删除征信报告',
+    `确认删除「${row.name || row.reportNo}」的综合信息？报告明细将一并删除，且不可恢复。`,
+    '删除综合信息',
     {type: 'warning'}
   )
     .then(() => deleteCreditReport(row.id))

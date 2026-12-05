@@ -270,7 +270,7 @@ public class RiskMetricService {
       warnings.add("当前区间没有可用余额，留存率、日均余额与资金沉淀率按不可用展示");
     }
     if (credit == null) {
-      warnings.add("该户名未上传征信报告，X02–X05 指标不可用");
+      warnings.add("该户名未上传综合信息，X02–X05 指标不可用");
     }
     if (relatedCount == 0) {
       warnings.add("未维护关联方名单，关联方往来与资金回流仅按同名内部划转统计");
@@ -787,11 +787,11 @@ public class RiskMetricService {
 
     // X 征信
     List<RiskMetricView> x = new ArrayList<>();
-    x.add(metric("X01", "征信报告", "份", BigDecimal.valueOf(creditReports),
+    x.add(metric("X01", "综合信息", "份", BigDecimal.valueOf(creditReports),
       creditReports + " 份", creditReports > 0 ? LEVEL_NORMAL : LEVEL_UNKNOWN,
-      "按姓名关联的征信报告数", creditReports, null, null));
+      "按姓名关联的综合信息数", creditReports, null, null));
     boolean corpCredit = credit != null && "CORP".equals(credit.reportType());
-    x.add(metric("X02", "征信负债汇总", "元",
+    x.add(metric("X02", "负债汇总", "元",
       credit == null ? null : nz(credit.cardUsed()).add(nz(credit.loanBalance())).add(nz(credit.guaranteeBalance())),
       credit == null ? "数据不足"
         : corpCredit
@@ -800,7 +800,7 @@ public class RiskMetricService {
         : "信用卡已用 " + money(nz(credit.cardUsed())) + " / 贷款 "
         + money(nz(credit.loanBalance())) + " / 担保 " + money(nz(credit.guaranteeBalance())),
       credit == null ? LEVEL_UNKNOWN : LEVEL_NORMAL,
-      corpCredit ? "取最新一份企业征信报告信息概要" : "取最新一份征信报告信息概要",
+      corpCredit ? "取最新一份企业综合信息概要" : "取最新一份综合信息概要",
       null, credit == null ? null : nz(credit.loanBalance()), null));
     x.add(metric("X03", "逾期/五级分类", "个",
       credit == null ? null : BigDecimal.valueOf(credit.overdueCount()),
@@ -808,7 +808,7 @@ public class RiskMetricService {
       credit == null ? LEVEL_UNKNOWN : credit.overdueCount() > 0 ? LEVEL_DANGER : LEVEL_NORMAL,
       "贷款与信用卡状态含逾期/呆账/关注/次级/可疑/损失的账户数",
       credit == null ? null : credit.overdueCount(), null, null));
-    x.add(metric("X04", "征信查询次数", "次",
+    x.add(metric("X04", "查询记录次数", "次",
       credit == null ? null : BigDecimal.valueOf(credit.query6m()),
       credit == null ? "数据不足" : "近 1 月 " + credit.query1m() + " / 3 月 "
         + credit.query3m() + " / 6 月 " + credit.query6m(),
@@ -818,9 +818,9 @@ public class RiskMetricService {
       credit == null ? null : BigDecimal.valueOf(credit.guaranteeCount()),
       credit == null ? "数据不足" : credit.guaranteeCount() + " 笔 / " + money(nz(credit.guaranteeBalance())),
       credit == null ? LEVEL_UNKNOWN : credit.guaranteeCount() > 0 ? LEVEL_WARN : LEVEL_NORMAL,
-      "征信担保条目汇总", credit == null ? null : credit.guaranteeCount(),
+      "担保条目汇总", credit == null ? null : credit.guaranteeCount(),
       credit == null ? null : credit.guaranteeBalance(), null));
-    groups.add(new MetricGroup("X", "征信与外部数据", x));
+    groups.add(new MetricGroup("X", "综合信息与外部数据", x));
 
     List<MetricGroup> dimensioned = groups.stream()
       .map(group -> new MetricGroup(group.code(), group.name(), group.metrics().stream()

@@ -126,7 +126,7 @@ public final class GenericStatementParser {
     "(?:户\\s*名|账户名称|客户名称)[：:]?\\s*([^\\s：:，,]{2,40})");
   private static final Pattern CURRENCY = Pattern.compile("币\\s*种[：:]?\\s*([\\u4e00-\\u9fa5]{2,6})");
   private static final Pattern DATE_RANGE = Pattern.compile(
-    "((?:19|20)\\d{2})\\s*[-/年.]?\\s*(\\d{1,2})\\s*[-/月.]?\\s*(\\d{1,2})\\s*[-~至]\\s*"
+    "((?:19|20)\\d{2})\\s*[-/年.]?\\s*(\\d{1,2})\\s*[-/月.]?\\s*(\\d{1,2})\\s*[-~至—－]\\s*"
       + "((?:19|20)\\d{2})\\s*[-/年.]?\\s*(\\d{1,2})\\s*[-/月.]?\\s*(\\d{1,2})");
   /** 账期标签：只在其后取值，避免把账号/金额里的数字误当日期区间 */
   private static final Pattern DATE_RANGE_LABEL = Pattern.compile(
@@ -290,6 +290,13 @@ public final class GenericStatementParser {
         if (p == 0) {
           headerText = headerRegionText(page);
           fillHeader(headerText, page.text, header);
+          if (header.getAccountNo() == null || header.getAccountHolder() == null
+            || header.getBankName() == null) {
+            // 账号/户名常以较大字号打印在表格之上，坐标重建时会被当作装饰文字剔除，
+            // 表头区域取不到时，退回到表格区之前的抬头原文再补一次
+            String prelude = preludeText(page.text);
+            fillHeader(prelude, prelude, header);
+          }
         }
         transactions.addAll(extractPage(page, warnings));
       }
@@ -661,6 +668,25 @@ public final class GenericStatementParser {
         sb.append(run.text).append(' ');
       }
       sb.append('\n');
+    }
+    return sb.toString();
+  }
+
+  /** 表格区之前的抬头原文（到第一行列名为止）：账号/户名/账期一般打印在这里 */
+  private static String preludeText(String pageText) {
+    if (pageText == null) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder();
+    for (String line : pageText.split("\\R")) {
+      String value = line.trim();
+      if (value.isEmpty()) {
+        continue;
+      }
+      if (labelField(value) != null) {
+        break;
+      }
+      sb.append(value).append('\n');
     }
     return sb.toString();
   }

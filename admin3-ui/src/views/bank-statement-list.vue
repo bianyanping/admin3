@@ -168,7 +168,7 @@
             <el-icon class="el-icon--upload"><upload-filled /></el-icon>
             <div class="el-upload__text">将 PDF / Excel / 图片拖到此处，或<em>点击选择</em></div>
             <template #tip>
-              <div class="el-upload__tip">可一次选择多个文件（最多 20 个），支持 PDF、Excel（xls/xlsx，表头顺序不限）与图片（jpg/png/bmp/tif），系统自动判断原生 / 扫描件 / 图片 / Excel 表头；加密 PDF 会提示输入打开密码，识别不到银行时会提示手动选择</div>
+              <div class="el-upload__tip">仅为您提供账单解析、收支统计、标签管理等辅助功能。我们尊重并保护您的个人信息，本政策说明信息收集、使用、存储、删除规则。</div>
             </template>
           </el-upload>
         </el-form-item>

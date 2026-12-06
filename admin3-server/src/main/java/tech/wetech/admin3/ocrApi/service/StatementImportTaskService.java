@@ -44,7 +44,7 @@ public class StatementImportTaskService {
   private static final Logger log = LoggerFactory.getLogger(StatementImportTaskService.class);
 
   /** 与 multipart max-file-size 保持一致 */
-  private static final int MAX_BYTES = 20 * 1024 * 1024;
+  private static final int MAX_BYTES = 50 * 1024 * 1024;
   /** 已完成任务保留时长（便于客户端短暂断线后仍可查询） */
   private static final long KEEP_MINUTES = 30;
 
@@ -101,7 +101,7 @@ public class StatementImportTaskService {
   /**
    * 提交导入任务（立即返回 taskId）。
    *
-   * @throws BusinessException 文件为空或超过 20MB 时同步抛出，避免创建一个注定失败的任务
+   * @throws BusinessException 文件为空或超过 50MB 时同步抛出，避免创建一个注定失败的任务
    */
   public String submit(byte[] bytes, String fileName, String bankCode, boolean forceOcr,
                        String password, UserinfoDTO userInfo) {
@@ -110,7 +110,7 @@ public class StatementImportTaskService {
     }
     if (bytes.length > MAX_BYTES) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-        "单个文件不能超过 20MB，请压缩或拆分后再上传");
+        "单个文件不能超过 50MB，请压缩或拆分后再上传");
     }
     sweepFinishedTasks();
 
@@ -177,7 +177,7 @@ public class StatementImportTaskService {
       }
       if (bytes.length > MAX_BYTES) {
         throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-          "单个文件不能超过 20MB，请压缩或拆分后再上传");
+          "单个文件不能超过 50MB，请压缩或拆分后再上传");
       }
       ImportResult result = importService.importStatement(
         new InMemoryMultipartFile("file", task.fileName, contentTypeOf(task.fileName), bytes),
@@ -202,7 +202,7 @@ public class StatementImportTaskService {
       task.status = Status.FAILED;
       log.error("异步导入异常 taskId={}", taskId, e);
     } finally {
-      // 及时释放 20MB 级字节数组
+      // 及时释放 50MB 级字节数组
       task.bytes = null;
       task.finishedAt = LocalDateTime.now();
       // 线程池复用线程，必须清理用户上下文，避免身份串到下一个任务
@@ -233,7 +233,7 @@ public class StatementImportTaskService {
         total += read;
         if (total > MAX_BYTES) {
           throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-            "单个文件不能超过 20MB，请压缩或拆分后再上传");
+            "单个文件不能超过 50MB，请压缩或拆分后再上传");
         }
         out.write(buffer, 0, read);
       }

@@ -202,6 +202,28 @@ public final class PdfColumnTableReader {
   public static List<Row> read(PDDocument doc, Map<String, String> labels, Set<String> required,
                                String anchorField, Pattern anchorPattern,
                                boolean alignToDataColumns, float maxFontSize) throws IOException {
+    return read(doc, labels, required, anchorField, anchorPattern,
+      alignToDataColumns, maxFontSize, false);
+  }
+
+  /**
+   * 读取整份 PDF 的表格行，按「行间空白」切分交易块。
+   *
+   * <p>部分版式的单元格（如光大银行对公对账单的摘要）可能折行十几行，内容会越过
+   * 相邻两个行锚点的中点，按中点切分会把上一行的尾部并到下一行。该方法改为在相邻
+   * 行锚点之间找最大的一段垂直空白（交易块之间的行距明显大于块内行距），以空白
+   * 中点作为分界。
+   */
+  public static List<Row> readByRowGap(PDDocument doc, Map<String, String> labels, Set<String> required,
+                                       String anchorField, Pattern anchorPattern) throws IOException {
+    return read(doc, labels, required, anchorField, anchorPattern,
+      false, Float.MAX_VALUE, true);
+  }
+
+  private static List<Row> read(PDDocument doc, Map<String, String> labels, Set<String> required,
+                                String anchorField, Pattern anchorPattern,
+                                boolean alignToDataColumns, float maxFontSize,
+                                boolean splitByRowGap) throws IOException {
     List<PageData> pages = collect(doc, maxFontSize);
     Layout layout = alignToDataColumns
       ? detectDataAlignedLayout(pages, labels, required)
@@ -211,7 +233,7 @@ public final class PdfColumnTableReader {
     }
     List<Row> rows = new ArrayList<>();
     for (PageData page : pages) {
-      rows.addAll(extractPage(page, layout, labels, anchorField, anchorPattern));
+      rows.addAll(extractPage(page, layout, labels, anchorField, anchorPattern, splitByRowGap));
     }
     return rows;
   }
@@ -404,7 +426,8 @@ public final class PdfColumnTableReader {
   }
 
   private static List<Row> extractPage(PageData page, Layout layout, Map<String, String> labels,
-                                       String anchorField, Pattern anchorPattern) {
+                                       String anchorField, Pattern anchorPattern,
+                                       boolean splitByRowGap) {
     float pageHeaderY = Float.MAX_VALUE;
     for (Chunk c : page.chunks) {
       if (labels.containsKey(c.text)) {
@@ -453,7 +476,9 @@ public final class PdfColumnTableReader {
     }
     float[] bounds = new float[validAnchors.size() - 1];
     for (int i = 0; i < bounds.length; i++) {
-      bounds[i] = (validAnchors.get(i).y + validAnchors.get(i + 1).y) / 2f;
+      bounds[i] = splitByRowGap
+        ? rowGapBoundary(page, validAnchors.get(i).y, validAnchors.get(i + 1).y)
+        : (validAnchors.get(i).y + validAnchors.get(i + 1).y) / 2f;
     }
 
     List<Map<String, StringBuilder>> cells = new ArrayList<>(validAnchors.size());
@@ -489,6 +514,38 @@ public final class PdfColumnTableReader {
       rows.add(new Row(values));
     }
     return rows;
+  }
+
+  /** 交易块之间的最小垂直空白（块内行距通常 6~12pt，块间约 16pt） */
+  private static final float ROW_GAP_THRESHOLD = 14f;
+
+  /**
+   * 在相邻两个行锚点之间找最大的一段垂直空白，用空白中点作为交易块分界。
+   * 找不到明显空白时退回两锚点中点。
+   */
+  private static float rowGapBoundary(PageData page, float top, float bottom) {
+    List<Float> ys = new ArrayList<>();
+    ys.add(top);
+    ys.add(bottom);
+    for (Run run : page.runs) {
+      if (run.y > top + 0.5f && run.y < bottom - 0.5f) {
+        ys.add(run.y);
+      }
+    }
+    Collections.sort(ys);
+    float bestGap = -1f;
+    float boundary = (top + bottom) / 2f;
+    float prev = ys.get(0);
+    for (int i = 1; i < ys.size(); i++) {
+      float y = ys.get(i);
+      float gap = y - prev;
+      if (gap > 0.8f && gap > bestGap) {
+        bestGap = gap;
+        boundary = (prev + y) / 2f;
+      }
+      prev = y;
+    }
+    return bestGap >= ROW_GAP_THRESHOLD ? boundary : (top + bottom) / 2f;
   }
 
   private static int rowIndex(float[] bounds, float y) {

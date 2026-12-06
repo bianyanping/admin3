@@ -34,9 +34,9 @@ public class ChunkedUploadService {
   private static final Logger log = LoggerFactory.getLogger(ChunkedUploadService.class);
 
   /** 与 multipart max-file-size 一致 */
-  private static final int MAX_BYTES = 20 * 1024 * 1024;
-  /** 64KB/片时 20MB 需要 320 片，这里留足余量 */
-  private static final int MAX_CHUNKS = 512;
+  private static final int MAX_BYTES = 50 * 1024 * 1024;
+  /** 64KB/片时 50MB 需要 800 片，这里留足余量 */
+  private static final int MAX_CHUNKS = 1024;
   /** 同时存在的上传会话上限 */
   private static final int MAX_SESSIONS = 50;
   private static final long KEEP_MINUTES = 30;
@@ -76,8 +76,8 @@ public class ChunkedUploadService {
   /**
    * 初始化分片上传。
    *
-   * @param totalChunks 分片总数（1..512）
-   * @param totalSize   文件总字节数（≤20MB）
+   * @param totalChunks 分片总数（1..1024）
+   * @param totalSize   文件总字节数（≤50MB）
    */
   public String init(String fileName, int totalChunks, long totalSize,
                      String bankCode, boolean forceOcr, String password) {
@@ -90,7 +90,7 @@ public class ChunkedUploadService {
     }
     if (totalSize < 1 || totalSize > MAX_BYTES) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-        "单个文件不能超过 20MB，请压缩或拆分后再上传");
+        "单个文件不能超过 50MB，请压缩或拆分后再上传");
     }
     sweepStaleSessions();
     if (sessions.size() >= MAX_SESSIONS) {
@@ -128,7 +128,7 @@ public class ChunkedUploadService {
       cleanup(session);
       sessions.remove(uploadId);
       throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-        "单个文件不能超过 20MB，请压缩或拆分后再上传");
+        "单个文件不能超过 50MB，请压缩或拆分后再上传");
     }
     try {
       Files.write(session.dir.resolve(index + ".part"), data);

@@ -63,7 +63,7 @@ public class BankStatementImportController {
    * 上传流水文件（PDF / Excel / 图片）并解析入库。
    *
    * @param file     银行流水 PDF、Excel(.xlsx) 或图片（jpg/jpeg/png/bmp/tif/tiff）
-   * @param bankCode 可选，银行编码（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/WECHAT），不传则自动识别
+   * @param bankCode 可选，银行编码（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CEB/CMB/PAB/WECHAT），不传则自动识别
    * @param forceOcr 可选，仅对扫描件/图片有效（绕过 OCR 结果缓存重跑）；原生文本 PDF 永不调用 OCR
    * @param password 可选，加密 PDF 的打开密码；不传且文件已加密时返回「请输入打开密码」，密码错误时返回「密码错误」
    */
@@ -81,7 +81,7 @@ public class BankStatementImportController {
    *
    * <p>请求体为文件原始字节（application/octet-stream），元信息走 query：
    * fileName（必填，含扩展名，决定解析器）、bankCode、forceOcr、password。
-   * 上传大小上限 20MiB（与 multipart 一致），超出直接返回业务错误。
+   * 上传大小上限 50MiB（与 multipart 一致），超出直接返回业务错误。
    *
    * <p>立即返回 202 + taskId，实际解析在后台线程执行；客户端轮询
    * {@code GET /bank-statements/import-tasks/{taskId}} 获取结果。

@@ -286,6 +286,7 @@ const bankOptions = [
   {value: 'LZYH', label: '柳州银行'},
   {value: 'CMBC', label: '民生银行'},
   {value: 'CIB', label: '兴业银行'},
+  {value: 'CEB', label: '中国光大银行'},
   {value: 'CMB', label: '招商银行'},
   {value: 'PAB', label: '平安银行'},
   {value: 'WECHAT', label: '微信支付'},
@@ -447,7 +448,7 @@ const isStatementFile = (f: any) => {
   return ['.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff'].some(ext => name.endsWith(ext));
 };
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 const handleFileChange = (file: any, files: any[]) => {
   if (!isStatementFile(file)) {
@@ -457,7 +458,7 @@ const handleFileChange = (file: any, files: any[]) => {
   }
   const size = file.size ?? file.raw?.size ?? 0;
   if (size > MAX_UPLOAD_BYTES) {
-    ElMessage.error(`单个文件不能超过 20MB：${file.name}`);
+    ElMessage.error(`单个文件不能超过 50MB：${file.name}`);
     uploadRef.value?.handleRemove(file);
     return;
   }

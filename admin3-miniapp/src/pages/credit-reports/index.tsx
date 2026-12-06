@@ -4,7 +4,8 @@ import Taro, { useDidShow, usePullDownRefresh, useReachBottom } from '@tarojs/ta
 import styles from './index.module.scss';
 import EmptyState from '@/components/EmptyState';
 import MoneyText from '@/components/MoneyText';
-import { getCreditReports } from '@/services/api';
+import { deleteCreditReport, getCreditReports } from '@/services/api';
+import { useAuthStore } from '@/store/auth';
 import type { CreditReportRow } from '@/types';
 
 const PAGE_SIZE = 10;
@@ -31,9 +32,21 @@ const CreditReportsPage: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  /** 长按后展示删除入口的报告 id */
+  const [activeId, setActiveId] = useState<number | null>(null);
+  /** 删除中的报告 id，防止重复提交 */
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const pageRef = useRef(1);
   const finishedRef = useRef(false);
   const loadingRef = useRef(false);
+  /** 长按结束时部分机型会再触发点击，短暂拦截以免误进详情 */
+  const suppressClickRef = useRef(false);
+
+  const profile = useAuthStore((state) => state.profile);
+  const permissions = profile?.permissions || [];
+  /** 删除复用「往来对象维护」权限，与后端 @RequiresPermissions 保持一致 */
+  const canManage =
+    permissions.includes('*') || permissions.includes('risk:counterparty:manage');
 
   const fetchList = useCallback(
     async (page: number, reset = false, name = keyword) => {
@@ -95,6 +108,69 @@ const CreditReportsPage: React.FC = () => {
     Taro.navigateTo({ url: `/pages/credit-report-detail/index?id=${row.id}` });
   };
 
+  /** 点击卡片：删除入口展开时先收起，避免误进详情 */
+  const handleCardClick = (row: CreditReportRow) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    if (activeId === row.id) {
+      setActiveId(null);
+      return;
+    }
+    openDetail(row);
+  };
+
+  /** 长按卡片显示删除入口；无维护权限时直接提示 */
+  const handleLongPress = (row: CreditReportRow) => {
+    if (!canManage) {
+      Taro.showToast({ title: '无权限删除综合信息', icon: 'none' });
+      return;
+    }
+    suppressClickRef.current = true;
+    setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 400);
+    setActiveId((prev) => (prev === row.id ? null : row.id));
+  };
+
+  /** 删除综合信息：二次确认后调用后端，成功后从列表移除并同步计数 */
+  const handleDelete = async (row: CreditReportRow) => {
+    if (deletingId !== null) return;
+    const res = await Taro.showModal({
+      title: '删除综合信息',
+      content: `确定删除「${row.name || '--'}」的${reportTypeLabel(row.reportType)}吗？删除后不可恢复。`,
+      confirmText: '删除',
+      confirmColor: '#f53f3f'
+    });
+    if (!res.confirm) return;
+
+    setDeletingId(row.id);
+    Taro.showLoading({ title: '删除中...', mask: true });
+    try {
+      await deleteCreditReport(row.id);
+      Taro.hideLoading();
+      setList((prev) => prev.filter((item) => item.id !== row.id));
+      setTotal((prev) => Math.max(prev - 1, 0));
+      setActiveId(null);
+      Taro.showToast({ title: '已删除', icon: 'success' });
+    } catch (err) {
+      Taro.hideLoading();
+      console.error('[CreditReports] 删除综合信息失败', err);
+      const message = (err as Error)?.message || '';
+      const status = (err as { statusCode?: number })?.statusCode;
+      if (status === 403 || /无权|禁止访问|权限/.test(message)) {
+        Taro.showToast({ title: '无权限删除综合信息', icon: 'none' });
+      } else if (status === 404) {
+        Taro.showToast({ title: '综合信息不存在或已删除', icon: 'none' });
+      } else {
+        Taro.showToast({ title: message || '删除失败，请重试', icon: 'none' });
+      }
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <View className={styles.page}>
       <View className={styles.toolbar}>
@@ -117,11 +193,17 @@ const CreditReportsPage: React.FC = () => {
 
       <View className={styles.summary}>
         <Text className={styles.summaryText}>共 {total} 份综合信息</Text>
+        {canManage ? <Text className={styles.summaryHint}>长按卡片可删除</Text> : null}
       </View>
 
       <View className={styles.list}>
         {list.map((row) => (
-          <View key={row.id} className={styles.card} onClick={() => openDetail(row)}>
+          <View
+            key={row.id}
+            className={activeId === row.id ? `${styles.card} ${styles.cardActive}` : styles.card}
+            onClick={() => handleCardClick(row)}
+            onLongPress={() => handleLongPress(row)}
+          >
             <View className={styles.cardHead}>
               <View className={styles.titleWrap}>
                 <Text className={styles.name}>{row.name || '--'}</Text>
@@ -156,6 +238,40 @@ const CreditReportsPage: React.FC = () => {
                 <Text className={styles.warnText}>
                   关注类 {row.attentionBalance ?? '--'} / 不良类 {row.badBalance ?? '--'}
                 </Text>
+              </View>
+            ) : null}
+
+            {/* 长按展开的删除入口：点击需二次确认，删除中禁用重复提交 */}
+            {activeId === row.id ? (
+              <View className={styles.actions}>
+                <View
+                  className={
+                    deletingId === row.id
+                      ? `${styles.cancelBtn} ${styles.actionDisabled}`
+                      : styles.cancelBtn
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setActiveId(null);
+                  }}
+                >
+                  <Text className={styles.cancelBtnText}>取消</Text>
+                </View>
+                <View
+                  className={
+                    deletingId === row.id
+                      ? `${styles.deleteBtn} ${styles.actionDisabled}`
+                      : styles.deleteBtn
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleDelete(row);
+                  }}
+                >
+                  <Text className={styles.deleteBtnText}>
+                    {deletingId === row.id ? '删除中...' : '删除'}
+                  </Text>
+                </View>
               </View>
             ) : null}
           </View>

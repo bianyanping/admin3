@@ -57,12 +57,20 @@
 
 /* ===== 汇总 ===== */
 .summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin: $spacing-md 0 $spacing-sm;
 }
 
 .summaryText {
   font-size: $font-size-xs;
   color: $color-text-tertiary;
+}
+
+.summaryHint {
+  font-size: $font-size-xs;
+  color: $color-primary;
 }
 
 /* ===== 报告卡片 ===== */
@@ -77,6 +85,52 @@
   background: $color-bg-card;
   border-radius: $radius-md;
   box-shadow: $shadow-card;
+}
+
+/* 长按后高亮，提示当前卡片已展开删除入口 */
+.cardActive {
+  box-shadow: 0 0 0 2rpx rgba(22, 93, 255, 0.28), $shadow-card;
+}
+
+/* 删除入口：长按出现，二次确认后执行 */
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: $spacing-md;
+  padding-top: $spacing-sm;
+  border-top: 1rpx solid $color-divider;
+}
+
+.deleteBtn,
+.cancelBtn {
+  @include flex-center;
+  height: $button-height-sm;
+  padding: 0 $spacing-md;
+  margin-left: $spacing-sm;
+  border-radius: $radius-button;
+}
+
+.deleteBtn {
+  background: $color-error;
+}
+
+.deleteBtnText {
+  font-size: $font-size-sm;
+  color: $color-text-white;
+}
+
+.cancelBtn {
+  background: $color-bg-card;
+  border: 1rpx solid $color-border;
+}
+
+.cancelBtnText {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.actionDisabled {
+  opacity: 0.5;
 }
 
 .cardHead {

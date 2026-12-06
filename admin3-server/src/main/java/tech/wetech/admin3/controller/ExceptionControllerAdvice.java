@@ -54,14 +54,14 @@ public class ExceptionControllerAdvice {
   }
 
   /**
-   * 上传文件超过 multipart 限制（当前 max-file-size=20MB）。
+   * 上传文件超过 multipart 限制（当前 max-file-size=50MB）。
    * 默认异常信息不友好，这里统一成可读提示。
    */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   public ResponseEntity<Map<String, Object>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
     Map<String, Object> body = Map.of(
       "code", CommonResultStatus.PARAM_ERROR.getCode(),
-      "message", "单个文件不能超过 20MB，请压缩或拆分后再上传",
+      "message", "单个文件不能超过 50MB，请压缩或拆分后再上传",
       "success", false);
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
   }

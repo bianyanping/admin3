@@ -1,9 +1,9 @@
 spring:
   servlet:
     multipart:
-      max-file-size: 20MB
-      # 请求体略大于单文件上限，避免 multipart 边界与表单字段把 20MB 文件挤到请求上限之外
-      max-request-size: 25MB
+      max-file-size: 50MB
+      # 请求体略大于单文件上限，避免 multipart 边界与表单字段把 50MB 文件挤到请求上限之外
+      max-request-size: 55MB
   jpa:
     generate-ddl: true
     defer-datasource-initialization: true

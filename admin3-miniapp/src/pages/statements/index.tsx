@@ -7,24 +7,18 @@ import StatementCard from '@/components/StatementCard';
 import EmptyState from '@/components/EmptyState';
 import BankPicker from '@/components/BankPicker';
 import PasswordPrompt from '@/components/PasswordPrompt';
+import StatementUploadResultSheet from '@/components/StatementUploadResultSheet';
 import type { BankOption } from '@/constants/banks';
 import { deleteStatement, getStatements } from '@/services/api';
 import { AUTO_UPLOAD_KEY } from '@/config';
 import { useRiskTags } from '@/hooks/useRiskTags';
 import { useAuthStore } from '@/store/auth';
 import type { Statement } from '@/types';
+import { pickStatementFiles } from '@/utils/statementUpload';
+import { useStatementBatchUpload } from '@/hooks/useStatementBatchUpload';
 import {
-  isUploadCanceled,
-  pickStatementFile,
-  showImportResult,
-  uploadStatementWithPrompt
-} from '@/utils/statementUpload';
-import {
-  beginUploadTask,
-  endUploadTask,
   getUploadTask,
   subscribeUploadTask,
-  updateUploadTask,
   uploadElapsedSeconds,
   uploadStageText
 } from '@/utils/uploadTaskStore';
@@ -78,6 +72,15 @@ const StatementsPage: React.FC = () => {
   const permissions = profile?.permissions || [];
   const canAnalysis =
     permissions.includes('*') || permissions.includes('bankStatement:analysis');
+  /** 多文件上传：逐个上传并在结果面板展示每个文件的结果 */
+  const {
+    items: uploadItems,
+    visible: uploadResultVisible,
+    uploading: batchUploading,
+    start: startUpload,
+    retry: retryUpload,
+    close: closeUploadResult
+  } = useStatementBatchUpload();
 
   const fetchList = useCallback(
     async (nextPage: number, reset = false, override: FilterOverride = {}) => {
@@ -208,36 +211,14 @@ const StatementsPage: React.FC = () => {
     resolve?.(null);
   }, []);
 
-  /** 上传流水文件（PDF / 图片）：从微信聊天记录选择文件 → 后端解析入库 → 刷新列表 */
+  /** 上传流水文件（PDF / 图片）：可多选，逐个上传后在结果面板展示每个文件的结果 */
   const handleUpload = async () => {
     // 已有任务在跑（含切页返回、首页入口重复触发）：不重复提交
     if (getUploadTask().active) return;
-    const file = await pickStatementFile();
-    if (!file) return;
-
-    beginUploadTask(file.name);
-    try {
-      const result = await uploadStatementWithPrompt(file, {
-        bankCode: selectedBank?.value,
-        askBank,
-        // 进度只更新全局状态，由页面顶部状态行渲染，不再弹全屏 loading
-        onProgress: updateUploadTask
-      });
-      // 结束后由「任务结束」effect 自动刷新列表，这里直接给入库摘要
-      endUploadTask();
-      showImportResult(result);
-    } catch (err) {
-      endUploadTask();
-      // 用户在选择银行 / 密码弹层里点了「取消」：静默结束，不弹上传失败
-      if (isUploadCanceled(err)) return;
-      const message = (err as Error).message || '请稍后重试';
-      Taro.showModal({
-        title: /解析/.test(message) ? '解析未完成' : '上传失败',
-        content: `${message}\n\n请点击上传重新尝试。`,
-        showCancel: false,
-        confirmText: '知道了'
-      });
-    }
+    const files = await pickStatementFiles();
+    if (!files) return;
+    // 结束后由「任务结束」effect 自动刷新列表
+    await startUpload(files, { bankCode: selectedBank?.value, askBank });
   };
 
   /** 首页「上传流水」入口跳转过来后，自动唤起一次文件选择 */
@@ -385,6 +366,14 @@ const StatementsPage: React.FC = () => {
       {!loading && list.length > 0 && finishedRef.current ? (
         <Text className={styles.loadingText}>没有更多了</Text>
       ) : null}
+
+      <StatementUploadResultSheet
+        visible={uploadResultVisible}
+        items={uploadItems}
+        uploading={batchUploading}
+        onRetry={retryUpload}
+        onClose={closeUploadResult}
+      />
 
       <BankPicker
         visible={bankPickerMode !== null}

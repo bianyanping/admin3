@@ -33,8 +33,8 @@ import java.util.Map;
 @RequestMapping("/storage")
 public class StorageController {
 
-  /** 二进制上传体积上限（头像等小文件，与小程序云通道 20MiB 限制留出余量） */
-  private static final int MAX_BINARY_UPLOAD_BYTES = 10 * 1024 * 1024;
+  /** 二进制上传体积上限（与 multipart max-file-size 统一为 50MB） */
+  private static final int MAX_BINARY_UPLOAD_BYTES = 50 * 1024 * 1024;
 
   private final StorageService storageService;
   private final ChunkedUploadService chunkedUploadService;
@@ -132,7 +132,7 @@ public class StorageController {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR, "上传内容不能为空");
     }
     if (body.length > MAX_BINARY_UPLOAD_BYTES) {
-      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "文件不能超过 10MB");
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "文件不能超过 50MB");
     }
     String name = fileName == null || fileName.isBlank() ? "upload" : fileName;
     String type = contentType == null || contentType.isBlank()
@@ -187,7 +187,7 @@ public class StorageController {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR, "上传内容不能为空");
     }
     if (bytes.length > MAX_BINARY_UPLOAD_BYTES) {
-      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "文件不能超过 10MB");
+      throw new BusinessException(CommonResultStatus.PARAM_ERROR, "文件不能超过 50MB");
     }
     String name = request != null && request.fileName() != null && !request.fileName().isBlank()
       ? request.fileName() : completed.fileName();

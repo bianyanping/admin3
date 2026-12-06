@@ -43,6 +43,7 @@ import tech.wetech.admin3.ocrApi.parser.BocCorporateNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.BocNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CcbLegacyNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CcbNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.CebNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CibNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CmbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CreditReportNativePdfParser;
@@ -132,8 +133,8 @@ public class StatementImportService {
   private static final int DENSE_TEXT_CHARS_PER_PAGE = 300;
   /** 扫描件渲染 DPI */
   private static final int OCR_DPI = 300;
-  /** 单个上传文件大小上限：20MB（与 spring.servlet.multipart.max-file-size 一致） */
-  private static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
+  /** 单个上传文件大小上限：50MB（与 spring.servlet.multipart.max-file-size 一致） */
+  private static final long MAX_FILE_BYTES = 50L * 1024 * 1024;
 
   /**
    * 日期形式：2026-10-27 / 2026/10/27 / 2026年10月27日 / 20261027（农行个人流水用紧凑日期）。
@@ -161,6 +162,7 @@ public class StatementImportService {
     Map.entry("LZYH", "柳州银行"),
     Map.entry("CMBC", "中国民生银行"),
     Map.entry("CIB", "兴业银行"),
+    Map.entry("CEB", "中国光大银行"),
     Map.entry("CMB", "招商银行"),
     Map.entry("PAB", "平安银行"),
     Map.entry("WECHAT", "微信支付"),
@@ -191,6 +193,9 @@ public class StatementImportService {
     BANK_KEYWORDS.put("民生银行", "CMBC");
     BANK_KEYWORDS.put("兴业银行", "CIB");
     BANK_KEYWORDS.put("兴业", "CIB");
+    BANK_KEYWORDS.put("中国光大银行", "CEB");
+    BANK_KEYWORDS.put("光大银行", "CEB");
+    BANK_KEYWORDS.put("光大", "CEB");
     BANK_KEYWORDS.put("招商银行", "CMB");
     BANK_KEYWORDS.put("招行", "CMB");
     BANK_KEYWORDS.put("广西农商联合银行", "GXRCB");
@@ -243,10 +248,10 @@ public class StatementImportService {
     if (file == null || file.isEmpty()) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR, "上传文件为空");
     }
-    // 与 multipart max-file-size=20MB 保持一致；配置被调大时这里仍能兜底
+    // 与 multipart max-file-size=50MB 保持一致；配置被调大时这里仍能兜底
     if (file.getSize() > MAX_FILE_BYTES) {
       throw new BusinessException(CommonResultStatus.PARAM_ERROR,
-        "单个文件不能超过 20MB，请压缩或拆分后再上传");
+        "单个文件不能超过 50MB，请压缩或拆分后再上传");
     }
     String originalName = file.getOriginalFilename();
     // 扩展名不可全信：小程序云通道（callContainer）在部分机型/网关下会把中文文件名转成乱码，
@@ -371,7 +376,7 @@ public class StatementImportService {
         GenericStatementParser.Result generic = parseGenericNative(workingBytes);
         String failure = code == null
           ? "该 PDF 未包含银行名称，无法自动识别，请在上传时手动选择银行"
-            + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）。"
+            + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CEB/CMB/PAB/WECHAT）。"
           : "暂不支持该银行的原生 PDF 解析：" + code + "。";
         dto = adoptGeneric(generic, specificQuality, genericWarnings, failure);
         if (code == null) {
@@ -708,7 +713,7 @@ public class StatementImportService {
     String code = detectBankCode(bankCode, dto.getRawOcrText(), fileName);
     if (code == null) {
       throw new BusinessException(CommonResultStatus.FAIL,
-        "未能从 Excel 中识别银行名称，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/WECHAT）");
+        "未能从 Excel 中识别银行名称，请在上传时手动选择银行（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CEB/CMB/WECHAT）");
     }
     StatementHeader header = dto.getHeader();
     if (header.getBankName() == null || header.getBankName().isBlank()) {
@@ -1166,6 +1171,8 @@ public class StatementImportService {
         case "CMBC" -> MinshengNativePdfParser.parse(tmp);
         // 兴业银行
         case "CIB" -> CibNativePdfParser.parse(tmp);
+        // 中国光大银行对公账户对账单（单金额列 + 借/贷方向，明细倒序）
+        case "CEB" -> CebNativePdfParser.parse(tmp);
         // 招商银行个人流水（对公/其他版式仍走原 OCR 策略）
         case "CMB" -> CmbNativePdfParser.parse(tmp);
         // 平安银行个人账户交易明细（PAB 水印 + 折行对手信息）
@@ -1439,7 +1446,7 @@ public class StatementImportService {
     GenericStatementParser.Result generic = GenericStatementParser.parseOcr(pages);
     return adoptGeneric(generic, specificQuality, genericWarnings,
       "该文件未包含可识别的银行名称或版式，无法自动识别，请在上传时手动选择银行"
-        + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CMB/PAB/WECHAT）。");
+        + "（ICBC/PSBC/GXRCB/ABCHX/CCB/BOC/GLGMCZYH/GLYH/GBB/LZYH/CMBC/CIB/CEB/CMB/PAB/WECHAT）。");
   }
 
   /** 只取表头（账号/户名/账期），用于表格识别结果补齐字段 */

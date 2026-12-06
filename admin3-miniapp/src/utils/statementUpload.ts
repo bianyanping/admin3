@@ -5,57 +5,75 @@ import { BANK_OPTIONS } from '@/constants/banks';
 import { askPassword } from '@/store/passwordPrompt';
 import type { StatementImportResult } from '@/types';
 
-/** 单个上传文件大小上限，与后端 max-file-size 一致 */
-export const MAX_STATEMENT_FILE_BYTES = 20 * 1024 * 1024;
+/** 单个上传文件大小上限（MB），与后端 max-file-size 一致 */
+export const MAX_STATEMENT_FILE_MB = 50;
+export const MAX_STATEMENT_FILE_BYTES = MAX_STATEMENT_FILE_MB * 1024 * 1024;
+/** 单次最多可选文件数，与 Web 端一致 */
+export const MAX_STATEMENT_FILES = 20;
+/** 支持的文件扩展名 */
+const SUPPORTED_EXTENSION = /\.(pdf|xlsx?|csv|jpe?g|png|bmp|tiff?)$/i;
 
-/** 用户在选择银行 / 输入密码弹层中主动取消：页面应静默结束，不弹「上传失败」 */
+/** 用户在选择银行 / 输入密码弹层中主动取消：记录具体原因，便于多文件结果逐条展示 */
 export class UploadCanceledError extends Error {
-  constructor() {
-    super('已取消上传');
+  constructor(message = '已取消上传') {
+    super(message);
     this.name = 'UploadCanceledError';
   }
-}
-
-/** 判断是否为用户主动取消 */
-export function isUploadCanceled(err: unknown): boolean {
-  return err instanceof UploadCanceledError;
 }
 
 export interface PickedStatementFile {
   name: string;
   path: string;
   size: number;
+  /** 选择时即判定无效（格式/大小），不作为上传任务提交 */
+  invalidReason?: string;
 }
 
-/** 从微信聊天记录选择一个流水文件，做类型与大小校验；用户取消返回 null */
-export async function pickStatementFile(): Promise<PickedStatementFile | null> {
+const formatMB = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+
+/**
+ * 从微信聊天记录选择一个或多个流水文件，逐个做类型与大小校验。
+ * 用户取消返回 null；无效文件保留在结果中，由页面展示具体原因。
+ */
+export async function pickStatementFiles(): Promise<PickedStatementFile[] | null> {
   if (process.env.TARO_ENV !== 'weapp') {
     Taro.showToast({ title: '请在微信中使用上传功能', icon: 'none' });
     return null;
   }
 
-  let file: { name: string; path: string; size: number } | undefined;
+  let files: { name: string; path: string; size: number }[] = [];
   try {
     const picked = await Taro.chooseMessageFile({
-      count: 1,
+      count: MAX_STATEMENT_FILES,
       type: 'file',
       extension: ['pdf', 'xls', 'xlsx', 'csv', 'jpg', 'jpeg', 'png', 'bmp', 'tif', 'tiff']
     });
-    file = picked.tempFiles?.[0];
+    files = picked.tempFiles || [];
   } catch (err) {
     // 用户取消选择
     return null;
   }
-  if (!file) return null;
-  if (!/\.(pdf|xlsx?|csv|jpe?g|png|bmp|tiff?)$/i.test(file.name)) {
-    Taro.showToast({ title: '仅支持 PDF、Excel、支付宝 CSV 或图片文件', icon: 'none' });
-    return null;
-  }
-  if (file.size > MAX_STATEMENT_FILE_BYTES) {
-    Taro.showToast({ title: '单个文件不能超过 20MB', icon: 'none' });
-    return null;
-  }
-  return { name: file.name, path: file.path, size: file.size };
+  if (files.length === 0) return null;
+
+  return files.map((file) => {
+    if (!SUPPORTED_EXTENSION.test(file.name)) {
+      return {
+        name: file.name,
+        path: file.path,
+        size: file.size,
+        invalidReason: '格式不支持，仅支持 PDF、Excel（xls/xlsx）、支付宝 CSV 或图片（jpg/png/bmp/tif）'
+      };
+    }
+    if (file.size > MAX_STATEMENT_FILE_BYTES) {
+      return {
+        name: file.name,
+        path: file.path,
+        size: file.size,
+        invalidReason: `文件大小 ${formatMB(file.size)}，超过 ${MAX_STATEMENT_FILE_MB}MB 上限`
+      };
+    }
+    return { name: file.name, path: file.path, size: file.size };
+  });
 }
 
 /**
@@ -139,7 +157,7 @@ export async function uploadStatementWithPrompt(
       if (/未包含银行名称|无法自动识别|未能从.*识别银行/.test(message)) {
         // 页面用顶部状态行展示进度，这里不再弹全屏 loading
         const picked = options.askBank ? await options.askBank() : await pickBankCode();
-        if (!picked) throw new UploadCanceledError();
+        if (!picked) throw new UploadCanceledError('未选择账单所属银行');
         bankCode = picked;
         continue;
       }
@@ -147,7 +165,9 @@ export async function uploadStatementWithPrompt(
         const invalid = err instanceof PdfPasswordError ? err.invalid : /错误|不正确/.test(message);
         console.info(`[Upload] 命中密码分支，弹出密码层 invalid=${invalid}`);
         const pwd = await askPdfPassword(message, invalid);
-        if (pwd === null) throw new UploadCanceledError();
+        if (pwd === null) {
+          throw new UploadCanceledError(invalid ? '密码错误，已取消输入打开密码' : '未输入打开密码');
+        }
         if (pwd) password = pwd;
         continue;
       }
@@ -157,67 +177,70 @@ export async function uploadStatementWithPrompt(
   throw new Error('多次重试仍未成功，请检查文件后重试');
 }
 
-/** 统一展示导入结果：重复账期、校验提示、入库摘要 */
-export function showImportResult(result: StatementImportResult) {
+/** 多文件上传中单个文件的状态 */
+export type StatementUploadItemStatus =
+  | 'pending'
+  | 'uploading'
+  | 'success'
+  | 'duplicated'
+  | 'merged'
+  | 'failed';
+
+/** 多文件上传的逐文件结果 */
+export interface StatementUploadItem {
+  id: string;
+  file: PickedStatementFile;
+  status: StatementUploadItemStatus;
+  /** 选择阶段就失败（格式/大小）时为 false，不提供重试 */
+  retryable: boolean;
+  /** 成功 / 重复 / 合并的摘要 */
+  summary?: string;
+  /** 失败原因 */
+  error?: string;
+  /** 成功结果（信用报告可用于跳转明细） */
+  result?: StatementImportResult;
+}
+
+export interface StatementResultSummary {
+  status: 'success' | 'duplicated' | 'merged';
+  summary: string;
+}
+
+/** 把导入结果转成可直接展示的状态与摘要（报告与流水自动分流、重复判定） */
+export function describeImportResult(result: StatementImportResult): StatementResultSummary {
   if (result.documentType === 'CREDIT_REPORT') {
     if (result.duplicated) {
-      Taro.showModal({
-        title: '无需重复上传',
-        content: '该文件已存在，未重复入库。',
-        confirmText: '查看列表'
-      }).then((res) => {
-        if (res.confirm) {
-          Taro.navigateTo({ url: '/pages/credit-reports/index' });
-        }
-      });
-      return;
+      return { status: 'duplicated', summary: '该信用报告已存在，未重复入库' };
     }
-    const lines = [
-      `主体：${result.reportName || '--'}`,
-      `文件编号：${result.reportNo || '--'}`,
-      `明细：${result.reportItemCount ?? 0} 条`
-    ];
-    // 上传结果直接串联到报告明细；拿不到主键时退回报告列表
-    Taro.showModal({
-      title: '上传成功',
-      content: lines.join('\n'),
-      confirmText: '查看报告',
-      cancelText: '知道了'
-    }).then((res) => {
-      if (!res.confirm) return;
-      const url = result.reportId
-        ? `/pages/credit-report-detail/index?id=${result.reportId}`
-        : '/pages/credit-reports/index';
-      Taro.navigateTo({ url });
-    });
-    return;
+    const summary = [
+      result.reportName ? `主体：${result.reportName}` : '',
+      result.reportNo ? `报告编号：${result.reportNo}` : '',
+      `明细 ${result.reportItemCount ?? 0} 条`
+    ].filter(Boolean).join('；');
+    return { status: 'success', summary };
   }
-  if (result.duplicated) {
-    Taro.showModal({
-      title: '无需重复上传',
-      content: '该账期的账单已存在，未重复入库。',
-      showCancel: false
-    });
-    return;
-  }
-  const bank = `${result.bankName || ''} ${result.accountHolder || ''}`.trim();
-  const lines = [
-    `银行/户名：${bank || '--'}`,
-    `账期：${result.startDate || '--'} ~ ${result.endDate || '--'}`,
-    `明细：${result.transactionCount} 笔`,
-    result.merged ? '账期重叠，已与同账号账单合并去重' : ''
-  ].filter(Boolean);
 
-  if (result.warnings && result.warnings.length > 0) {
-    const shown = result.warnings.slice(0, 5).join('\n');
-    const more = result.warnings.length > 5 ? `\n…共 ${result.warnings.length} 条提示` : '';
-    Taro.showModal({
-      title: '已入库，请核对校验提示',
-      content: `${lines.join('\n')}\n\n${shown}${more}`,
-      showCancel: false,
-      confirmText: '知道了'
-    });
-    return;
+  if (result.duplicated) {
+    return { status: 'duplicated', summary: '该账期账单已存在，未重复入库' };
   }
-  Taro.showModal({ title: '上传成功', content: lines.join('\n'), showCancel: false });
+
+  const bank = `${result.bankName || ''} ${result.accountHolder || ''}`.trim();
+  const summary = [
+    bank ? `银行/户名：${bank}` : '',
+    `账期：${result.startDate || '--'} ~ ${result.endDate || '--'}`,
+    `明细 ${result.transactionCount} 笔`,
+    result.merged ? '账期重叠，已合并去重' : ''
+  ].filter(Boolean).join('；');
+  return { status: result.merged ? 'merged' : 'success', summary };
+}
+
+/** 把上传异常转成用户可读原因（去掉内部阶段前缀） */
+export function uploadErrorMessage(err: unknown): string {
+  if (err instanceof UploadCanceledError) {
+    return err.message || '已取消上传';
+  }
+  const raw =
+    (err as Error)?.message || (err as { errMsg?: string })?.errMsg || '上传失败，请稍后重试';
+  const cleaned = raw.replace(/^(\[[^\]]+\]\s*)+/, '').trim();
+  return cleaned || '上传失败，请稍后重试';
 }

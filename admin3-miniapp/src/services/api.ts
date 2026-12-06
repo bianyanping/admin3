@@ -1073,6 +1073,14 @@ export async function getCreditReportDetail(id: number): Promise<CreditReportDet
   return request<CreditReportDetail>(`/credit-reports/${id}`);
 }
 
+/** 删除征信报告：后端按组织数据范围校验，越权或权限不足返回 403 */
+export async function deleteCreditReport(id: number): Promise<void> {
+  if (!isWeapp) {
+    throw new Error('请在微信中删除综合信息');
+  }
+  await request<void>(`/credit-reports/${id}`, { method: 'DELETE' });
+}
+
 /** 从下载响应的临时文件中解析后端返回的 JSON message，失败时返回空串 */
 async function readDownloadErrorMessage(tempFilePath: string): Promise<string> {
   try {

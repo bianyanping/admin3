@@ -37,13 +37,18 @@ server:
   port: 80
   tomcat:
     threads:
-      max: 200
-      min-spare: 20
+      # 4 核 4G 场景：100 个工作线程已远超实际并发，再高只会增加线程栈与上下文切换开销
+      max: 100
+      min-spare: 10
     max-connections: 8192
     accept-count: 200
     connection-timeout: 20s
 
 admin3:
+  import:
+    # 流水解析异步任务线程池大小（4 核 4G 默认 3：核数 - 1，留 1 核给 Tomcat/GC）。
+    # 每个任务会持有文件字节与 PDF 渲染/OCR 缓冲，调大前先确认内存余量。
+    task-pool-size: 3
   ocr:
     # 扫描件识别提供方：table=表格文字识别V2；doc-parser=文档解析（Unlimited-OCR）
     provider: doc-parser

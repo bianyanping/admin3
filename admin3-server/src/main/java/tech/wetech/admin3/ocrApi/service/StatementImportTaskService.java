@@ -3,6 +3,7 @@ package tech.wetech.admin3.ocrApi.service;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tech.wetech.admin3.common.BusinessException;
 import tech.wetech.admin3.common.CommonResultStatus;
@@ -87,15 +88,25 @@ public class StatementImportTaskService {
 
   private final StatementImportService importService;
   private final Map<String, Task> tasks = new ConcurrentHashMap<>();
-  /** 单实例 2 线程即可：文件通常 <5MB，解析/OCR 是 IO 密集型 */
-  private final ExecutorService executor = Executors.newFixedThreadPool(2, runnable -> {
-    Thread thread = new Thread(runnable, "statement-import");
-    thread.setDaemon(true);
-    return thread;
-  });
+  /**
+   * 解析任务线程池：大小由 {@code admin3.import.task-pool-size} 配置，默认 3。
+   *
+   * <p>4 核 4G 场景取「核数 - 1」：留 1 个核给 Tomcat/GC，避免解析与请求处理互相抢核；
+   * 每个任务会持有一份文件字节（≤50MB）以及 PDFBox 渲染/OCR 的临时缓冲，
+   * 并发再高会显著抬高峰值内存，4G 机器不适合按吞吐量盲目放大。
+   */
+  private final ExecutorService executor;
 
-  public StatementImportTaskService(StatementImportService importService) {
+  public StatementImportTaskService(StatementImportService importService,
+                                    @Value("${admin3.import.task-pool-size:3}") int taskPoolSize) {
     this.importService = importService;
+    int poolSize = Math.max(1, taskPoolSize);
+    this.executor = Executors.newFixedThreadPool(poolSize, runnable -> {
+      Thread thread = new Thread(runnable, "statement-import");
+      thread.setDaemon(true);
+      return thread;
+    });
+    log.info("流水解析任务线程池初始化 size={}", poolSize);
   }
 
   /**

@@ -258,7 +258,8 @@ import {ElMessage, ElMessageBox} from 'element-plus';
 import {Download, Search, Share, Upload, UploadFilled, View, Plus, Edit, Delete, ArrowDown} from '@element-plus/icons-vue';
 import {
   createStatement, deleteStatement, updateStatement,
-  downloadImportTemplate, downloadSourceFile, importStatement, listShareUsers, listShares,
+  DIRECT_UPLOAD_MAX_BYTES, downloadImportTemplate, downloadSourceFile, importStatement,
+  importStatementByChunks, listShareUsers, listShares,
   listStatements, revokeShare, saveBlob, shareStatement
 } from '../api/bankStatement';
 import {useIsMobile} from '../composables/useIsMobile';
@@ -400,16 +401,28 @@ const askPassword = async (message: string): Promise<string | null> => {
 
 /**
  * 单个文件导入：识别不到银行时弹窗选银行，加密 PDF 弹窗输密码，选定后带参数重试。
+ *
+ * <p>≤2MB 走 multipart 同步上传；>2MB 走分片上传 + 异步解析轮询（与小程序一致），
+ * 两条链路的返回/错误形状一致，因此重试逻辑可以共用。
  */
 const uploadOne = async (file: any): Promise<any> => {
   let bankCode = uploadForm.bankCode;
   let password: string | undefined;
+  const raw = file.raw as File | undefined;
+  const size = raw?.size ?? file.size ?? 0;
+  const useChunks = size > DIRECT_UPLOAD_MAX_BYTES;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const formData = new FormData();
-    formData.append('file', file.raw as File);
-    if (bankCode) formData.append('bankCode', bankCode);
-    if (password) formData.append('password', password);
     try {
+      if (useChunks) {
+        if (!raw) {
+          throw new Error('文件对象已失效，请重新选择文件');
+        }
+        return await importStatementByChunks(raw, {bankCode, password});
+      }
+      const formData = new FormData();
+      formData.append('file', raw as File);
+      if (bankCode) formData.append('bankCode', bankCode);
+      if (password) formData.append('password', password);
       return await importStatement(formData, {silent: true});
     } catch (e: any) {
       const message = e?.response?.data?.message || '';

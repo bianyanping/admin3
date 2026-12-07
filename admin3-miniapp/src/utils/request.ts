@@ -29,6 +29,8 @@ export const clearToken = () => {
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   data?: Record<string, any>;
+  /** 超时毫秒数；不传沿用微信默认 60s，大分片上传时可显式放宽 */
+  timeout?: number;
 }
 
 let redirectingToLogin = false;
@@ -93,6 +95,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     url: `${base}${path}`,
     method,
     data,
+    timeout: options.timeout,
     header: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {})

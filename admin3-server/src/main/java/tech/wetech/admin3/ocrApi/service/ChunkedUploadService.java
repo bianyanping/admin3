@@ -20,9 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 分片上传（小程序云通道用）。
  *
- * <p>背景：体验版里 callContainer 对二进制（ArrayBuffer）请求体在发请求前就被 SDK 拒绝
- * （错误对象为空，无 errMsg），而 JSON 文本请求体 ≤ 100KiB 是稳定可用的。
- * 因此客户端把文件切成 64KB 原始字节的片，base64 后约 87KB 放进 JSON body 逐片上传，
+ * <p>客户端把文件切成 1MB 原始字节的片，base64 后单请求约 1.4MB，放进 JSON body 逐片上传；
  * 服务端按 uploadId 暂存为临时分片文件，合并后走与多部分上传完全一致的导入链路。
  *
  * <p>会话与分片都在临时目录，30 分钟未完成自动清理；实例重启会丢失未完成分片
@@ -35,7 +33,7 @@ public class ChunkedUploadService {
 
   /** 与 multipart max-file-size 一致 */
   private static final int MAX_BYTES = 50 * 1024 * 1024;
-  /** 64KB/片时 50MB 需要 800 片，这里留足余量 */
+  /** 1MB/片时 50MB 只需 50 片，1024 上限留足余量（也兼容客户端使用更小的分片） */
   private static final int MAX_CHUNKS = 1024;
   /** 同时存在的上传会话上限 */
   private static final int MAX_SESSIONS = 50;

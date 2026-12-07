@@ -55,6 +55,7 @@ import tech.wetech.admin3.ocrApi.parser.GlBankNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.GxrcbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.LzyhNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.MinshengNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.MinshengPersonalNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.NativePdfStatementParser;
 import tech.wetech.admin3.ocrApi.parser.PabNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.PsbcHistoryNativePdfParser;
@@ -1168,7 +1169,11 @@ public class StatementImportService {
         case "GBB" -> BeibuGulfNativePdfParser.parse(tmp);
         // 柳州银行
         case "LZYH" -> LzyhNativePdfParser.parse(tmp);
-        case "CMBC" -> MinshengNativePdfParser.parse(tmp);
+        // 民生银行有两套版式：对公「对公账户交易明细」（借贷分列）与
+        // 个人「个人账户对账单」（单金额列带符号），按标题/表头识别
+        case "CMBC" -> MinshengPersonalNativePdfParser.supports(tmp)
+          ? MinshengPersonalNativePdfParser.parse(tmp)
+          : MinshengNativePdfParser.parse(tmp);
         // 兴业银行
         case "CIB" -> CibNativePdfParser.parse(tmp);
         // 中国光大银行对公账户对账单（单金额列 + 借/贷方向，明细倒序）

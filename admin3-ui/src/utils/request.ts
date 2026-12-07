@@ -24,7 +24,8 @@ service.interceptors.request.use(
 
 service.interceptors.response.use(
     (response: AxiosResponse) => {
-        if (response.status === 200) {
+        // 2xx 都算成功：分片合并等接口返回 202 Accepted，不能只认 200
+        if (response.status >= 200 && response.status < 300) {
             return response;
         } else {
             Promise.reject();

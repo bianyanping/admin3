@@ -148,9 +148,9 @@ public class BankStatementImportController {
   /**
    * 分片上传 - 写入第 index 片（0 开始）。
    *
-   * <p>请求体是 JSON（base64 后的分片），而不是二进制：体验版里 callContainer 对
-   * ArrayBuffer 请求体会在发请求前被 SDK 拒绝，JSON 文本 ≤100KiB 才稳定可用。
-   * 同一片重复上传会覆盖，客户端可安全重试。
+   * <p>请求体是 JSON（base64 后的分片），便于小程序 / 网页端统一走普通 HTTP 接口。
+   * 分片原始大小 1MB，base64 后单请求约 1.4MB，未触及 multipart 限制，也在 wx.request
+   * 与 Tomcat JSON 请求的常规上限内。同一片重复上传会覆盖，客户端可安全重试。
    */
   @PostMapping(path = "/import-chunk/{uploadId}/{index}", consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, Object>> putChunk(@PathVariable("uploadId") String uploadId,
@@ -186,7 +186,7 @@ public class BankStatementImportController {
                                  String bankCode, Boolean forceOcr, String password) {
   }
 
-  /** 分片上传请求体：data 为分片原始字节的 base64（64KB 原文 ≈ 87KB，低于 100KiB 文本上限） */
+  /** 分片上传请求体：data 为分片原始字节的 base64（1MB 原文 ≈ 1.4MB JSON） */
   public record ChunkAppendRequest(String data) {
   }
 

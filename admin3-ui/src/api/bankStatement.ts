@@ -235,6 +235,231 @@ export function importStatement(formData: FormData, options?: { silent?: boolean
   } as any);
 }
 
+/* ==========================================================================
+ * 分片上传 + 异步解析（与大程序端一致）：
+ * ≤2MB 仍走上面的 multipart 同步接口；>2MB 走 import-chunk/*，
+ * 合并后提交后台解析任务，再轮询 import-tasks/{taskId} 取结果。
+ * ========================================================================== */
+
+/** 小文件同步上传阈值：超过后改走分片 + 异步任务 */
+export const DIRECT_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
+/** 分片原始字节数：1MB，base64 后单请求约 1.4MB（小程序使用同一值） */
+export const STATEMENT_CHUNK_BYTES = 1024 * 1024;
+/** 单个文件分片上传整体超时 */
+const CHUNK_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+/** 异步解析任务最长轮询时长 */
+const IMPORT_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+/** 单文件大小上限，与后端 multipart / 分片服务保持一致 */
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+export interface StatementImportTaskView {
+  taskId: string;
+  status: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED' | string;
+  code?: string;
+  result?: any;
+  message?: string;
+}
+
+interface StatementImportFailure extends Error {
+  /** 业务最终失败：直接上抛，不再重试 */
+  importFinal?: boolean;
+  /** 保持与 axios 错误一致的形状，调用方可沿用 e.response.data.message 取文案 */
+  response?: { data?: { message?: string; code?: string } };
+}
+
+const importFailure = (message: string, code?: string): StatementImportFailure => {
+  const error = new Error(message) as StatementImportFailure;
+  error.importFinal = true;
+  error.response = { data: { message, code } };
+  return error;
+};
+
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+/** 读取本地 File 为 ArrayBuffer（分片上传用） */
+const readFileAsArrayBuffer = (file: File): Promise<ArrayBuffer> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
+    reader.readAsArrayBuffer(file);
+  });
+
+/** Uint8Array 转 base64；按 32KB 分批拼接，避免参数过多导致栈溢出 */
+const bytesToBase64 = (bytes: Uint8Array): string => {
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+};
+
+// 分片上传初始化：登记文件名、分片数、总大小与解析参数
+function initStatementChunk(payload: {
+  fileName: string;
+  totalChunks: number;
+  totalSize: number;
+  bankCode?: string;
+  password?: string;
+}) {
+  return request({
+    url: `${BASE_URI}/bank-statements/import-chunk/init`,
+    method: 'post',
+    data: payload,
+    timeout: 60000,
+    silent: true
+  } as any);
+}
+
+// 上传第 index 片（0 开始），同一片重复上传会覆盖
+function putStatementChunk(uploadId: string, index: number, data: string) {
+  return request({
+    url: `${BASE_URI}/bank-statements/import-chunk/${uploadId}/${index}`,
+    method: 'post',
+    data: {data},
+    timeout: 120000,
+    silent: true
+  } as any);
+}
+
+// 合并分片并提交异步解析任务，返回 taskId
+function completeStatementChunk(uploadId: string) {
+  return request({
+    url: `${BASE_URI}/bank-statements/import-chunk/${uploadId}/complete`,
+    method: 'post',
+    timeout: 120000,
+    silent: true
+  } as any);
+}
+
+// 查询异步解析任务状态
+function getStatementImportTask(taskId: string) {
+  return request({
+    url: `${BASE_URI}/bank-statements/import-tasks/${taskId}`,
+    method: 'get',
+    timeout: 30000,
+    silent: true
+  } as any);
+}
+
+/**
+ * 轮询异步解析任务：DONE 返回结果，FAILED 抛业务错误，404 视为任务丢失。
+ * 连续 3 次请求失败才判定失败，避免一次网络抖动就中断。
+ */
+async function pollStatementImportTask(taskId: string): Promise<any> {
+  const deadline = Date.now() + IMPORT_POLL_TIMEOUT_MS;
+  let failures = 0;
+  let attempt = 0;
+  while (Date.now() < deadline) {
+    attempt += 1;
+    try {
+      const res: any = await getStatementImportTask(taskId);
+      const view: StatementImportTaskView = res?.data;
+      failures = 0;
+      if (view?.status === 'DONE' && view.result) {
+        return view.result;
+      }
+      if (view?.status === 'FAILED') {
+        throw importFailure(view.message || '导入失败，请重试', view.code);
+      }
+    } catch (err: any) {
+      if (err?.importFinal) {
+        throw err;
+      }
+      if (err?.response?.status === 404) {
+        throw importFailure('解析任务已丢失（服务可能重启或任务已清理），请重新上传');
+      }
+      failures += 1;
+      if (failures >= 3) {
+        throw importFailure(`连续 3 次查询解析任务失败：${err?.message || err}`);
+      }
+    }
+    // 退避：1s、2s、3s… 最多 8s，整体仍受 10 分钟上限约束
+    await delay(Math.min(1000 * attempt, 8000));
+  }
+  throw importFailure(
+    `解析超过 ${IMPORT_POLL_TIMEOUT_MS / 60000} 分钟仍未完成，请稍后在账单列表确认结果，或重新上传`
+  );
+}
+
+/**
+ * 大文件分片上传 + 异步解析（与小程序一致的链路）。
+ *
+ * <p>返回值保持 `{data: ImportResult}` 的形状，调用方与同步上传共用同一套结果处理。
+ * 失败时抛出带 `response.data.message` 的错误（任务失败 / 分片失败都适用），
+ * 便于上层沿用「银行识别失败重选、加密 PDF 补密码」的重试逻辑。
+ */
+export async function importStatementByChunks(
+  file: File,
+  options: { bankCode?: string; password?: string } = {}
+): Promise<{ data: any }> {
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await readFileAsArrayBuffer(file);
+  } catch (err: any) {
+    throw importFailure(`[读取文件] ${err?.message || err}`);
+  }
+  if (!buffer || buffer.byteLength === 0) {
+    throw importFailure('[读取文件] 文件内容为空，请重新选择');
+  }
+  if (buffer.byteLength > MAX_UPLOAD_BYTES) {
+    throw importFailure('[读取文件] 单个文件不能超过 50MB，请压缩或拆分后再上传');
+  }
+  const totalChunks = Math.max(1, Math.ceil(buffer.byteLength / STATEMENT_CHUNK_BYTES));
+  const created: any = await initStatementChunk({
+    fileName: file.name,
+    totalChunks,
+    totalSize: buffer.byteLength,
+    bankCode: options.bankCode || undefined,
+    password: options.password || undefined
+  });
+  const uploadId = created?.data?.uploadId;
+  if (!uploadId) {
+    throw importFailure('服务端未返回上传任务编号');
+  }
+
+  const deadline = Date.now() + CHUNK_UPLOAD_TIMEOUT_MS;
+  for (let index = 0; index < totalChunks; index++) {
+    if (Date.now() > deadline) {
+      throw importFailure(
+        `[上传超时] 分片上传超过 ${CHUNK_UPLOAD_TIMEOUT_MS / 60000} 分钟（已传 ${index}/${totalChunks} 片），请检查网络后重新上传`
+      );
+    }
+    const start = index * STATEMENT_CHUNK_BYTES;
+    const end = Math.min(start + STATEMENT_CHUNK_BYTES, buffer.byteLength);
+    const data = bytesToBase64(new Uint8Array(buffer, start, end - start));
+    let lastError: any = null;
+    // 每片最多重试 1 次：服务端覆盖同一片，不会产生重复数据
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await putStatementChunk(uploadId, index, data);
+        lastError = null;
+        break;
+      } catch (err: any) {
+        const status = err?.response?.status;
+        // 4xx 是服务端明确拒绝（登录失效、参数问题），重试没有意义
+        if (status && status >= 400 && status < 500) {
+          throw err;
+        }
+        lastError = err;
+      }
+    }
+    if (lastError) {
+      throw lastError;
+    }
+  }
+
+  const completed: any = await completeStatementChunk(uploadId);
+  const taskId = completed?.data?.taskId;
+  if (!taskId) {
+    throw importFailure('服务端未返回解析任务编号');
+  }
+  const result = await pollStatementImportTask(taskId);
+  return {data: result};
+}
+
+
 // 下载流水导入 Excel 模板（需要鉴权，用 blob）
 export function downloadImportTemplate() {
   return request({

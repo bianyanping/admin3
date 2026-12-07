@@ -1478,8 +1478,8 @@ export async function getFrequentExpenses(params: {
 
 /** 小文件走 multipart 单次上传；超过该阈值改走分片上传（大文件、弱网更稳） */
 const DIRECT_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
-/** 分片原始字节数：64KB base64 后约 87KB，单片请求体较小，弱网下更稳 */
-const CHUNK_RAW_BYTES = 64 * 1024;
+/** 分片原始字节数：1MB，base64 后单请求约 1.4MB（与网页端使用同一值） */
+const CHUNK_RAW_BYTES = 1024 * 1024;
 /** 分片上传整体超时 */
 const UPLOAD_TOTAL_TIMEOUT_MS = 10 * 60 * 1000;
 /** 异步导入最长轮询时长 */
@@ -1616,7 +1616,7 @@ const toBase64 = (bytes: Uint8Array): string => {
 /**
  * 分片上传（普通 HTTP 接口）。
  *
- * <p>把文件切成 64KB 原始字节的片，base64 后放进 JSON 逐片 POST；
+ * <p>把文件切成 1MB 原始字节的片，base64 后放进 JSON 逐片 POST；
  * 合并接口返回 taskId 后轮询解析结果，避免长连接一直挂到 OCR 结束。
  */
 async function uploadViaChunks(
@@ -1641,6 +1641,7 @@ async function uploadViaChunks(
   onProgress?.({ stage: 'upload', text: '正在创建上传任务' });
   const created = await request<{ uploadId?: string }>('/bank-statements/import-chunk/init', {
     method: 'POST',
+    timeout: 120000,
     data: {
       fileName,
       totalChunks,
@@ -1675,6 +1676,7 @@ async function uploadViaChunks(
       try {
         await request(`/bank-statements/import-chunk/${uploadId}/${index}`, {
           method: 'POST',
+          timeout: 120000,
           data: { data }
         });
         lastError = null;
@@ -1702,7 +1704,7 @@ async function uploadViaChunks(
   onProgress?.({ stage: 'upload', text: '文件已上传，正在合并' });
   const completed = await request<{ taskId?: string }>(
     `/bank-statements/import-chunk/${uploadId}/complete`,
-    { method: 'POST' }
+    { method: 'POST', timeout: 120000 }
   );
   if (!completed?.taskId) {
     throw finalError('服务端未返回任务编号');

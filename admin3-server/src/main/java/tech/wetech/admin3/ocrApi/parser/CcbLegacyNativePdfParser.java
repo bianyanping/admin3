@@ -51,8 +51,12 @@ public final class CcbLegacyNativePdfParser {
   /** 金额单元格会被折成多个碎片（如「321721.3」+「4」），逐个碎片都要能识别 */
   private static final Pattern MONEY_FRAGMENT = Pattern.compile(
     "-?(\\d[\\d,]*(\\.\\d*)?|\\.\\d+)");
-  /** 千分位纯整数（如 2,135,478）：大额余额折成两行时的整数部分 */
-  private static final Pattern THOUSANDS_INTEGER = Pattern.compile("\\d{1,3}(,\\d{3})+");
+  /** 整数部分带结尾小数点（如 1007860.）：无千分位的大额余额折成「整数.」+「小数」两行 */
+  private static final Pattern INTEGER_DOT = Pattern.compile("-?\\d[\\d,]*\\.");
+  /** 整数部分（含无千分位形式，如 1033477）：其后可能跟「.19」形式的小数碎片 */
+  private static final Pattern INTEGER_PREFIX = Pattern.compile("-?\\d[\\d,]*");
+  /** 续行纯数字碎片（如 98）：接在「1007860.」之后组成完整余额 */
+  private static final Pattern DIGITS_ONLY = Pattern.compile("\\d+");
   /** 纯小数碎片（如 .80）：大额余额折成两行时的小数部分 */
   private static final Pattern FRACTION_ONLY = Pattern.compile("\\.\\d+");
   private static final Pattern DATE8 = Pattern.compile("\\d{8}");
@@ -380,9 +384,10 @@ public final class CcbLegacyNativePdfParser {
    * 识别余额列里的行锚点碎片。
    *
    * <p>多数余额一行完整（含小数点，MONEY 直接匹配）；但百万级以上的大额余额会被折成两行——
-   * 整数部分（如 2,135,478）一行、小数部分（如 .80）下一行，整数碎片不含小数点、无法被 MONEY
-   * 识别。若漏掉这些锚点，该笔交易的各列会被并入相邻锚点，导致余额/日期/金额拼接错乱、整笔被丢弃。
-   * 这里补充识别「千分位纯整数 + 紧随其后的纯小数碎片」这一折行形态。
+   * 整数部分（如 2,135,478 / 1007860.）一行、小数部分（如 .80 / 98）下一行，整数碎片不含
+   * 完整小数、无法被 MONEY 识别。若漏掉这些锚点，该笔交易的各列会被并入相邻锚点，导致
+   * 余额/日期/金额拼接错乱、整笔被丢弃（表现为余额勾稽断裂）。这里补充识别：
+   * 「整数.」+「纯数字续行」、「纯整数」+「.小数」两种折行形态。
    */
   private static List<Chunk> balanceAnchors(List<Chunk> pageChunks) {
     List<Chunk> column = new ArrayList<>();
@@ -400,11 +405,22 @@ public final class CcbLegacyNativePdfParser {
         anchors.add(c);
         continue;
       }
-      if (THOUSANDS_INTEGER.matcher(text).matches() && i + 1 < column.size()) {
-        Chunk next = column.get(i + 1);
-        if (next.y - c.y <= CLUSTER_GAP && FRACTION_ONLY.matcher(next.text.trim()).matches()) {
-          anchors.add(c);
-        }
+      if (i + 1 >= column.size()) {
+        continue;
+      }
+      Chunk next = column.get(i + 1);
+      if (next.y - c.y > CLUSTER_GAP) {
+        continue;
+      }
+      String nextText = next.text.trim();
+      // 「1007860.」+「98」：本行整数部分以小数点结尾，续行是纯小数数字（无小数点）
+      if (INTEGER_DOT.matcher(text).matches() && DIGITS_ONLY.matcher(nextText).matches()) {
+        anchors.add(c);
+        continue;
+      }
+      // 「1033477」+「.19」或「2,135,478」+「.80」：整数部分 + 带小数点的小数碎片
+      if (INTEGER_PREFIX.matcher(text).matches() && FRACTION_ONLY.matcher(nextText).matches()) {
+        anchors.add(c);
       }
     }
     return anchors;

@@ -41,7 +41,8 @@ import java.util.regex.Pattern;
  * <p>要点：
  * <ul>
  *   <li>账号在 PDF 里是按位拆开、字间夹空格打印的，去空白后再入库；</li>
- *   <li>单金额列 + 「借/贷」方向列：贷方=收入（正），借方=支出（负）；</li>
+ *   <li>单金额列 + 「借/贷」方向列：贷方=收入（正），借方=支出（负）；
+ *       失败冲正行仍标「借方」但金额为负数，按资金回流计为收入；</li>
  *   <li>对方账号/名称、摘要、流水号都会折行，且折行可能排在本行之前，
  *       统一按表头坐标归行、按列拼接；</li>
  *   <li>明细为倒序（最新在前），余额勾稽公式为「上一笔余额 − 上一笔金额 = 本笔余额」；</li>
@@ -57,6 +58,13 @@ public final class CebNativePdfParser {
     "交易日期[：:]\\s*(\\d{4})(\\d{2})(\\d{2})\\s*[-–—~至]\\s*(\\d{4})(\\d{2})(\\d{2})");
   private static final Pattern QUERY_TIME = Pattern.compile(
     "查询日期[：:]\\s*(\\d{4}-\\d{2}-\\d{2})\\s*(\\d{2}:\\d{2}:\\d{2})");
+  /** 表头合计按净额口径：借方发生额已扣减失败冲正的负数借方 */
+  private static final Pattern TOTAL_DEBIT = Pattern.compile(
+    "借方发生额[：:]\\s*([\\d,]+\\.\\d{2})");
+  private static final Pattern TOTAL_CREDIT = Pattern.compile(
+    "贷方发生额[：:]\\s*([\\d,]+\\.\\d{2})");
+  private static final Pattern DEBIT_COUNT = Pattern.compile("借方笔数[：:]\\s*(\\d+)");
+  private static final Pattern CREDIT_COUNT = Pattern.compile("贷方笔数[：:]\\s*(\\d+)");
 
   /** 表头文字 → 字段名 */
   private static final Map<String, String> COLUMNS = new LinkedHashMap<>();
@@ -164,6 +172,24 @@ public final class CebNativePdfParser {
     if (m.find()) {
       summary.setApplyTime(m.group(1) + " " + m.group(2));
     }
+    // 表头借贷合计是整期净额（失败冲正以负数借方计入），优先采用，避免明细逐笔累计
+    // 把冲正行按资金回流重分类后与银行口径产生差额
+    m = TOTAL_DEBIT.matcher(compact);
+    if (m.find()) {
+      summary.setTotalExpense(AmountNormalizer.normalize(m.group(1)));
+    }
+    m = TOTAL_CREDIT.matcher(compact);
+    if (m.find()) {
+      summary.setTotalIncome(AmountNormalizer.normalize(m.group(1)));
+    }
+    m = DEBIT_COUNT.matcher(compact);
+    if (m.find()) {
+      summary.setExpenseCount(Integer.parseInt(m.group(1)));
+    }
+    m = CREDIT_COUNT.matcher(compact);
+    if (m.find()) {
+      summary.setIncomeCount(Integer.parseInt(m.group(1)));
+    }
   }
 
   private static void fillDateRange(StatementHeader header, List<TransactionDTO> transactions) {
@@ -182,8 +208,10 @@ public final class CebNativePdfParser {
   }
 
   /**
-   * 汇总按明细累计。表头「借方/贷方发生额、笔数」是整个账期的跨页合计，
-   * 这里只用于差异排查（由导入服务的汇总对账告警兜底），不直接当明细行。
+   * 表头未提供借贷合计时，按明细累计兜底。
+   *
+   * <p>表头合计与明细累计在存在失败冲正时会有一个相等且方向相反的差额：银行按净额统计，
+   * 明细按资金回流重分类，导入校验已把这种差额识别为正常冲正，不告警。
    */
   private static void fillSummary(List<TransactionDTO> transactions, StatementSummary summary) {
     BigDecimal income = BigDecimal.ZERO;
@@ -203,10 +231,18 @@ public final class CebNativePdfParser {
         expenseCount++;
       }
     }
-    summary.setTotalIncome(income);
-    summary.setIncomeCount(incomeCount);
-    summary.setTotalExpense(expense);
-    summary.setExpenseCount(expenseCount);
+    if (summary.getTotalIncome() == null) {
+      summary.setTotalIncome(income);
+    }
+    if (summary.getIncomeCount() == null) {
+      summary.setIncomeCount(incomeCount);
+    }
+    if (summary.getTotalExpense() == null) {
+      summary.setTotalExpense(expense);
+    }
+    if (summary.getExpenseCount() == null) {
+      summary.setExpenseCount(expenseCount);
+    }
   }
 
   private static TransactionDTO buildTransaction(PdfColumnTableReader.Row row, int seq) {
@@ -234,9 +270,11 @@ public final class CebNativePdfParser {
     String rawDirection = compact(text(row, "direction"));
     boolean credit = rawDirection != null && rawDirection.contains("贷");
     boolean debit = rawDirection != null && rawDirection.contains("借");
+    // 交易金额带符号：借方正常为正数，交易失败冲正时银行仍标「借方」但金额为负数
+    // （如 -22,000.00 表示退回），此时应保留金额自身的符号，不能取绝对值后再按借贷方向定号。
     BigDecimal signedAmount = credit
-      ? amount.abs()
-      : debit ? amount.abs().negate() : amount;
+      ? amount
+      : debit ? amount.negate() : amount;
     String direction = signedAmount.signum() > 0 ? "入"
       : signedAmount.signum() < 0 ? "出" : null;
 

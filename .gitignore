@@ -64,6 +64,8 @@ keystorePass.txt
 /release/
 /backend-build.log
 /backend-run.err.log
+/backend-run.log
 /.trae/
 /.screenshots/
 /frontend-build.log
+admin3-ui/vue-manage-system/

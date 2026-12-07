@@ -41,6 +41,7 @@ import tech.wetech.admin3.ocrApi.parser.AlipayCsvStatementParser;
 import tech.wetech.admin3.ocrApi.parser.BeibuGulfNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.BocCorporateNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.BocNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.CcbDetailNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CcbLegacyNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CcbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CebNativePdfParser;
@@ -1148,10 +1149,13 @@ public class StatementImportService {
           : AbcPersonalNativePdfParser.supports(tmp)
             ? AbcPersonalNativePdfParser.parse(tmp)
             : AbcHxNativePdfParser.parse(tmp);
-        // 建行有两套版式：新版对账单用 CcbNativePdfParser，老版「账户明细信息」走专用解析
-        case "CCB" -> CcbLegacyNativePdfParser.supports(tmp)
-          ? CcbLegacyNativePdfParser.parse(tmp)
-          : CcbNativePdfParser.parse(tmp);
+        // 建行有三套版式：企业网银宽表「账户明细信息」、老版稀疏「账户明细信息」、
+        // 新版个人活期对账单，按列特征依次判定
+        case "CCB" -> CcbDetailNativePdfParser.supports(tmp)
+          ? CcbDetailNativePdfParser.parse(tmp)
+          : CcbLegacyNativePdfParser.supports(tmp)
+            ? CcbLegacyNativePdfParser.parse(tmp)
+            : CcbNativePdfParser.parse(tmp);
         // 中国银行有两套版式：对公「账户交易明细」是等宽竖线表格（借贷分列），
         // 个人「交易流水明细清单」是单金额列，走各自专用解析
         case "BOC" -> BocCorporateNativePdfParser.supports(tmp)

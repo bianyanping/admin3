@@ -611,14 +611,47 @@ public class RiskMetricAggregationRepository {
 
   /**
    * 余额连续性：逐笔余额不满足「上一笔余额 + 本笔金额 = 本笔余额」的笔数。
+   *
+   * <p>银行流水 PDF 有两种时间方向：
+   * <ul>
+   *   <li>正序（大多数模板）：首页最早、末页最新 → 入库 id 递增 = 时间递增；</li>
+   *   <li>倒序（工行 / 农行 / 部分城商行模板）：首页就是最新一笔 → 入库 id 递增 = 时间递减。</li>
+   * </ul>
+   * 因此对每张流水单分别算 id ASC / DESC 两个方向的断点数，取小的那一个，
+   * 再汇总到户名，避免硬套同一个 ORDER BY 把倒序流水单每一笔都算成断点。
+   *
+   * <p><b>为什么只用 id 排序？</b>流水单行的 trans_date 只是 PDF 里打出来的"交易日期"，
+   * 无法反映同一日期内多笔交易的真实先后（trans_time / seq_no 多数为空或不可靠）；
+   * 而行 id 按 PDF 从上到下写入，天然等价于 "OCR 读取顺序"，恰好就是用户看到的真实时间顺序。
    */
   public long balanceBreaks(Scope scope, String holderNorm, LocalDate from, LocalDate to) {
     MapSqlParameterSource params = new MapSqlParameterSource();
-    String sql = "select count(*) from (select t.balance, t.amount, "
-      + "lag(t.balance) over (partition by t.statement_id order by t.trans_date, "
-      + "coalesce(t.trans_time, ''), (t.seq_no is null), t.seq_no, t.id) as prev_balance"
-      + FROM + where(scope, holderNorm, params, range(params, from, to), "t.balance is not null")
-      + ") x where x.prev_balance is not null and abs(x.balance - (x.prev_balance + x.amount)) > 0.01";
+    String baseWhere = where(scope, holderNorm, params, range(params, from, to), "t.balance is not null");
+    // 每张流水单分别算 id ASC / DESC 两种方向的断点数
+    String ascByStmt = "select x.statement_id as sid, count(*) as breaks from ("
+      + "select t.statement_id, t.balance, t.amount, "
+      + "lag(t.balance) over (partition by t.statement_id order by t.id asc) as prev_balance"
+      + FROM + baseWhere
+      + ") x where x.prev_balance is not null and x.amount is not null "
+      + "and abs(x.balance - (x.prev_balance + x.amount)) > 0.01 "
+      + "group by x.statement_id";
+    String descByStmt = "select x.statement_id as sid, count(*) as breaks from ("
+      + "select t.statement_id, t.balance, t.amount, "
+      + "lag(t.balance) over (partition by t.statement_id order by t.id desc) as prev_balance"
+      + FROM + baseWhere
+      + ") x where x.prev_balance is not null and x.amount is not null "
+      + "and abs(x.balance - (x.prev_balance + x.amount)) > 0.01 "
+      + "group by x.statement_id";
+    // MySQL 8.0 不支持 FULL OUTER JOIN：用 UNION ALL 把两侧结果拼起来，按 sid 再聚合
+    String sql = "select coalesce(sum(least(coalesce(s.asc_breaks, 0), "
+      + "coalesce(s.desc_breaks, 0))), 0) from ("
+      + "select x.sid as sid, sum(x.asc_breaks) as asc_breaks, sum(x.desc_breaks) as desc_breaks from ("
+      + "select asc_sq.sid as sid, asc_sq.breaks as asc_breaks, 0 as desc_breaks from ("
+      + ascByStmt + ") asc_sq "
+      + "union all "
+      + "select desc_sq.sid as sid, 0 as asc_breaks, desc_sq.breaks as desc_breaks from ("
+      + descByStmt + ") desc_sq"
+      + ") x group by x.sid) s";
     Long count = jdbc.queryForObject(sql, params, Long.class);
     return count == null ? 0 : count;
   }

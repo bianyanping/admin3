@@ -107,6 +107,10 @@
         <div class="card-row"><span class="k">账号</span><span class="v">{{ row.accountNo }}</span></div>
         <div class="card-row"><span class="k">账期</span><span class="v">{{ row.startDate }} ~ {{ row.endDate }}</span></div>
         <div class="card-row">
+          <span class="k">上传</span>
+          <span class="v">{{ row.uploaderName || row.createUser || '--' }} · {{ row.createTime || '--' }}</span>
+        </div>
+        <div class="card-row">
           <span class="k">收支</span>
           <span class="v">
             <span class="income"><MoneyText :value="row.totalIncome" /></span>

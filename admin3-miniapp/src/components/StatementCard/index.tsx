@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from '@tarojs/components';
 import styles from './index.module.scss';
 import type { Statement, RiskTagItem } from '@/types';
-import { maskAccount } from '@/utils/format';
+import { formatUploadTime, maskAccount } from '@/utils/format';
 import RiskTags from '@/components/RiskTags';
 import MoneyText from '@/components/MoneyText';
 
@@ -36,7 +36,7 @@ const StatementCard: React.FC<StatementCardProps> = ({ statement, tags, onClick,
       </View>
     </View>
 
-    {/* 上传人标签：区分本人上传与他人（本组织及下级组织）上传 */}
+    {/* 上传人标签 + 上传时间：区分本人上传与他人（本组织及下级组织）上传 */}
     <View className={styles.uploaderRow}>
       {statement.isMine ? (
         <Text className={styles.mineTag}>我上传</Text>
@@ -45,6 +45,9 @@ const StatementCard: React.FC<StatementCardProps> = ({ statement, tags, onClick,
           {statement.uploaderName ? `${statement.uploaderName} 上传` : '其他人上传'}
         </Text>
       )}
+      {statement.createTime ? (
+        <Text className={styles.uploadTime}>· {formatUploadTime(statement.createTime)}</Text>
+      ) : null}
     </View>
 
     <View className={styles.holderRow}>

@@ -1,0 +1,347 @@
+.mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.panel {
+  width: 100%;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 24rpx 24rpx 0 0;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 12rpx);
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 32rpx 32rpx 16rpx;
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1d2129;
+}
+
+.subject {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #86909c;
+}
+
+.close {
+  flex-shrink: 0;
+  padding-left: 24rpx;
+  font-size: 28rpx;
+  color: #86909c;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32rpx 16rpx;
+}
+
+.tip {
+  flex: 1;
+  min-width: 0;
+  margin-right: 16rpx;
+  font-size: 22rpx;
+  color: #86909c;
+}
+
+.addBtn {
+  flex-shrink: 0;
+  height: 60rpx;
+  padding: 0 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 30rpx;
+  background: #165dff;
+}
+
+.addBtnText {
+  font-size: 26rpx;
+  color: #fff;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  max-height: 58vh;
+  padding: 4rpx 0;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  padding: 24rpx 32rpx;
+  border-top: 1rpx solid #f2f3f5;
+}
+
+.itemText {
+  flex: 1;
+  min-width: 0;
+}
+
+.itemTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.itemName {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1d2129;
+}
+
+.badge {
+  margin-left: 12rpx;
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  color: #4e5969;
+  background: #f2f3f5;
+  border-radius: 8rpx;
+}
+
+.badgeOn {
+  margin-left: 12rpx;
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  color: #00b42a;
+  background: rgba(0, 180, 42, 0.1);
+  border-radius: 8rpx;
+}
+
+.badgeOff {
+  margin-left: 12rpx;
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  color: #86909c;
+  background: #f7f8fa;
+  border-radius: 8rpx;
+}
+
+.keywordRow {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8rpx;
+}
+
+.keywordTag {
+  margin: 4rpx 10rpx 0 0;
+  padding: 2rpx 12rpx;
+  font-size: 22rpx;
+  color: #4e5969;
+  background: #f2f3f5;
+  border-radius: 8rpx;
+}
+
+.itemMeta {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #86909c;
+}
+
+.itemDesc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #c9cdd4;
+}
+
+.rowActions {
+  flex-shrink: 0;
+  margin-left: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.toggle {
+  min-width: 96rpx;
+  height: 56rpx;
+  padding: 0 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 28rpx;
+  font-size: 24rpx;
+  color: #4e5969;
+  background: #f2f3f5;
+}
+
+.toggleOn {
+  color: #165dff;
+  background: rgba(22, 93, 255, 0.1);
+}
+
+.miniActions {
+  display: flex;
+  align-items: center;
+  margin-top: 10rpx;
+}
+
+.mini {
+  padding: 2rpx 12rpx;
+  font-size: 24rpx;
+  color: #165dff;
+}
+
+.miniDanger {
+  color: #f53f3f;
+}
+
+.busy {
+  opacity: 0.6;
+}
+
+.empty {
+  padding: 48rpx 32rpx;
+  font-size: 26rpx;
+  color: #86909c;
+  text-align: center;
+}
+
+.formScroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 70vh;
+}
+
+.formBox {
+  padding: 0 32rpx 24rpx;
+}
+
+.formTitle {
+  display: block;
+  padding-bottom: 8rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1d2129;
+}
+
+.formLabel {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: #4e5969;
+}
+
+.formInput {
+  margin-top: 10rpx;
+  height: 68rpx;
+  padding: 0 24rpx;
+  font-size: 26rpx;
+  color: #1d2129;
+  background: #f2f3f5;
+  border-radius: 34rpx;
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 10rpx;
+}
+
+.chip {
+  min-width: 120rpx;
+  height: 60rpx;
+  margin: 0 16rpx 12rpx 0;
+  padding: 0 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid #e5e6eb;
+  border-radius: 30rpx;
+  background: #fff;
+}
+
+.chipActive {
+  border-color: #165dff;
+  background: rgba(22, 93, 255, 0.08);
+}
+
+.chipText {
+  font-size: 26rpx;
+  color: #4e5969;
+}
+
+.chipTextActive {
+  color: #165dff;
+}
+
+.chipHint {
+  margin-bottom: 12rpx;
+  font-size: 22rpx;
+  color: #c9cdd4;
+}
+
+.selectField {
+  margin-top: 10rpx;
+  height: 68rpx;
+  padding: 0 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f2f3f5;
+  border-radius: 34rpx;
+}
+
+.selectText {
+  font-size: 26rpx;
+  color: #1d2129;
+}
+
+.selectArrow {
+  font-size: 28rpx;
+  color: #86909c;
+}
+
+.formActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 32rpx;
+}
+
+.formCancel {
+  margin-right: 32rpx;
+  font-size: 28rpx;
+  color: #86909c;
+}
+
+.saveBtn {
+  min-width: 160rpx;
+  height: 68rpx;
+  padding: 0 36rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 34rpx;
+  background: #165dff;
+}
+
+.saveBtnText {
+  font-size: 28rpx;
+  color: #fff;
+}

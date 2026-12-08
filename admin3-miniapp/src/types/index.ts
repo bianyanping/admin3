@@ -524,6 +524,18 @@ export interface KeywordAnalysisResult {
   groups: KeywordGroupResult[];
 }
 
+/** 关键词分组配置：与 Web 端同一套字段 */
+export interface KeywordGroupConfig {
+  id: number;
+  name: string;
+  keywords: string;
+  fields: string;
+  direction: string;
+  enabled: boolean;
+  builtin: boolean;
+  remark: string;
+}
+
 /** 风险警示命中原因 */
 export interface RiskAlertMark {
   matchType: 'NAME_ACCOUNT' | 'NAME';

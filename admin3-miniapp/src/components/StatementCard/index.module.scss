@@ -52,19 +52,38 @@
 }
 
 .mineTag {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 70%;
   padding: 2rpx 12rpx;
   font-size: $font-size-xs;
   color: $color-primary;
   background: rgba(22, 93, 255, 0.08);
   border-radius: $radius-round;
+  white-space: nowrap;
+  @include text-ellipsis;
 }
 
 .otherTag {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 70%;
   padding: 2rpx 12rpx;
   font-size: $font-size-xs;
   color: $color-text-secondary;
   background: rgba(0, 0, 0, 0.05);
   border-radius: $radius-round;
+  white-space: nowrap;
+  @include text-ellipsis;
+}
+
+/* 上传时间：不参与压缩，避免长账号名把时间挤出可视区 */
+.uploadTime {
+  flex: none;
+  margin-left: $spacing-xs;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  white-space: nowrap;
 }
 
 .delete {

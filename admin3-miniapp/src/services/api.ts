@@ -12,6 +12,7 @@ import type {
   FrequentExpenseAnalysis,
   HolderAnalysis,
   KeywordAnalysisResult,
+  KeywordGroupConfig,
   PageResult,
   RiskAlertSummary,
   RiskMetricsResponse,
@@ -374,6 +375,17 @@ interface RawKeywordAnalysis {
   scopeHolder: string;
   totalScanned: number;
   groups: RawKeywordGroup[];
+}
+
+interface RawKeywordGroupConfig {
+  id: number;
+  name: string;
+  keywords: string;
+  fields?: string;
+  direction?: string;
+  enabled?: boolean;
+  builtin?: boolean;
+  remark?: string;
 }
 
 interface RawRiskAlertRow {
@@ -1276,6 +1288,85 @@ export async function getKeywordAnalysis(
       total: Number(group.total) || (group.details || []).length
     }))
   };
+}
+
+const toKeywordGroupConfig = (raw: RawKeywordGroupConfig): KeywordGroupConfig => ({
+  id: raw.id,
+  name: raw.name || '',
+  keywords: raw.keywords || '',
+  fields: raw.fields || 'remark,summary',
+  direction: raw.direction || 'ALL',
+  enabled: raw.enabled !== false,
+  builtin: Boolean(raw.builtin),
+  remark: raw.remark || ''
+});
+
+/** 关键词分组列表：当前用户自己的分组，与 Web 端配置同源 */
+export async function listKeywordGroups(): Promise<KeywordGroupConfig[]> {
+  if (!isWeapp) {
+    return [];
+  }
+  const raw = await request<RawKeywordGroupConfig[]>('/keyword-groups');
+  return (raw || []).map(toKeywordGroupConfig);
+}
+
+export interface KeywordGroupPayload {
+  name: string;
+  keywords: string;
+  fields: string;
+  direction: string;
+  enabled: boolean;
+  remark?: string;
+}
+
+/** 新增关键词分组 */
+export async function createKeywordGroup(payload: KeywordGroupPayload): Promise<KeywordGroupConfig | null> {
+  if (!isWeapp) {
+    return null;
+  }
+  const raw = await request<RawKeywordGroupConfig>('/keyword-groups', {
+    method: 'POST',
+    data: payload
+  });
+  return raw ? toKeywordGroupConfig(raw) : null;
+}
+
+/** 修改关键词分组 */
+export async function updateKeywordGroup(
+  id: number,
+  payload: KeywordGroupPayload
+): Promise<KeywordGroupConfig | null> {
+  if (!isWeapp) {
+    return null;
+  }
+  const raw = await request<RawKeywordGroupConfig>(`/keyword-groups/${id}`, {
+    method: 'PUT',
+    data: payload
+  });
+  return raw ? toKeywordGroupConfig(raw) : null;
+}
+
+/** 启用/停用关键词分组：enabled 走查询参数，与 Web 端一致 */
+export async function setKeywordGroupEnabled(
+  id: number,
+  enabled: boolean
+): Promise<KeywordGroupConfig | null> {
+  if (!isWeapp) {
+    return null;
+  }
+  const raw = await request<RawKeywordGroupConfig>(
+    `/keyword-groups/${id}/enabled?enabled=${enabled}`,
+    { method: 'PUT' }
+  );
+  return raw ? toKeywordGroupConfig(raw) : null;
+}
+
+/** 删除关键词分组（预置分组不可删除） */
+export async function deleteKeywordGroup(id: number): Promise<void> {
+  if (!isWeapp) {
+    return;
+  }
+  await request<void>(`/keyword-groups/${id}`, { method: 'DELETE' });
 }
 
 /** 风险警示：按户名范围比对资方库与黑名单，返回命中汇总（逐笔靠 groups[].rows） */

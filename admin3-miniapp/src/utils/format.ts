@@ -52,6 +52,21 @@ export const formatDayLabel = (date?: string | null): string => {
   return date.length >= 10 ? date.slice(5, 10) : date;
 };
 
+/**
+ * 上传时间紧凑展示：同年显示「MM-DD HH:mm」，跨年显示「YYYY-MM-DD HH:mm」。
+ * 入参兼容后端 `yyyy-MM-dd HH:mm:ss` 与 ISO 格式，无法解析时原样返回。
+ */
+export const formatUploadTime = (value?: string | null): string => {
+  if (!value) return '';
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!match) return value;
+  const [, year, month, day, hour, minute] = match;
+  const currentYear = String(new Date().getFullYear());
+  return year === currentYear
+    ? `${month}-${day} ${hour}:${minute}`
+    : `${year}-${month}-${day} ${hour}:${minute}`;
+};
+
 /** 账号脱敏：保留前 4 位与后 4 位 */
 export const maskAccount = (accountNo?: string | null): string => {
   if (!accountNo) return '--';

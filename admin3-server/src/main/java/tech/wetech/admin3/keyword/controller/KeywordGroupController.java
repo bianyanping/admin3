@@ -3,6 +3,7 @@ package tech.wetech.admin3.keyword.controller;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -110,7 +111,11 @@ public class KeywordGroupController {
     return group;
   }
 
-  public record GroupRequest(@NotBlank String name, @NotBlank String keywords,
-                             String fields, String direction, Boolean enabled, String remark) {
+  public record GroupRequest(@NotBlank @Size(max = 128) String name,
+                             @NotBlank @Size(max = 512) String keywords,
+                             @Size(max = 128) String fields,
+                             @Size(max = 16) String direction,
+                             Boolean enabled,
+                             @Size(max = 255) String remark) {
   }
 }

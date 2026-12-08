@@ -29,6 +29,12 @@ public class KeywordAnalysisService {
    */
   private static final long CACHE_MILLIS = 120_000L;
 
+  /** 支持的匹配字段：remark=备注，summary=摘要 */
+  private static final Set<String> MATCH_FIELDS = Set.of("remark", "summary");
+
+  /** 支持的方向范围 */
+  private static final Set<String> DIRECTIONS = Set.of("ALL", "IN", "OUT");
+
   private final KeywordGroupRepository groupRepository;
   private final TxnAggregationRepository aggregationRepository;
   private final AnalysisScopeService analysisScopeService;
@@ -137,13 +143,47 @@ public class KeywordAnalysisService {
   }
 
   private void applyGroup(KeywordGroup target, KeywordGroup source) {
-    target.setName(source.getName() == null ? "" : source.getName().trim());
-    target.setKeywords(source.getKeywords() == null ? "" : source.getKeywords().trim());
-    target.setFields(source.getFields() == null || source.getFields().isBlank() ? "remark,summary" : source.getFields());
-    String direction = source.getDirection();
-    target.setDirection(direction == null || direction.isBlank() ? "ALL" : direction);
+    String name = source.getName() == null ? "" : source.getName().trim();
+    if (name.isEmpty()) {
+      throw new IllegalArgumentException("分组名称不能为空");
+    }
+    String keywords = source.getKeywords() == null ? "" : source.getKeywords().trim();
+    if (keywords.isEmpty()) {
+      throw new IllegalArgumentException("关键词不能为空");
+    }
+    String remark = source.getRemark() == null ? "" : source.getRemark().trim();
+    target.setName(name);
+    target.setKeywords(keywords);
+    target.setFields(normalizeFields(source.getFields()));
+    target.setDirection(normalizeDirection(source.getDirection()));
     target.setEnabled(source.getEnabled() == null ? Boolean.TRUE : source.getEnabled());
-    target.setRemark(source.getRemark());
+    target.setRemark(remark.isEmpty() ? null : remark);
+  }
+
+  /** 匹配字段规范化：仅允许备注/摘要，未配置时按两者都匹配 */
+  private static String normalizeFields(String value) {
+    List<String> fields = split(value);
+    if (fields.isEmpty()) {
+      return "remark,summary";
+    }
+    for (String field : fields) {
+      if (!MATCH_FIELDS.contains(field)) {
+        throw new IllegalArgumentException("匹配字段仅支持 remark（备注）或 summary（摘要）");
+      }
+    }
+    return String.join(",", fields);
+  }
+
+  /** 方向范围规范化：仅允许 ALL/IN/OUT，未配置时按全部方向 */
+  private static String normalizeDirection(String value) {
+    String direction = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+    if (direction.isEmpty()) {
+      return "ALL";
+    }
+    if (!DIRECTIONS.contains(direction)) {
+      throw new IllegalArgumentException("方向范围仅支持 ALL、IN、OUT");
+    }
+    return direction;
   }
 
   @Transactional

@@ -170,6 +170,32 @@
   color: $color-text-tertiary;
 }
 
+/* 关键词分析标题右侧：匹配范围 + 配置入口 */
+.cardHeadRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
+  margin-left: $spacing-sm;
+}
+
+.kwConfigEntry {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-primary;
+}
+
+.cardHeadRight .cardSub {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ===== 月度收支 ===== */
 .monthItem {
   padding: $spacing-sm 0;

@@ -7,6 +7,7 @@ import EmptyState from '@/components/EmptyState';
 import MoneyText from '@/components/MoneyText';
 import RiskTags from '@/components/RiskTags';
 import RiskTagSheet, { type RiskSubjectType } from '@/components/RiskTagSheet';
+import KeywordConfigSheet from '@/components/KeywordConfigSheet';
 import {
   exportRiskMetricsPdf,
   getAccountHolders,
@@ -192,6 +193,11 @@ const AnalysisPage: React.FC = () => {
     permissions.includes('risk:funder:manage');
   const canTagCustomer =
     permissions.includes('*') || permissions.includes('risk:blacklist:manage');
+  /** 关键词配置与流水分析共用权限，与 Web 端一致 */
+  const canManageKeyword =
+    permissions.includes('*') || permissions.includes('bankStatement:analysis');
+  /** 关键词配置弹层：保存/删除/启停后刷新当前户名的匹配结果 */
+  const [kwConfigVisible, setKwConfigVisible] = useState(false);
   const router = useRouter();
   /** 从流水明细页带入的户名：进入后直接分析该客户，无需再次选择 */
   const requestedHolderRef = useRef(
@@ -1618,10 +1624,20 @@ const AnalysisPage: React.FC = () => {
                 <Text className={styles.cardTitle} onClick={() => toggleCard('kw')}>
                   关键词分析
                 </Text>
-                <Text className={styles.cardSub}>
-                  {currentHolder ? `当前户名：${currentHolder}` : '全部户名'}
-                  {keyword ? ` · 匹配范围 ${keyword.totalScanned} 笔` : ''}
-                </Text>
+                <View className={styles.cardHeadRight}>
+                  <Text className={styles.cardSub}>
+                    {currentHolder ? `当前户名：${currentHolder}` : '全部户名'}
+                    {keyword ? ` · 匹配范围 ${keyword.totalScanned} 笔` : ''}
+                  </Text>
+                  {canManageKeyword ? (
+                    <Text
+                      className={styles.kwConfigEntry}
+                      onClick={() => setKwConfigVisible(true)}
+                    >
+                      关键词配置
+                    </Text>
+                  ) : null}
+                </View>
               </View>
               {!collapsedCards.kw && (
                 <>
@@ -1722,6 +1738,14 @@ const AnalysisPage: React.FC = () => {
           </View>
         )}
       </View>
+
+      {/* 关键词配置弹层：复用 Web 端配置接口，变更后刷新当前户名的匹配结果 */}
+      <KeywordConfigSheet
+        visible={kwConfigVisible}
+        permissions={permissions}
+        onClose={() => setKwConfigVisible(false)}
+        onChanged={() => loadKeywordAnalysis(currentHolder)}
+      />
 
       {/* 风险标记弹层：客户黑名单 / 对手黑名单与资方，打标后立即刷新风险警示 */}
       <RiskTagSheet

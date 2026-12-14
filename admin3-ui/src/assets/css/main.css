@@ -52,7 +52,10 @@ a {
     right: 0;
     bottom: 0;
     height: 26px;
-    line-height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
     text-align: center;
     font-size: 12px;
     background: rgba(240, 240, 240, 0.9);
@@ -60,11 +63,21 @@ a {
 }
 
 .site-footer a {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
     color: #8a8f99;
 }
 
 .site-footer a:hover {
     color: #409eff;
+}
+
+/* 公安备案：图标与文字同一行，图标与文字居中对齐 */
+.site-footer-police-icon {
+    height: 20px;
+    width: auto;
+    margin-right: 4px;
 }
 
 /* 标签栏固定 30px，不允许被下方内容挤压（否则内容一高，标签栏会被压成一条缝） */

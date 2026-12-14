@@ -626,6 +626,8 @@ export interface CounterpartyDetail {
 export interface StatementQuery {
   keyword?: string;
   bankCode?: string;
+  /** 户名（后端按包含匹配） */
+  accountHolder?: string;
   page?: number;
   size?: number;
 }
@@ -690,4 +692,36 @@ export interface RiskMetricsResponse {
   generatedAt: string;
   groups: RiskMetricGroup[];
   warnings: string[];
+}
+
+/** 指标下钻类型：与后端 /bank-statements/metrics/details 的 type 对应 */
+export type RiskMetricDetailType =
+  | 'LARGE'
+  | 'CASH'
+  | 'FAST'
+  | 'SELF'
+  | 'BALANCE'
+  | 'INTEREST';
+
+/** 指标下钻逐笔明细行；BALANCE 类型为每日日终余额 */
+export interface RiskMetricDetailRow {
+  id: number;
+  statementId: number;
+  transDate: string;
+  transTime?: string | null;
+  direction?: string;
+  amount?: number | null;
+  counterpartyName?: string;
+  summary?: string;
+  bankName?: string;
+  accountNo?: string;
+  accountHolder?: string;
+}
+
+/** 指标下钻分页结果 */
+export interface RiskMetricDetailPage {
+  total: number;
+  page: number;
+  size: number;
+  items: RiskMetricDetailRow[];
 }

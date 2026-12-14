@@ -46,6 +46,7 @@ import tech.wetech.admin3.ocrApi.parser.CcbLegacyNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CcbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CebNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CibNativePdfParser;
+import tech.wetech.admin3.ocrApi.parser.CmbCorporateNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CmbNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.CreditReportNativePdfParser;
 import tech.wetech.admin3.ocrApi.parser.ExcelStatementParser;
@@ -331,6 +332,14 @@ public class StatementImportService {
     if (code == null && isAbcCardStatement(pdfText)) {
       code = "ABCHX";
     }
+    // 农行对公「账户明细」同样不打印本行名称，按表头组合兜底识别
+    if (code == null && isAbcAccountDetailStatement(pdfText)) {
+      code = "ABCHX";
+    }
+    // 招行企业银行流水正文不含「招商银行」字样（只有图片 logo），按借贷分列表头兜底识别
+    if (code == null && isCmbCorporateStatement(pdfText)) {
+      code = "CMB";
+    }
     // 约束：原生文本 PDF 永不调用 OCR。只有图片/无文本层扫描件才走 OCR；
     // forceOcr 仅用于扫描件重跑（绕过 OCR 结果缓存），对原生文本 PDF 直接忽略
     boolean needOcr = scanned;
@@ -363,12 +372,17 @@ public class StatementImportService {
       log.info("上传文件 {} 判定为扫描件或图片，OCR 解析，银行={}", fileName, code);
     } else {
       BankStatementDTO specific = null;
+      // 招行对公版式常不打印户名/账号，仅这一条链路允许用占位账户兜底入库
+      boolean cmbCorporate = "CMB".equals(code) && isCmbCorporateStatement(pdfText);
       if (code != null) {
         try {
           specific = parseNativePdf(code, workingBytes);
         } catch (RuntimeException | IOException e) {
           log.warn("银行 {} 的专用原生解析失败，回退通用解析：{}", code, e.getMessage());
         }
+      }
+      if (specific != null && cmbCorporate) {
+        applyCmbCorporatePlaceholder(specific, genericWarnings);
       }
       Quality specificQuality = specific == null ? null : qualityOf(specific);
       if (specificQuality != null && specificQuality.usable()) {
@@ -444,6 +458,9 @@ public class StatementImportService {
   /** 通用解析的固定提示：说明这不是该银行的专用解析结果 */
   private static final String GENERIC_NOTICE =
     "已使用通用兜底解析（未命中该银行专用解析器），请重点核对银行、账号、金额方向与对方信息";
+
+  /** 招行对公流水（企业银行版式）未打印户名/账号时的入库占位，保证可正常入库并在列表区分 */
+  private static final String CMB_CORPORATE_PLACEHOLDER = "默认账户1";
 
   /** 解析结果质量：字段完整度 + 余额勾稽，是「专用转通用」和「是否允许入库」的判断依据 */
   private record Quality(boolean empty, boolean missingAccount, boolean missingHolder,
@@ -1099,6 +1116,63 @@ public class StatementImportService {
     return compact.contains("银行卡/活期存折交易明细清单") && compact.contains("本次余额");
   }
 
+  /**
+   * 农行对公「账户明细」：页眉只有「账户明细」，本行名称不打印，正文里的「中国农业银行」
+   * 只作为对方开户行出现且被列宽截断（「中国农业银」+「行股份有限」），全文匹配不到银行名。
+   * 「账户明细 + 收入金额/支出金额/账户余额 + 借/贷」是农行对公独有表头组合，按版式兜底识别。
+   */
+  private boolean isAbcAccountDetailStatement(String text) {
+    if (text == null) {
+      return false;
+    }
+    String compact = text.replaceAll("[\\s\\u00A0\\u3000]", "");
+    return compact.contains("账户明细")
+      && compact.contains("收入金额") && compact.contains("支出金额")
+      && compact.contains("账户余额") && compact.contains("借/贷");
+  }
+
+  /**
+   * 招商银行企业银行「交易流水」：正文不含银行名称，但有「借方(出账)/贷方(入账)/余额摘要/
+   * 收(付)方名称/交易类型」这套独有表头，可按版式安全兜底识别为 CMB。
+   */
+  private boolean isCmbCorporateStatement(String text) {
+    if (text == null) {
+      return false;
+    }
+    String compact = text.replaceAll("[\\s\\u00A0\\u3000]", "");
+    return compact.contains("借方(出账)") && compact.contains("贷方(入账)")
+      && compact.contains("收(付)方名称") && compact.contains("交易类型");
+  }
+
+  /**
+   * 招行对公流水（{@link CmbCorporateNativePdfParser}）版式常不打印户名/账号：
+   * 缺失时用「默认账户1」兜底并给出告警，保证正常入库且在列表可区分。
+   * 只有该链路放宽，其他银行与通用解析的必填校验保持不变。
+   */
+  private void applyCmbCorporatePlaceholder(BankStatementDTO dto, List<String> warnings) {
+    if (dto == null) {
+      return;
+    }
+    StatementHeader header = dto.getHeader();
+    if (header == null) {
+      header = new StatementHeader();
+      dto.setHeader(header);
+    }
+    boolean lackAccountNo = isBlankField(header.getAccountNo(), "账号", "卡号", "账号/户名", "账号／户名");
+    boolean lackHolder = isBlankField(header.getAccountHolder(), "户名", "户 名", "账号/户名", "账号／户名");
+    if (!lackAccountNo && !lackHolder) {
+      return;
+    }
+    if (lackAccountNo) {
+      header.setAccountNo(CMB_CORPORATE_PLACEHOLDER);
+    }
+    if (lackHolder) {
+      header.setAccountHolder(CMB_CORPORATE_PLACEHOLDER);
+    }
+    String missing = lackAccountNo && lackHolder ? "户名/账号" : lackAccountNo ? "账号" : "户名";
+    warnings.add("文件未打印" + missing + "，已按默认账户1入库");
+  }
+
   private String detectBankCode(String hint, String text, String fileName) {
     if (hint != null && !hint.isBlank()) {
       return hint.trim().toUpperCase(Locale.ROOT);
@@ -1182,8 +1256,11 @@ public class StatementImportService {
         case "CIB" -> CibNativePdfParser.parse(tmp);
         // 中国光大银行对公账户对账单（单金额列 + 借/贷方向，明细倒序）
         case "CEB" -> CebNativePdfParser.parse(tmp);
-        // 招商银行个人流水（对公/其他版式仍走原 OCR 策略）
-        case "CMB" -> CmbNativePdfParser.parse(tmp);
+        // 招商银行有两套版式：个人「交易流水」单金额列；企业银行「交易流水」
+        // 借贷分列且表头无账号，按表头特征分流
+        case "CMB" -> CmbCorporateNativePdfParser.supports(tmp)
+          ? CmbCorporateNativePdfParser.parse(tmp)
+          : CmbNativePdfParser.parse(tmp);
         // 平安银行个人账户交易明细（PAB 水印 + 折行对手信息）
         case "PAB" -> PabNativePdfParser.parse(tmp, "PAB");
         case "WECHAT" -> WechatNativePdfParser.parse(tmp);

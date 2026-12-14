@@ -31,7 +31,7 @@
 
 .title {
   display: block;
-  font-size: 32rpx;
+  font-size: 38rpx;
   font-weight: 600;
   color: #1d2129;
 }
@@ -39,7 +39,7 @@
 .subject {
   display: block;
   margin-top: 8rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #86909c;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -49,7 +49,7 @@
 .limit {
   display: block;
   margin-top: 4rpx;
-  font-size: 22rpx;
+  font-size: 26rpx;
   color: #86909c;
 }
 
@@ -59,7 +59,7 @@
 
 .cancel {
   padding-left: 24rpx;
-  font-size: 28rpx;
+  font-size: 32rpx;
   color: #86909c;
 }
 
@@ -79,18 +79,18 @@
 .searchInput {
   flex: 1;
   min-width: 0;
-  height: 64rpx;
+  height: 76rpx;
   padding: 0 24rpx;
-  font-size: 26rpx;
+  font-size: 30rpx;
   color: #1d2129;
   background: #f2f3f5;
-  border-radius: 32rpx;
+  border-radius: 38rpx;
 }
 
 .searchClear {
   flex-shrink: 0;
   margin-left: 16rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #86909c;
 }
 
@@ -100,7 +100,7 @@
 }
 
 .moreText {
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #165dff;
 }
 
@@ -122,14 +122,14 @@
 }
 
 .itemName {
-  font-size: 30rpx;
+  font-size: 34rpx;
   font-weight: 600;
 }
 
 .tagged {
   margin-left: 16rpx;
   padding: 2rpx 12rpx;
-  font-size: 20rpx;
+  font-size: 24rpx;
   color: #00b42a;
   background: rgba(0, 180, 42, 0.1);
   border-radius: 8rpx;
@@ -138,7 +138,7 @@
 .itemDesc {
   display: block;
   margin-top: 6rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #86909c;
 }
 
@@ -152,13 +152,13 @@
 
 .action {
   flex-shrink: 0;
-  min-width: 112rpx;
-  height: 60rpx;
+  min-width: 128rpx;
+  height: 72rpx;
   padding: 0 24rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 30rpx;
+  border-radius: 36rpx;
   background: #f53f3f;
 }
 
@@ -171,7 +171,7 @@
 }
 
 .actionText {
-  font-size: 26rpx;
+  font-size: 30rpx;
   color: #fff;
 }
 
@@ -187,7 +187,7 @@
 
 .mini {
   padding: 2rpx 12rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #165dff;
 }
 
@@ -201,7 +201,7 @@
 
 .empty {
   padding: 48rpx 32rpx;
-  font-size: 26rpx;
+  font-size: 30rpx;
   color: #86909c;
   text-align: center;
 }
@@ -215,23 +215,23 @@
 .createInput {
   flex: 1;
   min-width: 0;
-  height: 68rpx;
+  height: 80rpx;
   padding: 0 24rpx;
-  font-size: 26rpx;
+  font-size: 30rpx;
   color: #1d2129;
   background: #f2f3f5;
-  border-radius: 34rpx;
+  border-radius: 40rpx;
 }
 
 .createBtn {
   flex-shrink: 0;
   margin-left: 16rpx;
-  height: 68rpx;
+  height: 80rpx;
   padding: 0 28rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 34rpx;
+  border-radius: 40rpx;
   background: #165dff;
 }
 
@@ -240,7 +240,7 @@
 }
 
 .createBtnText {
-  font-size: 26rpx;
+  font-size: 30rpx;
   color: #fff;
 }
 
@@ -251,19 +251,19 @@
 .formTitle {
   display: block;
   padding: 8rpx 32rpx 0;
-  font-size: 26rpx;
+  font-size: 30rpx;
   font-weight: 600;
   color: #1d2129;
 }
 
 .formInput {
   margin: 12rpx 32rpx 0;
-  height: 64rpx;
+  height: 76rpx;
   padding: 0 24rpx;
-  font-size: 26rpx;
+  font-size: 30rpx;
   color: #1d2129;
   background: #f2f3f5;
-  border-radius: 32rpx;
+  border-radius: 38rpx;
 }
 
 .colors {
@@ -276,7 +276,7 @@
 .colorChip {
   margin-right: 16rpx;
   padding: 4rpx 18rpx;
-  font-size: 22rpx;
+  font-size: 26rpx;
   color: #4e5969;
   border: 1rpx dashed #c9cdd4;
   border-radius: 24rpx;
@@ -308,13 +308,13 @@
 
 .formCancel {
   margin-right: 24rpx;
-  font-size: 26rpx;
+  font-size: 30rpx;
   color: #86909c;
 }
 
 .tip {
   display: block;
   padding: 8rpx 32rpx 24rpx;
-  font-size: 22rpx;
+  font-size: 26rpx;
   color: #c9cdd4;
 }

@@ -82,9 +82,9 @@ public final class IcbcNativePdfParser {
   private static final Pattern ROW_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
   private static final Set<String> COLUMN_REQUIRED = Set.of(
     "amount", "balance", "summary", "counterpartyName");
-  /** 「转出金额 / 转入金额」两列版式：没有单一发生额列 */
+  /** 「转出金额 / 转入金额」两列版式：没有单一发生额列，部分分行也不打印「摘要」列 */
   private static final Set<String> DEBIT_CREDIT_REQUIRED = Set.of(
-    "balance", "summary", "counterpartyName");
+    "balance", "counterpartyName");
 
   /** 金额比较容差 */
   private static final BigDecimal TOLERANCE = new BigDecimal("0.01");

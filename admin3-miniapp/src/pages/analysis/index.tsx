@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Input, Picker, ScrollView, Text, View } from '@tarojs/components';
+import { Picker, ScrollView, Text, View } from '@tarojs/components';
 import Taro, { usePullDownRefresh, useRouter } from '@tarojs/taro';
 import classnames from 'classnames';
 import styles from './index.module.scss';
@@ -8,58 +8,72 @@ import MoneyText from '@/components/MoneyText';
 import RiskTags from '@/components/RiskTags';
 import RiskTagSheet, { type RiskSubjectType } from '@/components/RiskTagSheet';
 import KeywordConfigSheet from '@/components/KeywordConfigSheet';
+import TransactionDetailSheet from '@/components/TransactionDetailSheet';
 import {
   exportRiskMetricsPdf,
   getAccountHolders,
   getCashWithdrawals,
-  getCounterpartyDetail,
-  getCounterpartyAnalysis,
-  getFrequentExpenses,
   getHolderAnalysis,
+  getRiskMetricDetails,
   getRiskMetrics,
   getKeywordAnalysis,
-  getRiskAlertSummary
+  getRiskAlertSummary,
+  getTransactions
 } from '@/services/api';
 import { useRiskTags } from '@/hooks/useRiskTags';
 import { useAuthStore } from '@/store/auth';
 import type {
+  AccountBalanceOverview,
   AccountHolderOption,
+  AnalysisAccount,
   CashWithdrawalAnalysis,
-  CounterpartyAnalysis,
-  CounterpartyDetail,
-  FrequentExpenseAnalysis,
-  FrequentExpenseRow,
   HolderAnalysis,
   KeywordAnalysisResult,
   KeywordGroupResult,
   KeywordMonthRow,
+  KeywordTxnRow,
   RiskAlertSummary,
+  RiskMetricDetailRow,
+  RiskMetricDetailType,
   RiskMetricGroup,
   RiskMetricView,
   RiskMetricsResponse,
-  RiskTagItem
+  RiskTagItem,
+  Transaction
 } from '@/types';
 import { maskAccount } from '@/utils/format';
 
-/** 往来对手默认展示条数，超出后折叠 */
-const CP_PREVIEW_SIZE = 8;
 /** 取现明细首屏条数，超出后「查看全部」展开 */
 const CASH_PREVIEW_SIZE = 8;
-/** 高频支出对手明细最多展示条数 */
-const FE_DETAIL_LIMIT = 30;
-/** 高频支出阈值默认值：笔数 > 3 且 支出金额 > 1000（与后端默认一致） */
-const FE_MIN_COUNT_DEFAULT = 3;
-const FE_MIN_AMOUNT_DEFAULT = 1000;
 /** 关键词明细首屏条数，点「加载更多」每次追加同等数量 */
 const KW_DETAIL_PAGE_SIZE = 20;
-/** 单个对手逐笔明细最多展示条数 */
-const CP_DETAIL_LIMIT = 30;
-/** 服务端分页窗口：小程序只展示前若干条，避免一次把全部明细取回 */
-const COUNTERPARTY_PAGE_SIZE = 200;
 const CASH_PAGE_SIZE_LIMIT = 200;
-const FE_PAGE_SIZE_LIMIT = 200;
 const KW_DETAIL_SIZE_LIMIT = 500;
-const CP_DETAIL_SIZE_LIMIT = 500;
+/** 关键词命中行查详情时按「账单 + 日期 + 方向」扫描当日流水的页大小与最大页数 */
+const KW_TXN_SCAN_PAGE_SIZE = 200;
+const KW_TXN_SCAN_MAX_PAGE = 5;
+/** 指标明细每次加载条数与单指标上限，与后端分页上限一致 */
+const METRIC_DETAIL_PAGE_SIZE = 20;
+const METRIC_DETAIL_SIZE_LIMIT = 200;
+
+/** 指标统计只展示的分组与指标编码：R01/R02、A01/A02/A06、L02、C02–C04 */
+const METRIC_SCOPE: Record<string, string[]> = {
+  R: ['R01', 'R02'],
+  A: ['A01', 'A02', 'A06'],
+  L: ['L02'],
+  C: ['C02', 'C03', 'C04']
+};
+
+/** 保留下来的指标对应的下钻类型，与后端 /bank-statements/metrics/details 一致 */
+const METRIC_DETAIL_TYPE: Record<string, RiskMetricDetailType> = {
+  A01: 'LARGE',
+  A02: 'CASH',
+  A06: 'FAST',
+  L02: 'SELF',
+  C02: 'BALANCE',
+  C03: 'BALANCE',
+  C04: 'INTEREST'
+};
 
 /** 余额类字段缺失时显示 --，有值时按统一金额规则展示 */
 const moneyOrDash = (value?: number | null): React.ReactNode =>
@@ -71,13 +85,6 @@ const moneyOrDash = (value?: number | null): React.ReactNode =>
 
 const directionLabel = (direction: string): string =>
   direction === 'IN' ? '仅收入' : direction === 'OUT' ? '仅支出' : '全部';
-
-/**
- * periodNote 前缀（统计区间 X ~ Y，其中完整自然月 N 个；）已在卡片副标题展示，
- * 这里只保留后半段口径说明，避免同一区间在页面上重复出现。
- */
-const extractScopeNote = (note?: string): string =>
-  (note || '').replace(/^统计区间\s*[^；]*；\s*/, '');
 
 const fieldsLabel = (fields: string): string =>
   (fields || '')
@@ -100,9 +107,7 @@ const keywordMonthCount = (row: KeywordMonthRow, keyword: string): number =>
 const COLLAPSE_STORAGE_KEY = 'BANK_ANALYSIS_COLLAPSED_CARDS';
 const DEFAULT_COLLAPSED_CARDS: Record<string, boolean> = {
   overview: false,
-  cp: false,
   cash: false,
-  fe: false,
   kw: false,
   monthly: false,
   metrics: false
@@ -122,15 +127,13 @@ const readCollapsedCards = (): Record<string, boolean> => {
 };
 
 /**
- * 流水单分析：按户名汇总所有账户的总入账/总出款、逐月收支、账户概览、往来对手与关键词命中。
+ * 流水单分析：按户名汇总所有账户的总入账/总出款、逐月收支、账户概览与关键词命中。
  * 统计口径、模块层次与 Web 端「流水单分析」一致，共用 /bank-statements 与 /keyword-groups 分析接口。
  */
 const AnalysisPage: React.FC = () => {
   const [holders, setHolders] = useState<AccountHolderOption[]>([]);
   const [holderIndex, setHolderIndex] = useState(0);
   const [analysis, setAnalysis] = useState<HolderAnalysis | null>(null);
-  const [counterparties, setCounterparties] = useState<CounterpartyAnalysis | null>(null);
-  const [cpLoading, setCpLoading] = useState(false);
   const [keyword, setKeyword] = useState<KeywordAnalysisResult | null>(null);
   const [kwLoading, setKwLoading] = useState(false);
   const [risk, setRisk] = useState<RiskAlertSummary | null>(null);
@@ -142,12 +145,16 @@ const AnalysisPage: React.FC = () => {
   const [metricsLoading, setMetricsLoading] = useState(false);
   const [metricsError, setMetricsError] = useState(false);
   const [exportingMetricsPdf, setExportingMetricsPdf] = useState(false);
+  /** 当前展开的指标编码与其明细（按指标懒加载，切换展开时清空） */
   const [expandedMetricCode, setExpandedMetricCode] = useState('');
+  const [metricDetailRows, setMetricDetailRows] = useState<RiskMetricDetailRow[]>([]);
+  const [metricDetailTotal, setMetricDetailTotal] = useState(0);
+  const [metricDetailLimit, setMetricDetailLimit] = useState(METRIC_DETAIL_PAGE_SIZE);
+  const [metricDetailLoading, setMetricDetailLoading] = useState(false);
+  const [metricDetailError, setMetricDetailError] = useState(false);
+  /** 明细请求序号：快速切换指标时丢弃过期响应 */
+  const metricDetailSeqRef = useRef(0);
   const [expandedAccount, setExpandedAccount] = useState('');
-  const [expandedCp, setExpandedCp] = useState('');
-  const [cpDetailMap, setCpDetailMap] = useState<Record<string, CounterpartyDetail>>({});
-  const [cpDetailLoading, setCpDetailLoading] = useState('');
-  const [showAllCp, setShowAllCp] = useState(false);
   const [collapsedCards, setCollapsedCards] =
     useState<Record<string, boolean>>(readCollapsedCards);
   /** 切换单卡/小节折叠并写入本地，重进页面保留 */
@@ -165,17 +172,11 @@ const AnalysisPage: React.FC = () => {
   const [cash, setCash] = useState<CashWithdrawalAnalysis | null>(null);
   const [cashLoading, setCashLoading] = useState(false);
   const [showAllCash, setShowAllCash] = useState(false);
-  const [fe, setFe] = useState<FrequentExpenseAnalysis | null>(null);
-  const [feLoading, setFeLoading] = useState(false);
-  const [feMinCount, setFeMinCount] = useState(String(FE_MIN_COUNT_DEFAULT));
-  const [feMinAmount, setFeMinAmount] = useState(String(FE_MIN_AMOUNT_DEFAULT));
-  const [feDetailName, setFeDetailName] = useState('');
-  const [feDetail, setFeDetail] = useState<CounterpartyDetail | null>(null);
-  const [feDetailLoading, setFeDetailLoading] = useState(false);
-  const feMinCountRef = useRef(String(FE_MIN_COUNT_DEFAULT));
-  const feMinAmountRef = useRef(String(FE_MIN_AMOUNT_DEFAULT));
-  const feTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [kwLimits, setKwLimits] = useState<Record<number, number>>({});
+  /** 关键词命中行点击后原地展示的流水详情 */
+  const [kwTxnDetail, setKwTxnDetail] = useState<Transaction | null>(null);
+  /** 详情请求进行中：避免连续点击重复拉取 */
+  const kwTxnDetailLoadingRef = useRef(false);
   const [loading, setLoading] = useState(false);
   /** 风险标记弹层目标：客户（户名）或往来对手 */
   const [tagTarget, setTagTarget] = useState<{
@@ -187,10 +188,6 @@ const AnalysisPage: React.FC = () => {
   const customerTags = useRiskTags('CUSTOMER');
   const profile = useAuthStore((state) => state.profile);
   const permissions = profile?.permissions || [];
-  const canTagCounterparty =
-    permissions.includes('*') ||
-    permissions.includes('risk:counterparty:manage') ||
-    permissions.includes('risk:funder:manage');
   const canTagCustomer =
     permissions.includes('*') || permissions.includes('risk:blacklist:manage');
   /** 关键词配置与流水分析共用权限，与 Web 端一致 */
@@ -300,23 +297,77 @@ const AnalysisPage: React.FC = () => {
     }
   };
 
-  const loadCounterparties = useCallback(async (holder: string) => {    if (!holder) {
-      setCounterparties(null);
+  /** 指标明细：按下钻类型取当前指标的前 N 条，超出后「加载更多」追加 */
+  const loadMetricDetail = useCallback(
+    async (holder: string, code: string, limit: number) => {
+      const type = METRIC_DETAIL_TYPE[code];
+      if (!holder || !type) {
+        return;
+      }
+      const seq = metricDetailSeqRef.current + 1;
+      metricDetailSeqRef.current = seq;
+      setMetricDetailLoading(true);
+      setMetricDetailError(false);
+      try {
+        const data = await getRiskMetricDetails({
+          accountHolder: holder,
+          type,
+          page: 1,
+          size: Math.min(limit, METRIC_DETAIL_SIZE_LIMIT)
+        });
+        if (metricDetailSeqRef.current !== seq) {
+          return;
+        }
+        setMetricDetailRows(data.items || []);
+        setMetricDetailTotal(Number(data.total) || 0);
+      } catch (err) {
+        if (metricDetailSeqRef.current !== seq) {
+          return;
+        }
+        console.error('[Analysis] 指标明细加载失败', err);
+        setMetricDetailRows([]);
+        setMetricDetailTotal(0);
+        setMetricDetailError(true);
+      } finally {
+        if (metricDetailSeqRef.current === seq) {
+          setMetricDetailLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  /** 点开/收起单个指标明细；收起时作废在途请求，避免串指标 */
+  const toggleMetricDetail = (code: string) => {
+    if (expandedMetricCode === code) {
+      metricDetailSeqRef.current += 1;
+      setExpandedMetricCode('');
+      setMetricDetailRows([]);
+      setMetricDetailTotal(0);
+      setMetricDetailLoading(false);
+      setMetricDetailError(false);
       return;
     }
-    setCpLoading(true);
-    try {
-      const data = await getCounterpartyAnalysis(holder, 1, COUNTERPARTY_PAGE_SIZE);
-      setCounterparties(data);
-      counterpartyTags.load(data.items.map((item) => item.displayName));
-    } catch (err) {
-      // 往来对手依赖分析权限，失败时不阻塞主分析内容
-      console.error('[Analysis] 往来对手加载失败', err);
-      setCounterparties(null);
-    } finally {
-      setCpLoading(false);
+    setExpandedMetricCode(code);
+    setMetricDetailRows([]);
+    setMetricDetailTotal(0);
+    setMetricDetailError(false);
+    setMetricDetailLimit(METRIC_DETAIL_PAGE_SIZE);
+    loadMetricDetail(currentHolder, code, METRIC_DETAIL_PAGE_SIZE);
+  };
+
+  /** 明细加载更多：按 20 条追加，最多取后端单页上限 200 条 */
+  const loadMoreMetricDetail = () => {
+    if (!expandedMetricCode) {
+      return;
     }
-  }, [counterpartyTags.load]);
+    const next = Math.min(metricDetailLimit + METRIC_DETAIL_PAGE_SIZE, METRIC_DETAIL_SIZE_LIMIT);
+    if (next <= metricDetailLimit) {
+      return;
+    }
+    setMetricDetailLimit(next);
+    loadMetricDetail(currentHolder, expandedMetricCode, next);
+  };
 
   /** 取现记录：识别取现类支出，展示笔数、金额与逐笔明细 */
   const loadCash = useCallback(async (holder: string) => {
@@ -334,82 +385,6 @@ const AnalysisPage: React.FC = () => {
       setCashLoading(false);
     }
   }, []);
-
-  /** 阈值输入兜底：非法或负数回落到默认值 */
-  const parseFeMinCount = (raw: string): number => {
-    const value = Number.parseInt(raw, 10);
-    return Number.isFinite(value) && value >= 0 ? value : FE_MIN_COUNT_DEFAULT;
-  };
-  const parseFeMinAmount = (raw: string): number => {
-    const value = Number(raw);
-    return Number.isFinite(value) && value >= 0 ? value : FE_MIN_AMOUNT_DEFAULT;
-  };
-
-  /** 交易对手高频支出：按对方户名聚合支出，阈值由页面输入决定 */
-  const loadFrequentExpenses = useCallback(
-    async (holder: string, minCount: number, minAmount: number) => {
-      if (!holder) {
-        setFe(null);
-        return;
-      }
-      setFeLoading(true);
-      try {
-        const data = await getFrequentExpenses({
-          accountHolder: holder,
-          minCount,
-          minAmount,
-          page: 1,
-          size: FE_PAGE_SIZE_LIMIT
-        });
-        setFe(data);
-        counterpartyTags.load(data.items.map((item) => item.displayName));
-      } catch (err) {
-        console.error('[Analysis] 高频支出加载失败', err);
-        setFe(null);
-      } finally {
-        setFeLoading(false);
-      }
-    },
-    [counterpartyTags.load]
-  );
-
-  /** 阈值改动后防抖 400ms 刷新，避免连续输入重复请求 */
-  const handleFeThresholdChange = (countText: string, amountText: string) => {
-    setFeMinCount(countText);
-    setFeMinAmount(amountText);
-    feMinCountRef.current = countText;
-    feMinAmountRef.current = amountText;
-    if (feTimerRef.current) {
-      clearTimeout(feTimerRef.current);
-    }
-    feTimerRef.current = setTimeout(() => {
-      feTimerRef.current = null;
-      loadFrequentExpenses(
-        currentHolder,
-        parseFeMinCount(countText),
-        parseFeMinAmount(amountText)
-      );
-    }, 400);
-  };
-
-  /** 展开/收起高频支出对手的支出明细 */
-  const toggleFrequentDetail = async (row: FrequentExpenseRow) => {
-    if (feDetailName === row.displayName) {
-      setFeDetailName('');
-      return;
-    }
-    setFeDetailName(row.displayName);
-    setFeDetail(null);
-    setFeDetailLoading(true);
-    try {
-      setFeDetail(await getCounterpartyDetail(row.name, currentHolder || undefined, 1, CP_DETAIL_SIZE_LIMIT));
-    } catch (err) {
-      console.error('[Analysis] 高频支出对手明细加载失败', err);
-      Taro.showToast({ title: '明细加载失败', icon: 'none' });
-    } finally {
-      setFeDetailLoading(false);
-    }
-  };
 
   /** 关键词命中分析：命中笔数/命中率/金额均按全量命中，明细按分页展示 */
   const loadKeywordAnalysis = useCallback(async (holder: string) => {
@@ -437,24 +412,30 @@ const AnalysisPage: React.FC = () => {
     async (holder: string) => {
       if (!holder) {
         setAnalysis(null);
-        setCounterparties(null);
         setKeyword(null);
         setCash(null);
-        setFe(null);
         setRisk(null);
         setMetrics(null);
+        setExpandedMetricCode('');
+        setMetricDetailRows([]);
+        setMetricDetailTotal(0);
+        setKwTxnDetail(null);
         return;
       }
       setLoading(true);
       setExpandedAccount('');
-      setExpandedCp('');
-      setCpDetailMap({});
-      setShowAllCp(false);
       setShowAllCash(false);
-      setFeDetailName('');
-      setFeDetail(null);
       setRiskExpanded(false);
       setKwLimits({});
+      // 切换户名后旧的流水详情弹层不再适用
+      setKwTxnDetail(null);
+      // 切换户名后旧的指标明细不再适用
+      metricDetailSeqRef.current += 1;
+      setExpandedMetricCode('');
+      setMetricDetailRows([]);
+      setMetricDetailTotal(0);
+      setMetricDetailLoading(false);
+      setMetricDetailError(false);
       try {
         const data = await getHolderAnalysis(holder);
         setAnalysis(data);
@@ -480,25 +461,12 @@ const AnalysisPage: React.FC = () => {
       } finally {
         setLoading(false);
       }
-      loadCounterparties(holder);
       loadKeywordAnalysis(holder);
       loadCash(holder);
-      loadFrequentExpenses(
-        holder,
-        parseFeMinCount(feMinCountRef.current),
-        parseFeMinAmount(feMinAmountRef.current)
-      );
       loadRiskAlerts(holder);
       loadMetrics(holder);
     },
-    [
-      loadCounterparties,
-      loadKeywordAnalysis,
-      loadCash,
-      loadFrequentExpenses,
-      loadRiskAlerts,
-      loadMetrics
-    ]
+    [loadKeywordAnalysis, loadCash, loadRiskAlerts, loadMetrics]
   );
 
   const loadHolders = useCallback(
@@ -513,10 +481,8 @@ const AnalysisPage: React.FC = () => {
         setHolders(list);
         if (list.length === 0) {
           setAnalysis(null);
-          setCounterparties(null);
           setKeyword(null);
           setCash(null);
-          setFe(null);
           setRisk(null);
           setMetrics(null);
           return;
@@ -540,16 +506,6 @@ const AnalysisPage: React.FC = () => {
     loadHolders(requestedHolderRef.current || undefined);
   }, [loadHolders]);
 
-  useEffect(
-    () => () => {
-      if (feTimerRef.current) {
-        clearTimeout(feTimerRef.current);
-        feTimerRef.current = null;
-      }
-    },
-    []
-  );
-
   usePullDownRefresh(async () => {
     await loadHolders(currentHolder);
     Taro.stopPullDownRefresh();
@@ -564,26 +520,6 @@ const AnalysisPage: React.FC = () => {
     setExpandedAccount((prev) => (prev === key ? '' : key));
   };
 
-  /** 展开对手逐笔明细：首次展开时按当前客户范围拉取 */
-  const toggleCounterparty = async (name: string) => {
-    if (expandedCp === name) {
-      setExpandedCp('');
-      return;
-    }
-    setExpandedCp(name);
-    if (cpDetailMap[name]) return;
-    setCpDetailLoading(name);
-    try {
-      const detail = await getCounterpartyDetail(name, currentHolder || undefined, 1, CP_DETAIL_SIZE_LIMIT);
-      setCpDetailMap((prev) => ({ ...prev, [name]: detail }));
-    } catch (err) {
-      console.error('[Analysis] 对手逐笔明细加载失败', err);
-      Taro.showToast({ title: '逐笔明细加载失败', icon: 'none' });
-    } finally {
-      setCpDetailLoading('');
-    }
-  };
-
   /** 月度收支柱状图：取最近 12 个月，按最大值归一化柱高 */
   const monthlyChart = useMemo(() => {
     const rows = (analysis?.monthly || []).slice(-12);
@@ -596,31 +532,149 @@ const AnalysisPage: React.FC = () => {
     }));
   }, [analysis]);
 
+  /**
+   * 户名维度余额：按账号归并多份月结单，期初取最早账单、期末取最新账单，
+   * 日均按各账户账期天数加权后相加，避免逐账户展示分散的余额统计。
+   */
+  const holderBalance = useMemo(() => {
+    const groups = new Map<string, AnalysisAccount[]>();
+    (analysis?.accounts || []).forEach((account) => {
+      const key = `${account.bankCode}|${account.accountNo}`;
+      const list = groups.get(key) || [];
+      list.push(account);
+      groups.set(key, list);
+    });
+    let accountCount = 0;
+    let opening = 0;
+    let closing = 0;
+    let avgDaily = 0;
+    groups.forEach((list) => {
+      const overviews = list
+        .map((item) => item.overview)
+        .filter((item): item is AccountBalanceOverview => Boolean(item?.balanceAvailable))
+        .sort((a, b) => String(a.statStart || '').localeCompare(String(b.statStart || '')));
+      if (overviews.length === 0) {
+        return;
+      }
+      accountCount += 1;
+      opening += Number(overviews[0].openingBalance) || 0;
+      closing += Number(overviews[overviews.length - 1].closingBalance) || 0;
+      const days = overviews.reduce((sum, item) => sum + (Number(item.statDays) || 0), 0);
+      const weighted = overviews.reduce(
+        (sum, item) =>
+          sum + (Number(item.avgDailyBalance) || 0) * (Number(item.statDays) || 0),
+        0
+      );
+      avgDaily += days > 0 ? weighted / days : 0;
+    });
+    return accountCount > 0 ? { accountCount, opening, closing, avgDaily } : null;
+  }, [analysis]);
+
+  /** 账户清单：同一账号的多份月结单合并为一个账户，余额取最新账单 */
+  const holderAccounts = useMemo(() => {
+    const groups = new Map<string, AnalysisAccount[]>();
+    (analysis?.accounts || []).forEach((account) => {
+      const key = `${account.bankCode}|${account.accountNo}`;
+      const list = groups.get(key) || [];
+      list.push(account);
+      groups.set(key, list);
+    });
+    return Array.from(groups.values())
+      .map((list) => {
+        const sorted = [...list].sort((a, b) =>
+          String(a.endDate || '').localeCompare(String(b.endDate || ''))
+        );
+        const latest = sorted[sorted.length - 1];
+        const overview =
+          [...sorted].reverse().map((item) => item.overview).find(Boolean) || null;
+        return {
+          key: `${latest.bankCode}-${latest.accountNo}`,
+          bankName: latest.bankName,
+          accountNo: latest.accountNo,
+          statementCount: list.length,
+          transactionCount: list.reduce((sum, item) => sum + (item.transactionCount || 0), 0),
+          startDate:
+            list
+              .map((item) => item.startDate)
+              .filter(Boolean)
+              .sort()[0] || '',
+          endDate:
+            list
+              .map((item) => item.endDate)
+              .filter(Boolean)
+              .sort()
+              .pop() || '',
+          overview
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.bankName.localeCompare(b.bankName) || a.accountNo.localeCompare(b.accountNo)
+      );
+  }, [analysis]);
+
+  /** 指标统计只渲染业务保留的维度与指标，其余分组/指标直接不展示 */
+  const metricGroups = useMemo(() => {
+    if (!metrics) {
+      return [] as RiskMetricGroup[];
+    }
+    return metrics.groups
+      .map((group) => ({
+        ...group,
+        metrics: group.metrics.filter((metric) =>
+          (METRIC_SCOPE[group.code] || []).includes(metric.code)
+        )
+      }))
+      .filter((group) => group.metrics.length > 0);
+  }, [metrics]);
+
   const kwPageRows = (group: KeywordGroupResult) =>
     group.details.slice(0, kwLimits[group.groupId] || KW_DETAIL_PAGE_SIZE);
 
+  /**
+   * 关键词命中行：原地弹层查看该笔流水详情，不再跳转账单明细页。
+   * 命中行只带汇总字段，按「账单 + 日期 + 方向」取回当日流水后按 id 精确匹配完整记录。
+   */
+  const openKeywordTxnDetail = async (row: KeywordTxnRow) => {
+    if (kwTxnDetailLoadingRef.current) return;
+    kwTxnDetailLoadingRef.current = true;
+    Taro.showLoading({ title: '加载详情', mask: true });
+    const hasDate = /^\d{4}-\d{2}-\d{2}$/.test(row.transDate || '');
+    try {
+      for (let page = 1; page <= KW_TXN_SCAN_MAX_PAGE; page += 1) {
+        const result = await getTransactions({
+          statementId: String(row.statementId),
+          page,
+          size: KW_TXN_SCAN_PAGE_SIZE,
+          direction: row.direction === '入' || row.direction === '出' ? row.direction : undefined,
+          transDateFrom: hasDate ? row.transDate : undefined,
+          transDateTo: hasDate ? row.transDate : undefined
+        });
+        const hit = result.list.find((item) => item._id === String(row.id));
+        if (hit) {
+          setKwTxnDetail(hit);
+          return;
+        }
+        if (result.list.length < KW_TXN_SCAN_PAGE_SIZE) break;
+      }
+      Taro.showToast({ title: '未找到该笔流水详情', icon: 'none' });
+    } catch (err) {
+      console.error('[Analysis] 关键词流水详情加载失败', err);
+      Taro.showToast({ title: (err as Error).message || '详情加载失败', icon: 'none' });
+    } finally {
+      Taro.hideLoading();
+      kwTxnDetailLoadingRef.current = false;
+    }
+  };
+
   const renderAccountExpand = (key: string) => {
-    const account = analysis?.accounts.find(
-      (item) => `${item.bankCode}-${item.accountNo}` === key
-    );
+    const account = holderAccounts.find((item) => item.key === key);
     const overview = account?.overview;
     const interestTotal =
       (overview?.interests.length || 0) + (overview?.interestExpenses.length || 0);
 
     return (
       <View className={styles.accountExpand}>
-        <View className={styles.expandBlock}>
-          <Text className={styles.expandTitle}>计算口径</Text>
-          <Text className={styles.expandText}>{overview?.rangeBasis || '无余额数据'}</Text>
-          {overview?.balanceAvailable ? (
-            <Text className={styles.expandText}>
-              统计区间 {overview.statStart || '--'} ~ {overview.statEnd || '--'}，共{' '}
-              {overview.statDays} 天
-            </Text>
-          ) : null}
-          {overview?.note ? <Text className={styles.expandText}>{overview.note}</Text> : null}
-        </View>
-
         {overview?.balanceAvailable && overview.maxBalanceTxn ? (
           <View className={styles.expandBlock}>
             <Text className={styles.expandTitle}>最高余额对应交易</Text>
@@ -813,158 +867,6 @@ const AnalysisPage: React.FC = () => {
     );
   };
 
-  const renderCounterparties = () => {
-    if (!counterparties) {
-      return (
-        <Text className={styles.cpEmpty}>{cpLoading ? '加载中...' : '暂无往来对象数据'}</Text>
-      );
-    }
-    const items = showAllCp
-      ? counterparties.items
-      : counterparties.items.slice(0, CP_PREVIEW_SIZE);
-    return (
-      <>
-        <View className={styles.cpStats}>
-          <View className={styles.cpStat}>
-            <Text className={styles.cellLabel}>收入</Text>
-            <MoneyText value={counterparties.totalIncome} className={styles.cellIncome} />
-          </View>
-          <View className={styles.cpStat}>
-            <Text className={styles.cellLabel}>支出</Text>
-            <MoneyText value={counterparties.totalExpense} className={styles.cellExpense} />
-          </View>
-          <View className={styles.cpStat}>
-            <Text className={styles.cellLabel}>本人账户互转</Text>
-            <Text className={styles.cpValue}>
-              {counterparties.selfTransferCount} 笔 /{' '}
-              <MoneyText value={counterparties.selfTransferAmount} />
-            </Text>
-          </View>
-        </View>
-        <Text className={styles.cpMeta}>
-          空户名排除 {counterparties.excludedBlankCount} 笔 · 仅列出同时有收入和支出的往来对象
-        </Text>
-
-        {counterparties.items.length === 0 ? (
-          <EmptyState text="暂无同时存在收入与支出的往来对象" />
-        ) : (
-          <>
-            {items.map((row) => {
-              const detail = cpDetailMap[row.displayName];
-              const expanded = expandedCp === row.displayName;
-              return (
-                <View key={row.name} className={styles.cpItem}>
-                  <View className={styles.cpHead}>
-                    <Text className={styles.cpName}>{row.displayName}</Text>
-                    <RiskTags tags={counterpartyTags.tagsFor(row.displayName)} />
-                    {canTagCounterparty ? (
-                      <Text
-                        className={styles.cpTagAction}
-                        onClick={() =>
-                          setTagTarget({
-                            subjectType: 'COUNTERPARTY',
-                            subjectKey: row.displayName,
-                            tags: counterpartyTags.tagsFor(row.displayName)
-                          })
-                        }
-                      >
-                        {counterpartyTags.tagsFor(row.displayName).length > 0 ? '改标' : '标记'}
-                      </Text>
-                    ) : null}
-                    {row.selfTransferCount > 0 ? (
-                      <Text className={styles.cpTag}>本人互转</Text>
-                    ) : null}
-                  </View>
-                  <View className={styles.cpFlow}>
-                    <View className={styles.cpCell}>
-                      <Text className={styles.cellLabel}>收入</Text>
-                      <MoneyText value={row.incomeTotal} className={styles.cellIncome} />
-                      <Text className={styles.cpCount}>{row.incomeCount} 笔</Text>
-                    </View>
-                    <View className={styles.cpCell}>
-                      <Text className={styles.cellLabel}>支出</Text>
-                      <MoneyText value={row.expenseTotal} className={styles.cellExpense} />
-                      <Text className={styles.cpCount}>{row.expenseCount} 笔</Text>
-                    </View>
-                  </View>
-                  <View className={styles.cpFoot}>
-                    <Text className={styles.cpFootText}>
-                      净额{' '}
-                      <MoneyText
-                        signed
-                        value={row.netAmount}
-                        className={row.netAmount >= 0 ? styles.cellIncome : styles.cellExpense}
-                      />
-                    </Text>
-                    <Text className={styles.cpFootText}>最近 {row.lastDate || '--'}</Text>
-                    <Text className={styles.cpFootText}>{row.accountCount} 个账户</Text>
-                  </View>
-
-                  <View
-                    className={styles.cpDetailToggle}
-                    onClick={() => toggleCounterparty(row.displayName)}
-                  >
-                    <Text className={styles.cpDetailToggleText}>
-                      {expanded ? '收起逐笔明细' : '查看逐笔明细'}
-                    </Text>
-                  </View>
-
-                  {expanded ? (
-                    <View className={styles.cpDetailBox}>
-                      {cpDetailLoading === row.displayName ? (
-                        <Text className={styles.loading}>加载中...</Text>
-                      ) : !detail || detail.items.length === 0 ? (
-                        <Text className={styles.cpEmpty}>无符合条件的往来明细</Text>
-                      ) : (
-                        <>
-                          {detail.items.slice(0, CP_DETAIL_LIMIT).map((item) => (
-                            <View key={item.id} className={styles.cpDetailRow}>
-                              <View className={styles.cpDetailTop}>
-                                <Text className={styles.cpDetailDate}>{item.transDate || '--'}</Text>
-                                <Text
-                                  className={
-                                    item.direction === '入' ? styles.cellIncome : styles.cellExpense
-                                  }
-                                >
-                                  {item.direction === '入' ? '收入' : '支出'}{' '}
-                                  <MoneyText signed value={item.amount} />
-                                </Text>
-                              </View>
-                              <Text className={styles.cpDetailSub}>
-                                {item.summary || '--'}
-                                {item.selfTransfer ? ' · 本人互转' : ''}
-                              </Text>
-                              <Text className={styles.cpDetailSub}>
-                                {item.bankName || '未知银行'} {maskAccount(item.accountNo)} ·{' '}
-                                {item.accountHolder}
-                              </Text>
-                            </View>
-                          ))}
-                          {detail.items.length > CP_DETAIL_LIMIT ? (
-                            <Text className={styles.cpDetailMore}>
-                              共 {detail.items.length} 笔，仅展示最近 {CP_DETAIL_LIMIT} 笔
-                            </Text>
-                          ) : null}
-                        </>
-                      )}
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })}
-            {counterparties.items.length > CP_PREVIEW_SIZE ? (
-              <View className={styles.cpToggle} onClick={() => setShowAllCp(!showAllCp)}>
-                <Text className={styles.cpToggleText}>
-                  {showAllCp ? '收起' : `查看全部 ${counterparties.items.length} 个`}
-                </Text>
-              </View>
-            ) : null}
-          </>
-        )}
-      </>
-    );
-  };
-
   const renderCashWithdrawals = () => {
     if (!cash) {
       return (
@@ -1048,125 +950,6 @@ const AnalysisPage: React.FC = () => {
     );
   };
 
-  const renderFrequentExpenses = () => (
-    <>
-      <View className={styles.feFilter}>
-        <Text className={styles.feFilterLabel}>笔数 &gt;</Text>
-        <Input
-          className={styles.feInput}
-          type="number"
-          value={feMinCount}
-          onInput={(event) => handleFeThresholdChange(event.detail.value, feMinAmount)}
-        />
-        <Text className={styles.feFilterLabel}>且 金额 &gt;</Text>
-        <Input
-          className={styles.feInput}
-          type="digit"
-          value={feMinAmount}
-          onInput={(event) => handleFeThresholdChange(feMinCount, event.detail.value)}
-        />
-      </View>
-      <Text className={styles.cpMeta}>
-        默认 笔数 &gt; {FE_MIN_COUNT_DEFAULT} 且 金额 &gt; {FE_MIN_AMOUNT_DEFAULT}，修改后即时生效
-      </Text>
-
-      {!fe ? (
-        <Text className={styles.cpEmpty}>{feLoading ? '统计中...' : '暂无高频支出数据'}</Text>
-      ) : (
-        <>
-          <View className={styles.cpStats}>
-            <View className={styles.cpStat}>
-              <Text className={styles.cellLabel}>命中对手</Text>
-              <Text className={styles.cpValue}>{fe.counterpartyCount} 个</Text>
-            </View>
-            <View className={styles.cpStat}>
-              <Text className={styles.cellLabel}>支出合计</Text>
-              <MoneyText value={fe.matchedExpenseTotal} className={styles.cellExpense} />
-            </View>
-          </View>
-          <Text className={styles.cpMeta}>
-            支出 {fe.scannedExpenseCount} 笔 · 空户名排除 {fe.excludedBlankCount} 笔 · 同名内部划转剔除{' '}
-            {fe.excludedSelfTransferCount} 笔 /{' '}
-            <MoneyText value={fe.excludedSelfTransferAmount} />
-          </Text>
-
-          {fe.items.length === 0 ? (
-            <EmptyState text="没有满足阈值的高频支出对手，可调低笔数或金额阈值" />
-          ) : (
-            fe.items.map((row) => {
-              const open = feDetailName === row.displayName;
-              const rows = (feDetail?.items || [])
-                .filter((item) => item.direction === '出')
-                .sort((a, b) => String(b.transDate || '').localeCompare(String(a.transDate || '')));
-              return (
-                <View key={row.name} className={styles.cpItem}>
-                  <View className={styles.cpHead} onClick={() => toggleFrequentDetail(row)}>
-                    <Text className={styles.cpName}>{row.displayName}</Text>
-                    <Text className={styles.cpCount}>{row.expenseCount} 笔</Text>
-                    <MoneyText value={row.expenseTotal} className={styles.cellExpense} />
-                  </View>
-                  <View className={styles.cpFoot}>
-                    <Text className={styles.cpFootText}>最近 {row.lastDate || '--'}</Text>
-                    <Text className={styles.cpFootText}>
-                      笔均 <MoneyText value={row.avgAmount} />
-                    </Text>
-                    <Text className={styles.cpToggleText} onClick={() => toggleFrequentDetail(row)}>
-                      {open ? '收起明细' : '查看明细'}
-                    </Text>
-                  </View>
-
-                  {open ? (
-                    <View className={styles.cpDetailBox}>
-                      {feDetailLoading ? (
-                        <Text className={styles.loading}>加载中...</Text>
-                      ) : rows.length === 0 ? (
-                        <Text className={styles.cpEmpty}>无支出明细</Text>
-                      ) : (
-                        <>
-                          {rows.slice(0, FE_DETAIL_LIMIT).map((item) => (
-                            <View
-                              key={item.id}
-                              className={styles.cpDetailRow}
-                              onClick={() =>
-                                Taro.navigateTo({
-                                  url: `/pages/statement-detail/index?id=${item.statementId}`
-                                })
-                              }
-                            >
-                              <View className={styles.cpDetailTop}>
-                                <Text className={styles.cpDetailDate}>{item.transDate || '--'}</Text>
-                                <Text className={styles.cellExpense}>
-                                  支出 <MoneyText value={item.amount} />
-                                </Text>
-                              </View>
-                              <Text className={styles.cpDetailSub}>
-                                {item.summary || '--'}
-                                {item.selfTransfer ? ' · 本人互转' : ''}
-                              </Text>
-                              <Text className={styles.cpDetailSub}>
-                                {item.bankName || '未知银行'} {maskAccount(item.accountNo)} ·{' '}
-                                {item.accountHolder}
-                              </Text>
-                            </View>
-                          ))}
-                          {rows.length > FE_DETAIL_LIMIT ? (
-                            <Text className={styles.cpDetailMore}>
-                              共 {rows.length} 笔，仅展示最近 {FE_DETAIL_LIMIT} 笔
-                            </Text>
-                          ) : null}
-                        </>
-                      )}
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })
-          )}
-        </>
-      )}
-    </>
-  );
-
   const renderKeywordGroup = (group: KeywordGroupResult) => (
     <View key={group.groupId} className={styles.kwGroup}>
       <View className={styles.kwHead}>
@@ -1229,9 +1012,7 @@ const AnalysisPage: React.FC = () => {
                 <View
                   key={row.id}
                   className={styles.kwRow}
-                  onClick={() =>
-                    Taro.navigateTo({ url: `/pages/statement-detail/index?id=${row.statementId}` })
-                  }
+                  onClick={() => openKeywordTxnDetail(row)}
                 >
                   <View className={styles.kwRowTop}>
                     <Text className={styles.kwRowName}>{row.counterpartyName || '--'}</Text>
@@ -1281,6 +1062,54 @@ const AnalysisPage: React.FC = () => {
       )}
     </View>
   );
+
+  /** 指标明细：逐笔流水；C02/C03 的 BALANCE 类型为每日日终余额 */
+  const renderMetricDetail = () => {
+    if (metricDetailError) {
+      return <Text className={styles.metricDetailHint}>明细加载失败，收起后重试</Text>;
+    }
+    if (metricDetailLoading && metricDetailRows.length === 0) {
+      return <Text className={styles.metricDetailHint}>明细加载中…</Text>;
+    }
+    if (metricDetailRows.length === 0) {
+      return <Text className={styles.metricDetailHint}>暂无明细</Text>;
+    }
+    const canLoadMore =
+      metricDetailTotal > metricDetailRows.length &&
+      metricDetailRows.length < METRIC_DETAIL_SIZE_LIMIT;
+    return (
+      <>
+        {metricDetailRows.map((row, index) => (
+          <View key={`${row.id}-${index}`} className={styles.metricDetailRow}>
+            <View className={styles.metricDetailTop}>
+              <Text className={styles.metricDetailDate}>
+                {row.transDate || '--'}
+                {row.direction === '入' ? ' · 收入' : row.direction === '出' ? ' · 支出' : ''}
+              </Text>
+              <MoneyText value={row.amount} className={styles.metricDetailAmount} />
+            </View>
+            <Text className={styles.metricDetailSub}>
+              {[row.counterpartyName, row.summary].filter(Boolean).join(' · ') || '--'}
+            </Text>
+            <Text className={styles.metricDetailSub}>
+              {row.bankName || '未知银行'} {maskAccount(row.accountNo || '')}
+            </Text>
+          </View>
+        ))}
+        {canLoadMore ? (
+          <View className={styles.metricDetailMore} onClick={loadMoreMetricDetail}>
+            <Text className={styles.metricDetailMoreText}>
+              加载更多（已展示 {metricDetailRows.length} / {metricDetailTotal}）
+            </Text>
+          </View>
+        ) : metricDetailTotal > metricDetailRows.length ? (
+          <Text className={styles.metricDetailHint}>
+            仅展示前 {metricDetailRows.length} 条，指标数值按全量统计
+          </Text>
+        ) : null}
+      </>
+    );
+  };
 
   return (
     <View className={styles.page}>
@@ -1332,9 +1161,6 @@ const AnalysisPage: React.FC = () => {
               <Text className={styles.metaText}>
                 {analysis.accountCount} 个账户 · {analysis.statementCount} 份账单 ·{' '}
                 {analysis.transactionCount} 笔
-              </Text>
-              <Text className={styles.metaText}>
-                账期 {analysis.startDate || '--'} ~ {analysis.endDate || '--'}
               </Text>
             </View>
 
@@ -1394,11 +1220,6 @@ const AnalysisPage: React.FC = () => {
                     </Text>
                   ) : null}
                 </View>
-                <Text className={styles.cardSub}>
-                  {metrics
-                    ? `${metrics.periodStart} ~ ${metrics.periodEnd} · 完整月 ${metrics.completeMonths} 个`
-                    : '近 12 个自然月'}
-                </Text>
               </View>
               {!collapsedCards.metrics && (metricsLoading ? (
                 <Text className={styles.metricNote}>指标统计加载中…</Text>
@@ -1408,175 +1229,168 @@ const AnalysisPage: React.FC = () => {
                 <Text className={styles.metricNote}>暂无指标统计</Text>
               ) : (
                 <>
-                  {extractScopeNote(metrics.periodNote) ? (
-                    <Text className={styles.metricNote}>
-                      口径：{extractScopeNote(metrics.periodNote)}
-                    </Text>
-                  ) : null}
-                  {metrics.warnings.map((warning) => (
-                    <Text key={warning} className={styles.metricWarn}>
-                      {warning}
-                    </Text>
-                  ))}
-                  {metrics.groups.map((group: RiskMetricGroup) => {
-                    const groupKey = `rmGroup_${group.code}`;
-                    const collapsed = !!collapsedCards[groupKey];
-                    return (
-                      <View key={group.code} className={styles.metricGroup}>
-                        <View
-                          className={styles.metricGroupHead}
-                          onClick={() => toggleCard(groupKey)}
-                        >
-                          <Text className={styles.metricGroupTitle}>{group.name}</Text>
-                        </View>
-                        {!collapsed &&
-                          group.metrics.map((metric: RiskMetricView) => {
-                            const showItems =
-                              expandedMetricCode === metric.code && (metric.items?.length || 0) > 0;
-                            return (
-                              <View
-                                key={metric.code}
-                                className={styles.metricRow}
-                                onClick={() =>
-                                  setExpandedMetricCode(showItems ? '' : metric.code)
-                                }
-                              >
-                                <View className={styles.metricLine}>
-                                  <Text className={styles.metricName}>
-                                    {metric.code} {metric.name}
-                                  </Text>
-                                  <Text
-                                    className={`${styles.metricValue} ${
-                                      metric.level === 'DANGER'
-                                        ? styles.metricDanger
-                                        : metric.level === 'WARN'
-                                          ? styles.metricWarn
-                                          : metric.level === 'UNKNOWN'
-                                            ? styles.metricUnknown
-                                            : styles.metricNormal
-                                    }`}
+                  {metricGroups.length === 0 ? (
+                    <Text className={styles.metricNote}>暂无指标统计</Text>
+                  ) : (
+                    metricGroups.map((group: RiskMetricGroup) => {
+                      const groupKey = `rmGroup_${group.code}`;
+                      const collapsed = !!collapsedCards[groupKey];
+                      return (
+                        <View key={group.code} className={styles.metricGroup}>
+                          <View
+                            className={styles.metricGroupHead}
+                            onClick={() => toggleCard(groupKey)}
+                          >
+                            <Text className={styles.metricGroupTitle}>{group.name}</Text>
+                          </View>
+                          {!collapsed &&
+                            group.metrics.map((metric: RiskMetricView) => {
+                              const expanded = expandedMetricCode === metric.code;
+                              const hasDetail = !!METRIC_DETAIL_TYPE[metric.code];
+                              return (
+                                <View key={metric.code} className={styles.metricRow}>
+                                  <View
+                                    className={styles.metricLine}
+                                    onClick={() => hasDetail && toggleMetricDetail(metric.code)}
                                   >
-                                    {metric.valueText || '--'}
-                                  </Text>
-                                </View>
-                                {metric.note ? (
-                                  <Text className={styles.metricNote}>{metric.note}</Text>
-                                ) : null}
-                                {showItems ? (
-                                  <View className={styles.metricItems}>
-                                    {(metric.items || []).slice(0, 5).map((item, index) => (
-                                      <View key={`${metric.code}-${index}`} className={styles.metricItem}>
-                                        <Text className={styles.metricItemName}>{item.name}</Text>
-                                        <Text className={styles.metricItemValue}>
-                                          {item.amount != null
-                                            ? Number(item.amount).toFixed(2)
-                                            : item.count != null
-                                              ? `${item.count}`
-                                              : ''}
+                                    <Text className={styles.metricName}>
+                                      {metric.code} {metric.name}
+                                    </Text>
+                                    <View className={styles.metricValueWrap}>
+                                      <Text
+                                        className={`${styles.metricValue} ${
+                                          metric.level === 'DANGER'
+                                            ? styles.metricDanger
+                                            : metric.level === 'WARN'
+                                              ? styles.metricWarn
+                                              : metric.level === 'UNKNOWN'
+                                                ? styles.metricUnknown
+                                                : styles.metricNormal
+                                        }`}
+                                      >
+                                        {metric.valueText || '--'}
+                                      </Text>
+                                      {hasDetail ? (
+                                        <Text
+                                          className={classnames(
+                                            styles.metricChevron,
+                                            expanded && styles.metricChevronOpen
+                                          )}
+                                        >
+                                          ›
                                         </Text>
-                                      </View>
-                                    ))}
+                                      ) : null}
+                                    </View>
                                   </View>
-                                ) : null}
-                              </View>
-                            );
-                          })}
-                      </View>
-                    );
-                  })}
+                                  {expanded ? (
+                                    <View className={styles.metricDetail}>
+                                      {renderMetricDetail()}
+                                    </View>
+                                  ) : null}
+                                </View>
+                              );
+                            })}
+                        </View>
+                      );
+                    })
+                  )}
                 </>
               ))}
             </View>
 
-            {/* 账户概览 */}
+            {/* 账户概览：户名维度余额汇总 + 账户清单（账号保留） */}
             <View className={styles.card}>
               <View className={styles.cardHead}>
                 <Text className={styles.cardTitle} onClick={() => toggleCard('overview')}>
                   账户概览
                 </Text>
                 <Text className={styles.cardSub}>
-                  {analysis.accounts.length} 个账户 · 日均余额 = Σ(日末余额 × 持续天数) / 统计天数
+                  {holderAccounts.length} 个账户 · {analysis.statementCount} 份流水
                 </Text>
               </View>
-              {!collapsedCards.overview &&
-                (analysis.accounts.length === 0 ? (
-                <EmptyState text="暂无账户数据" />
-              ) : (
-                analysis.accounts.map((account) => {
-                  const key = `${account.bankCode}-${account.accountNo}`;
-                  const overview = account.overview;
-                  const expanded = expandedAccount === key;
-                  return (
-                    <View key={key} className={styles.accountItem}>
-                      <View className={styles.accountHead}>
-                        <Text className={styles.accountBank}>{account.bankName}</Text>
-                        <Text className={styles.accountNo}>{maskAccount(account.accountNo)}</Text>
+              {!collapsedCards.overview && (
+                <>
+                  <View className={styles.holderBalance}>
+                    <Text className={styles.holderBalanceTitle}>
+                      按户名汇总
+                      {holderBalance
+                        ? ` · ${holderBalance.accountCount} 个账户有余额数据`
+                        : ' · 暂无余额数据'}
+                    </Text>
+                    <View className={styles.balanceGrid}>
+                      <View className={styles.balanceCell}>
+                        <Text className={styles.cellLabel}>期初余额</Text>
+                        {moneyOrDash(holderBalance?.opening ?? null)}
                       </View>
-                      <Text className={styles.accountMeta}>
-                        {account.startDate || '--'} ~ {account.endDate || '--'} ·{' '}
-                        {account.transactionCount} 笔
-                      </Text>
-                      <View className={styles.accountFlow}>
-                        <Text className={styles.cellIncome}>
-                          收入 <MoneyText value={account.totalIncome} />
-                        </Text>
-                        <Text className={styles.cellExpense}>
-                          支出 <MoneyText value={account.totalExpense} />
-                        </Text>
+                      <View className={styles.balanceCell}>
+                        <Text className={styles.cellLabel}>期末余额</Text>
+                        {moneyOrDash(holderBalance?.closing ?? null)}
                       </View>
-
-                      <View className={styles.balanceGrid}>
-                        <View className={styles.balanceCell}>
-                          <Text className={styles.cellLabel}>期初余额</Text>
-                          {moneyOrDash(overview?.openingBalance)}
-                        </View>
-                        <View className={styles.balanceCell}>
-                          <Text className={styles.cellLabel}>期末余额</Text>
-                          {moneyOrDash(overview?.closingBalance)}
-                        </View>
-                        <View className={styles.balanceCell}>
-                          <Text className={styles.cellLabel}>日均余额</Text>
-                          {moneyOrDash(
-                            overview?.balanceAvailable ? overview.avgDailyBalance : null
-                          )}
-                        </View>
-                        <View className={styles.balanceCell}>
-                          <Text className={styles.cellLabel}>最高余额</Text>
-                          {moneyOrDash(overview?.balanceAvailable ? overview.maxBalance : null)}
-                          {overview?.balanceAvailable ? (
-                            <Text className={styles.cpCount}>{overview.maxBalanceDate || '--'}</Text>
-                          ) : null}
-                        </View>
+                      <View className={styles.balanceCell}>
+                        <Text className={styles.cellLabel}>日均余额</Text>
+                        {moneyOrDash(holderBalance?.avgDaily ?? null)}
                       </View>
-
-                      <View className={styles.expandToggle} onClick={() => toggleAccount(key)}>
-                        <Text className={styles.expandToggleText}>
-                          {expanded ? '收起余额明细' : '余额明细'}
-                        </Text>
-                      </View>
-
-                      {expanded ? renderAccountExpand(key) : null}
                     </View>
-                  );
-                })
-              ))}
-            </View>
+                    <Text className={styles.holderBalanceNote}>
+                      同名账户合并统计：期初取最早账单、期末取最新账单，日均按各账户账期天数加权后相加
+                    </Text>
+                  </View>
 
-            {/* 往来对象 */}
-            <View className={styles.card}>
-              <View className={styles.cardHead}>
-                <Text className={styles.cardTitle} onClick={() => toggleCard('cp')}>
-                  往来对象
-                </Text>
-                <Text className={styles.cardSub}>
-                  {counterparties
-                    ? `往来对象 ${counterparties.counterpartyCount} 个 · 双向 ${counterparties.dualCount} 个`
-                    : cpLoading
-                      ? '统计中...'
-                      : '--'}
-                </Text>
-              </View>
-              {!collapsedCards.cp && renderCounterparties()}
+                  {holderAccounts.length === 0 ? (
+                    <EmptyState text="暂无账户数据" />
+                  ) : (
+                    holderAccounts.map((account) => {
+                      const key = account.key;
+                      const overview = account.overview;
+                      const expanded = expandedAccount === key;
+                      return (
+                        <View key={key} className={styles.accountItem}>
+                          <View className={styles.accountHead}>
+                            <Text className={styles.accountBank}>{account.bankName}</Text>
+                            <Text className={styles.accountNo}>{maskAccount(account.accountNo)}</Text>
+                          </View>
+                          <Text className={styles.accountMeta}>
+                            {account.startDate || '--'} ~ {account.endDate || '--'} ·{' '}
+                            {account.statementCount} 份流水 · {account.transactionCount} 笔
+                          </Text>
+
+                          <View className={styles.balanceGrid}>
+                            <View className={styles.balanceCell}>
+                              <Text className={styles.cellLabel}>期初余额</Text>
+                              {moneyOrDash(overview?.openingBalance)}
+                            </View>
+                            <View className={styles.balanceCell}>
+                              <Text className={styles.cellLabel}>期末余额</Text>
+                              {moneyOrDash(overview?.closingBalance)}
+                            </View>
+                            <View className={styles.balanceCell}>
+                              <Text className={styles.cellLabel}>日均余额</Text>
+                              {moneyOrDash(
+                                overview?.balanceAvailable ? overview.avgDailyBalance : null
+                              )}
+                            </View>
+                            <View className={styles.balanceCell}>
+                              <Text className={styles.cellLabel}>最高余额</Text>
+                              {moneyOrDash(overview?.balanceAvailable ? overview.maxBalance : null)}
+                              {overview?.balanceAvailable ? (
+                                <Text className={styles.cpCount}>{overview.maxBalanceDate || '--'}</Text>
+                              ) : null}
+                            </View>
+                          </View>
+
+                          <View className={styles.expandToggle} onClick={() => toggleAccount(key)}>
+                            <Text className={styles.expandToggleText}>
+                              {expanded ? '收起余额明细' : '余额明细'}
+                            </Text>
+                          </View>
+
+                          {expanded ? renderAccountExpand(key) : null}
+                        </View>
+                      );
+                    })
+                  )}
+                </>
+              )}
             </View>
 
             {/* 取现记录 */}
@@ -1599,23 +1413,6 @@ const AnalysisPage: React.FC = () => {
                 </Text>
               </View>
               {!collapsedCards.cash && renderCashWithdrawals()}
-            </View>
-
-            {/* 交易对手高频支出 */}
-            <View className={styles.card}>
-              <View className={styles.cardHead}>
-                <Text className={styles.cardTitle} onClick={() => toggleCard('fe')}>
-                  高频支出
-                </Text>
-                <Text className={styles.cardSub}>
-                  {fe
-                    ? `命中 ${fe.counterpartyCount} 个对手`
-                    : feLoading
-                      ? '统计中...'
-                      : '--'}
-                </Text>
-              </View>
-              {!collapsedCards.fe && renderFrequentExpenses()}
             </View>
 
             {/* 关键词分析 */}
@@ -1745,6 +1542,13 @@ const AnalysisPage: React.FC = () => {
         permissions={permissions}
         onClose={() => setKwConfigVisible(false)}
         onChanged={() => loadKeywordAnalysis(currentHolder)}
+      />
+
+      {/* 关键词命中流水详情：原地弹层查看，与账单明细页同一套详情展示 */}
+      <TransactionDetailSheet
+        visible={kwTxnDetail !== null}
+        transaction={kwTxnDetail}
+        onClose={() => setKwTxnDetail(null)}
       />
 
       {/* 风险标记弹层：客户黑名单 / 对手黑名单与资方，打标后立即刷新风险警示 */}

@@ -660,10 +660,18 @@ public class RiskMetricAggregationRepository {
 
   public long detailCount(Scope scope, String holderNorm, LocalDate from, LocalDate to, String type,
                           BigDecimal largeThreshold, BigDecimal integralBase,
-                          BigDecimal integralMinAmount, int nightStart, int nightEnd) {
+                          BigDecimal integralMinAmount, int nightStart, int nightEnd,
+                          BigDecimal fastOutRatio, int fastOutDays) {
+    if (isBalanceDetail(type)) {
+      MapSqlParameterSource params = new MapSqlParameterSource();
+      String sql = "select count(*) from ("
+        + dayEndBalanceBase(scope, holderNorm, params, from, to) + ") x where x.rn = 1";
+      Long count = jdbc.queryForObject(sql, params, Long.class);
+      return count == null ? 0 : count;
+    }
     MapSqlParameterSource params = new MapSqlParameterSource();
     String condition = detailCondition(type, params, largeThreshold, integralBase,
-      integralMinAmount, nightStart, nightEnd);
+      integralMinAmount, nightStart, nightEnd, fastOutRatio, fastOutDays);
     if (condition == null) {
       return 0;
     }
@@ -676,10 +684,23 @@ public class RiskMetricAggregationRepository {
   public List<TxnDetailRow> detailPage(Scope scope, String holderNorm, LocalDate from, LocalDate to,
                                        String type, BigDecimal largeThreshold,
                                        BigDecimal integralBase, BigDecimal integralMinAmount,
-                                       int nightStart, int nightEnd, int size, int offset) {
+                                       int nightStart, int nightEnd, BigDecimal fastOutRatio,
+                                       int fastOutDays, int size, int offset) {
+    if (isBalanceDetail(type)) {
+      MapSqlParameterSource params = new MapSqlParameterSource();
+      params.addValue("size", size).addValue("offset", offset);
+      String sql = "select x.statement_id, x.trans_date, x.balance, x.bank_name, x.account_no, "
+        + "x.account_holder from ("
+        + dayEndBalanceBase(scope, holderNorm, params, from, to) + ") x where x.rn = 1"
+        + " order by x.trans_date desc, x.statement_id limit :size offset :offset";
+      return jdbc.query(sql, params, (rs, i) -> new TxnDetailRow(
+        0L, rs.getLong("statement_id"), rs.getObject("trans_date", LocalDate.class), null, "",
+        rs.getBigDecimal("balance"), "", "日终余额", rs.getString("bank_name"),
+        rs.getString("account_no"), rs.getString("account_holder")));
+    }
     MapSqlParameterSource params = new MapSqlParameterSource();
     String condition = detailCondition(type, params, largeThreshold, integralBase,
-      integralMinAmount, nightStart, nightEnd);
+      integralMinAmount, nightStart, nightEnd, fastOutRatio, fastOutDays);
     if (condition == null) {
       return List.of();
     }
@@ -698,9 +719,26 @@ public class RiskMetricAggregationRepository {
       rs.getString("account_holder")));
   }
 
+  /** 每日余额明细：与 dayEndBalances 同一去重口径，附银行与账号用于展示 */
+  private static String dayEndBalanceBase(Scope scope, String holderNorm,
+                                          MapSqlParameterSource params, LocalDate from,
+                                          LocalDate to) {
+    return "select t.statement_id, t.trans_date, t.balance, s.bank_name, s.account_no, "
+      + "s.account_holder, row_number() over (partition by t.statement_id, t.trans_date "
+      + "order by coalesce(t.trans_time, '') desc, (t.seq_no is null), t.seq_no desc, "
+      + "t.id desc) as rn"
+      + FROM + where(scope, holderNorm, params, range(params, from, to),
+      "t.balance is not null", "t.trans_date is not null");
+  }
+
+  private static boolean isBalanceDetail(String type) {
+    return "BALANCE".equals(type == null ? "" : type.trim().toUpperCase());
+  }
+
   private static String detailCondition(String type, MapSqlParameterSource params,
                                         BigDecimal largeThreshold, BigDecimal integralBase,
-                                        BigDecimal integralMinAmount, int nightStart, int nightEnd) {
+                                        BigDecimal integralMinAmount, int nightStart, int nightEnd,
+                                        BigDecimal fastOutRatio, int fastOutDays) {
     String normalized = type == null ? "" : type.trim().toUpperCase();
     switch (normalized) {
       case "INCOME" -> {
@@ -724,6 +762,22 @@ public class RiskMetricAggregationRepository {
       }
       case "CASH" -> {
         return "t.cash_flag = 1";
+      }
+      case "FAST" -> {
+        // 与快进快出汇总同一口径：大额入账后 N 日内转出金额 ≥ 入账 × 比例
+        params.addValue("fastLarge", largeThreshold).addValue("fastRatio", fastOutRatio)
+          .addValue("fastDays", fastOutDays);
+        return "t.direction = '入' and t.amount >= :fastLarge and coalesce((select "
+          + "sum(abs(o.amount)) from bank_statement_transaction o "
+          + "where o.statement_id = t.statement_id and o.direction = '出' "
+          + "and o.trans_date between t.trans_date and date_add(t.trans_date, "
+          + "interval :fastDays day)), 0) >= abs(coalesce(t.amount, 0)) * :fastRatio";
+      }
+      case "SELF" -> {
+        return SELF;
+      }
+      case "INTEREST" -> {
+        return "(t.summary like '%结息%' or t.summary like '%利息%')";
       }
       default -> {
         return null;

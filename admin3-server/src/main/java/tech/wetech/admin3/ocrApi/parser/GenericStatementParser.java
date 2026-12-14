@@ -70,6 +70,8 @@ public final class GenericStatementParser {
   /** 折行内容允许并入的文本列（其余列一律不接收续行，避免金额/余额被污染） */
   private static final Set<String> CONTINUATION_FIELDS =
     Set.of(F_CP_ACCOUNT, F_CP_NAME, F_SUMMARY, F_REMARK, F_PURPOSE);
+  /** 锚点行上方多少 pt 内的碎片行仍属于该笔（长账号被排版拆到行上下时约为 4~5pt） */
+  private static final float PRE_ANCHOR_FRAGMENT_GAP = 6f;
 
   /** 表头同义词 → 字段。匹配时忽略空白、括号与单位 */
   private static final Map<String, String> LABELS = new LinkedHashMap<>();
@@ -87,9 +89,9 @@ public final class GenericStatementParser {
     label(F_TIME, "时间", "交易时刻");
     label(F_SEQ, "序号", "交易序号", "编号");
     label(F_INCOME, "收入", "收入金额", "贷方发生额", "贷方金额", "存入金额", "存入", "进账金额",
-      "收方金额", "收入额", "收入金额元", "贷方");
+      "收方金额", "收入额", "收入金额元", "贷方", "转入金额");
     label(F_EXPENSE, "支出", "支出金额", "借方发生额", "借方金额", "支取金额", "支取", "出账金额",
-      "付方金额", "支出额", "支出金额元", "借方");
+      "付方金额", "支出额", "支出金额元", "借方", "转出金额");
     label(F_AMOUNT, "交易金额", "发生额", "金额", "交易发生额", "收支金额", "交易额", "存取金额",
       "本笔金额", "交易金额元", "支出收入金额", "收入支出金额", "交易金额收入支出");
     label(F_BALANCE, "余额", "本次余额", "账户余额", "交易后余额", "当前余额", "可用余额", "结余",
@@ -710,7 +712,10 @@ public final class GenericStatementParser {
         && page.lines.get(startIndex).get(0).y <= layout.headerY + 2f) {
         startIndex++;
       }
-    }    List<int[]> ranges = new ArrayList<>();
+    }
+    // 先标出所有行锚点：只有日期列出现日期的行才是一笔的开头
+    List<Integer> anchors = new ArrayList<>();
+    int tableEnd = page.lines.size();
     for (int i = startIndex; i < page.lines.size(); i++) {
       List<Run> line = page.lines.get(i);
       if (line.isEmpty()) {
@@ -718,32 +723,47 @@ public final class GenericStatementParser {
       }
       String lineText = joinText(line);
       if (SUMMARY_LINE.matcher(lineText).find() && findDate(lineText) == null) {
+        tableEnd = i;
         break;
       }
-      if (!isAnchorLine(line, layout, dateColumn)) {
-        continue;
+      if (isAnchorLine(line, layout, dateColumn)) {
+        anchors.add(i);
       }
-      int end = page.lines.size();
-      for (int j = i + 1; j < page.lines.size(); j++) {
-        List<Run> next = page.lines.get(j);
-        String t = joinText(next);
-        if (SUMMARY_LINE.matcher(t).find() && findDate(t) == null) {
-          end = j;
-          break;
-        }
-        if (isAnchorLine(next, layout, dateColumn)) {
-          end = j;
-          break;
-        }
-      }
-      ranges.add(new int[]{i, end});
     }
-    for (int[] range : ranges) {
+    // 长账号等单元格被排版拆到锚点行上下几 pt 时，碎片行应归入紧随其后的这笔；
+    // 否则会被当成上一笔的续行，把两段账号拼成一串（如 6251680800347009 + 621799610012909035）
+    int[] starts = new int[anchors.size()];
+    for (int a = 0; a < anchors.size(); a++) {
+      int anchorIndex = anchors.get(a);
+      float anchorY = page.lines.get(anchorIndex).get(0).y;
+      int limit = a == 0 ? startIndex : anchors.get(a - 1) + 1;
+      int start = anchorIndex;
+      for (int k = anchorIndex - 1; k >= limit; k--) {
+        List<Run> prev = page.lines.get(k);
+        if (prev.isEmpty() || isAnchorLine(prev, layout, dateColumn)) {
+          break;
+        }
+        if (anchorY - prev.get(0).y > PRE_ANCHOR_FRAGMENT_GAP) {
+          break;
+        }
+        start = k;
+      }
+      starts[a] = start;
+    }
+    for (int a = 0; a < anchors.size(); a++) {
+      int anchorIndex = anchors.get(a);
+      int start = starts[a];
+      int end = a + 1 < anchors.size() ? starts[a + 1] : tableEnd;
+      if (end <= anchorIndex) {
+        end = anchorIndex + 1;
+      }
       Map<String, String> cells = new LinkedHashMap<>();
       StringBuilder extra = new StringBuilder();
-      collectCells(page.lines.get(range[0]), layout, cells, extra, false);
-      for (int i = range[0] + 1; i < range[1]; i++) {
-        collectCells(page.lines.get(i), layout, cells, extra, true);
+      collectCells(page.lines.get(anchorIndex), layout, cells, extra, false);
+      for (int i = start; i < end; i++) {
+        if (i != anchorIndex) {
+          collectCells(page.lines.get(i), layout, cells, extra, true);
+        }
       }
       if (defaultYear == null) {
         LocalDate d = findDate(cell(cells, F_DATE));

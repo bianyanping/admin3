@@ -57,8 +57,9 @@
 
 .label {
   flex: none;
-  width: 140rpx;
+  width: 168rpx;
   font-size: $font-size-sm;
+  line-height: $line-height-normal;
   color: $color-text-tertiary;
 }
 
@@ -82,8 +83,9 @@
 .copy {
   flex: none;
   margin-left: $spacing-sm;
-  padding: 2rpx 14rpx;
-  font-size: 20rpx;
+  padding: 4rpx 14rpx;
+  font-size: $font-size-xxs;
+  line-height: 1.35;
   color: #165dff;
   border: 1rpx solid rgba(22, 93, 255, 0.4);
   border-radius: 8rpx;
@@ -92,6 +94,6 @@
 .note {
   display: block;
   margin-top: $spacing-sm;
-  font-size: 22rpx;
+  font-size: 26rpx;
   color: $color-text-tertiary;
 }

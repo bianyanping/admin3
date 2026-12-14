@@ -16,7 +16,7 @@
   flex: 1;
   display: flex;
   align-items: center;
-  height: 72rpx;
+  height: $button-height-md;
   padding: 0 $spacing-sm;
   background: $color-bg-card;
   border-radius: $radius-button;
@@ -42,7 +42,7 @@
 
 .searchBtn {
   @include flex-center;
-  height: 72rpx;
+  height: $button-height-md;
   margin-left: $spacing-sm;
   padding: 0 $spacing-md;
   background: $color-primary;
@@ -160,7 +160,7 @@
   flex-shrink: 0;
   margin-top: 4rpx;
   padding: 2rpx 10rpx;
-  font-size: 20rpx;
+  font-size: 24rpx;
   color: $color-primary;
   background: rgba(22, 93, 255, 0.08);
   border-radius: $radius-xs;

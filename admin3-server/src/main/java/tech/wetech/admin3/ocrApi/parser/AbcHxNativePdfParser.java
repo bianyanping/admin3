@@ -42,6 +42,11 @@ import java.util.regex.Pattern;
  *
  * <p>无序号列。方向靠余额差反推。起止日期不靠页眉（pdfbox 折行），
  * 从解析到的第一笔和最后一笔交易日期反推。
+ *
+ * <p>同版式还有「对公账户明细」变体：列多出「对方开户行 / 借/贷」，
+ * 且「交易时间」列被按列宽拆成两段（{@code 2026-} + {@code 09-30}、
+ * {@code 2026-10-} + {@code 03}），日期与金额也会折到下一视觉行，
+ * 因此日期、时间、金额都必须按行内文本块拼接后再解析。
  */
 public final class AbcHxNativePdfParser {
 
@@ -66,9 +71,9 @@ public final class AbcHxNativePdfParser {
   private static final Pattern TX_B = Pattern.compile(
     "^(\\d{1,2})\\s+(\\d{1,2}:\\d{2}:\\d{2})\\s+(-?[\\d,.]+)\\s+(-?[\\d,.]+)\\s+(.*)$");
 
-  /** 汇总 */
-  private static final Pattern COUNT = Pattern.compile("(\\d+)笔");
-  private static final Pattern BIG_AMOUNT = Pattern.compile("-?\\d{1,3}(?:,\\d{3})*(?:\\.\\d{2})?|-?\\d+(?:\\.\\d{2})?");
+  /** 末页汇总：四项标签连排，金额还会折行，先去掉空白再整体匹配 */
+  private static final Pattern SUMMARY_BLOCK = Pattern.compile(
+    "总收入笔数(\\d+)总收入金额([\\d,.]+)总支出笔数(\\d+)总支出金额([\\d,.]+)");
 
   /** 表头列名 → 语义字段。用于按 x 坐标把跨行折行的单元格内容还原到正确列 */
   private static final Map<String, String> COLUMN_LABELS = new LinkedHashMap<>();
@@ -82,14 +87,18 @@ public final class AbcHxNativePdfParser {
     COLUMN_LABELS.put("对方开户行", "counterpartyBank");
     COLUMN_LABELS.put("转账用途", "purpose");
     COLUMN_LABELS.put("交易用途", "purpose");
+    // 「借/贷」不参与明细字段，但必须占一列，否则会按 x 坐标串进「摘要」
+    COLUMN_LABELS.put("借/贷", "debitCredit");
     COLUMN_LABELS.put("摘要", "summary");
   }
   /** 至少具备这些列才按坐标还原；否则退回逐行解析 */
   private static final Set<String> REQUIRED_COLUMNS = Set.of(
     "time", "income", "expense", "balance", "counterpartyAccount", "counterpartyName");
   private static final Pattern PAGE_FOOTER = Pattern.compile("第\\s*\\d+\\s*页\\s*/\\s*共\\s*\\d+\\s*页|共\\s*\\d+\\s*页\\s*第\\s*\\d+\\s*页");
-  private static final Pattern DATE_CELL = Pattern.compile("\\d{4}-\\d{2}-(?:\\d{2})?");
-  private static final Pattern ROW_DATE = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})(?=\\s|$)");
+  /** 日期锚点：完整日期，或按列宽拆开的年份段（{@code 2026-} / {@code 2026-10-}） */
+  private static final Pattern DATE_CELL = Pattern.compile("\\d{4}-[\\d-]*");
+  /** 行内拼接后的日期，允许分段之间残留空格 */
+  private static final Pattern ROW_DATE = Pattern.compile("(\\d{4})-\\s*(\\d{2})-\\s*(\\d{2})");
   private static final Pattern ROW_TIME = Pattern.compile("(\\d{1,2}:\\d{2}:\\d{2})");
   /** 末页合计区，不能被并进最后一笔交易 */
   private static final Pattern SUMMARY_LABEL = Pattern.compile("总\\s*(收入|支出)\\s*(笔数|金额)|合计");
@@ -422,29 +431,23 @@ public final class AbcHxNativePdfParser {
     return v.trim();
   }
 
-  /** 末页汇总 */
+  /**
+   * 末页汇总。农行把「总收入笔数/总收入金额/总支出笔数/总支出金额」连排，
+   * 金额还会按列宽折行（如 {@code 476504.8} + {@code 4}），
+   * 因此去掉全部空白后按四项标签整体匹配；匹配不到则留给 recalcIfNeeded 按明细累计。
+   */
   private static void fillSummary(String lastPage, StatementSummary s) {
-    List<Integer> counts = new ArrayList<>();
-    Matcher cm = COUNT.matcher(lastPage);
-    while (cm.find()) counts.add(Integer.parseInt(cm.group(1)));
-
-    List<BigDecimal> amounts = new ArrayList<>();
-    for (String line : lastPage.split("\\r?\\n")) {
-      Matcher lm = BIG_AMOUNT.matcher(line);
-      while (lm.find()) {
-        BigDecimal bd = AmountNormalizer.normalize(lm.group());
-        if (bd != null && bd.abs().compareTo(BigDecimal.valueOf(1_000)) > 0) amounts.add(bd.abs());
-      }
-    }
-    if (counts.size() >= 2 && amounts.size() >= 2) {
-      int c1 = counts.get(0), c2 = counts.get(1);
-      BigDecimal a1 = amounts.get(0), a2 = amounts.get(1);
-      // 金额 小→大 排序；方向不确定，靠 recalcIfNeeded 兜底时会反算
-      if (a1.compareTo(a2) > 0) { BigDecimal t = a1; a1 = a2; a2 = t; }
-      s.setTotalIncome(a1); s.setTotalExpense(a2);
-      if (c1 > c2) { int t = c1; c1 = c2; c2 = t; }
-      s.setIncomeCount(c1); s.setExpenseCount(c2);
-    }
+    if (lastPage == null) return;
+    String compact = lastPage.replaceAll("[\\s\\u00A0\\u3000]", "");
+    Matcher m = SUMMARY_BLOCK.matcher(compact);
+    if (!m.find()) return;
+    BigDecimal income = AmountNormalizer.normalize(m.group(2));
+    BigDecimal expense = AmountNormalizer.normalize(m.group(4));
+    if (income == null || expense == null) return;
+    s.setTotalIncome(income);
+    s.setIncomeCount(Integer.parseInt(m.group(1)));
+    s.setTotalExpense(expense);
+    s.setExpenseCount(Integer.parseInt(m.group(3)));
   }
 
   private static void fillRest(TransactionDTO tx, String rest) {
@@ -582,20 +585,22 @@ public final class AbcHxNativePdfParser {
     // 合计区上方留一行余量（合计数字往往比标签高一行）
     float dataBottom = summaryTop == Float.MAX_VALUE ? Float.MAX_VALUE : summaryTop - 12f;
 
-    List<TextChunk> timeAnchors = new ArrayList<>();
     List<TextChunk> dateAnchors = new ArrayList<>();
     for (TextChunk c : chunks) {
       if (c.y <= headerY + 2 || c.y > dataBottom) continue;
       if (PAGE_FOOTER.matcher(c.text).find()) continue;
       if (!"time".equals(columnOf(c, columns, boundaries))) continue;
-      if (ROW_TIME.matcher(c.text).find()) timeAnchors.add(c);
       if (DATE_CELL.matcher(c.text).matches()) dateAnchors.add(c);
     }
-    if (timeAnchors.isEmpty() || dateAnchors.size() != timeAnchors.size()) return null;
+    if (dateAnchors.isEmpty()) return null;
     dateAnchors.sort(Comparator.comparingDouble(c -> c.y));
     float[] rowBounds = new float[dateAnchors.size() - 1];
     for (int i = 0; i < rowBounds.length; i++) {
-      rowBounds[i] = (dateAnchors.get(i).y + dateAnchors.get(i + 1).y) / 2f;
+      // 行边界不能取两行日期的中点：日期行与其折行区高度不等，中点会把上一行的时刻
+      // （打印在折行内容之后）划到下一行，导致下一行拿到两个时刻、上一行没有时刻；
+      // 也会把下一行首行的户名/开户行划到上一行。
+      // 农行每行的首行总是紧贴在本行日期行上方 5pt，因此边界取「下一行日期行上方一行」。
+      rowBounds[i] = dateAnchors.get(i + 1).y - 6f;
     }
 
     List<Row> rows = new ArrayList<>();
@@ -615,7 +620,11 @@ public final class AbcHxNativePdfParser {
       Matcher dm = ROW_DATE.matcher(timeCell);
       LocalDate date = null;
       if (dm.find()) {
-        try { date = LocalDate.parse(dm.group(1)); } catch (Exception ignored) {}
+        try {
+          date = LocalDate.of(Integer.parseInt(dm.group(1)),
+            Integer.parseInt(dm.group(2)), Integer.parseInt(dm.group(3)));
+        } catch (Exception ignored) {
+        }
       }
       if (date == null) date = lastDate;
       if (date == null) continue;

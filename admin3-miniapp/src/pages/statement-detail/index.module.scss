@@ -3,15 +3,33 @@
 .page {
   min-height: 100vh;
   padding: $spacing-md $page-padding $spacing-xl;
-  background: $color-bg-page;
+  /* 页面背景：淡蓝底色 + 顶部单层径向柔光（纯 CSS，无图片资源，兼容性优先） */
+  background-color: #eaf1ff;
+  background-image: radial-gradient(1200rpx 720rpx at 50% -80rpx, #dbe7ff 0%, rgba(219, 231, 255, 0) 100%);
+  background-repeat: no-repeat;
 }
 
 /* ===== 概要卡 ===== */
 .summaryCard {
+  position: relative;
+  overflow: hidden;
   padding: $spacing-lg;
-  background: $color-bg-card;
-  border-radius: $radius-md;
-  box-shadow: $shadow-card;
+  background-color: $color-bg-card;
+  /* 极淡的蓝色渐隐，正文仍为深色，对比度不下降 */
+  background-image: linear-gradient(180deg, #f4f8ff 0%, #ffffff 38%);
+  border-radius: $radius-lg;
+  box-shadow: 0 6rpx 24rpx rgba(22, 93, 255, 0.12);
+
+  /* 顶部主题色装饰条：伪元素实现，避免多层背景在部分环境下不生效 */
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 6rpx;
+    background: $gradient-header;
+  }
 }
 
 .cardHead {
@@ -26,6 +44,7 @@
   display: block;
   font-size: $font-size-xl;
   font-weight: $font-weight-semibold;
+  line-height: 1.35;
   color: $color-text-primary;
   @include text-ellipsis;
 }
@@ -34,77 +53,191 @@
 .analysisLink {
   flex: none;
   margin-left: $spacing-sm;
-  padding: 4rpx 18rpx;
+  padding: 8rpx 20rpx;
   background: rgba(22, 93, 255, 0.08);
   border-radius: $radius-round;
 }
 
 .analysisLinkText {
   font-size: $font-size-xs;
+  line-height: 1.35;
   color: $color-primary;
   white-space: nowrap;
 }
 
-.holderRow {
-  display: flex;
-  align-items: center;
-  margin-top: $spacing-xs;
-}
-
 .holder {
-  flex: 0 1 auto;
-  min-width: 0;
+  display: block;
+  margin-top: $spacing-xs;
   font-size: $font-size-md;
+  line-height: 1.45;
   color: $color-text-secondary;
   @include text-ellipsis;
 }
 
-/* 客户（户名）风险标记入口 */
-.tagEntry {
-  flex: none;
-  margin-left: 12rpx;
-  padding: 2rpx 12rpx;
-  font-size: 20rpx;
-  color: #165dff;
-  border: 1rpx solid rgba(22, 93, 255, 0.4);
-  border-radius: 8rpx;
+/* 账户行：账号 + 同名账户数入口 */
+.accountRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 6rpx;
 }
 
 .account {
-  display: block;
-  margin-top: 4rpx;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: $font-size-sm;
+  line-height: 1.45;
   color: $color-text-tertiary;
   letter-spacing: 1rpx;
+  @include text-ellipsis;
+}
+
+.accountChip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-left: $spacing-xs;
+  padding: 4rpx 18rpx;
+  background: rgba(22, 93, 255, 0.08);
+  border-radius: $radius-round;
+}
+
+.accountChipText {
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-primary;
+  white-space: nowrap;
+}
+
+.accountChipAction {
+  margin-left: $spacing-xs;
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-primary;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+/* 同名账户明细：点击行可查看完整账号 */
+.accountPanel {
+  margin-top: $spacing-sm;
+  padding: 0 $spacing-sm;
+  background: $color-bg-page;
+  border-radius: $radius-sm;
+}
+
+.accountItem {
+  padding: $spacing-xs 0;
+  border-bottom: 1rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.accountItemHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.accountItemBankRow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.accountItemBank {
+  flex: none;
+  font-size: $font-size-sm;
+  line-height: 1.45;
+  color: $color-text-primary;
+}
+
+/* 信用卡还款账户标识 */
+.accountKindTag {
+  flex: none;
+  margin-left: $spacing-xs;
+  padding: 0 10rpx;
+  font-size: $font-size-xxs;
+  line-height: 36rpx;
+  color: $color-warning;
+  background: rgba(255, 125, 0, 0.12);
+  border-radius: $radius-xs;
+}
+
+.accountItemNo {
+  flex: 1;
+  min-width: 0;
+  margin-left: $spacing-sm;
+  text-align: right;
+  font-size: $font-size-sm;
+  line-height: 1.45;
+  color: $color-text-secondary;
+  letter-spacing: 1rpx;
+  @include text-ellipsis;
+}
+
+.accountItemMeta {
+  display: block;
+  margin-top: 2rpx;
+  font-size: $font-size-xs;
+  line-height: 1.45;
+  color: $color-text-tertiary;
+}
+
+.accountHint {
+  display: block;
+  padding: $spacing-xs 0;
+  font-size: $font-size-xs;
+  line-height: 1.45;
+  color: $color-text-tertiary;
+  text-align: right;
 }
 
 .periodRow {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   margin-top: $spacing-sm;
 }
 
 .period {
   font-size: $font-size-sm;
+  line-height: 1.45;
   color: $color-text-tertiary;
 }
 
 .count {
-  padding: 4rpx 16rpx;
+  padding: 6rpx 18rpx;
   font-size: $font-size-xs;
+  line-height: 1.4;
   color: $color-primary;
   background: rgba(22, 93, 255, 0.08);
   border-radius: $radius-round;
   white-space: nowrap;
 }
 
+/* 按户名汇总口径说明 */
+.holderHint {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-xxs;
+  line-height: 1.5;
+  color: $color-text-tertiary;
+}
+
 .amountRow {
   display: flex;
   align-items: center;
   margin-top: $spacing-md;
-  padding-top: $spacing-md;
-  border-top: 1rpx solid $color-divider;
+  padding: $spacing-sm $spacing-xs;
+  /* 收支合计面板：极淡绿蓝渐变，凸显金额但不影响数字对比度 */
+  background-image: linear-gradient(135deg, rgba(0, 180, 42, 0.07) 0%, rgba(22, 93, 255, 0.07) 100%);
+  border-radius: $radius-sm;
 }
 
 .amountItem {
@@ -116,27 +249,30 @@
 
 .amountLine {
   width: 1rpx;
-  height: 64rpx;
-  background: $color-divider;
+  height: 80rpx;
+  background: $color-border;
 }
 
 .amountLabel {
   font-size: $font-size-xs;
-  color: $color-text-tertiary;
+  line-height: 1.4;
+  color: $color-text-secondary;
 }
 
 .income {
-  margin-top: 6rpx;
-  font-size: $font-size-lg;
+  margin-top: 8rpx;
+  font-size: $font-size-xl;
   font-weight: $font-weight-semibold;
+  line-height: 1.25;
   color: $color-income;
   word-break: break-all;
 }
 
 .expense {
-  margin-top: 6rpx;
-  font-size: $font-size-lg;
+  margin-top: 8rpx;
+  font-size: $font-size-xl;
   font-weight: $font-weight-semibold;
+  line-height: 1.25;
   color: $color-expense;
   word-break: break-all;
 }
@@ -144,193 +280,369 @@
 /* 汇总金额缩写提示：点击切换完整数字 */
 .amountHint {
   display: block;
-  margin-top: $spacing-xs;
-  font-size: 20rpx;
-  color: $color-text-disabled;
+  margin-top: $spacing-sm;
+  font-size: $font-size-xxs;
+  line-height: 1.5;
+  color: $color-text-tertiary;
   text-align: center;
 }
 
-/* ===== 筛选 ===== */
-.filterRow {
-  display: flex;
-  gap: $spacing-sm;
+/* ===== 明细前的小节卡片（标签 / 往来对象 / 高频支出 / 结息 / 收支明细） ===== */
+.sectionCard {
   margin-top: $spacing-md;
+  padding: $spacing-lg;
+  background-color: $color-bg-card;
+  background-image: linear-gradient(180deg, rgba(234, 242, 255, 0.45) 0%, rgba(255, 255, 255, 0) 28%);
+  border-radius: $radius-lg;
+  box-shadow: 0 4rpx 18rpx rgba(29, 33, 41, 0.06);
 }
 
-.filterItem {
-  padding: 10rpx $spacing-lg;
-  background: $color-bg-card;
-  border: 1rpx solid $color-border;
-  border-radius: $radius-round;
-  transition: all $transition-fast;
-}
-
-.filterItemActive {
-  background: rgba(22, 93, 255, 0.08);
-  border-color: $color-primary;
-}
-
-.filterText {
-  font-size: $font-size-sm;
-  color: $color-text-secondary;
-  white-space: nowrap;
-}
-
-.filterTextActive {
-  color: $color-primary;
-  font-weight: $font-weight-medium;
-}
-
-.searchBox {
-  margin-top: $spacing-md;
-  padding: 0 $spacing-md;
-  height: $button-height-md;
-  display: flex;
-  align-items: center;
-  background: $color-bg-card;
-  border-radius: $radius-round;
-  box-shadow: $shadow-card;
-}
-
-.searchInput {
-  flex: 1;
-  height: 100%;
-  font-size: $font-size-sm;
-  color: $color-text-primary;
-}
-
-.placeholder {
-  color: $color-text-tertiary;
-}
-
-/* ===== 日期 / 金额筛选 ===== */
-.advancedBox {
-  margin-top: $spacing-sm;
-  padding: $spacing-xs $spacing-md;
-  background: $color-bg-card;
-  border-radius: $radius-md;
-  box-shadow: $shadow-card;
-}
-
-.advancedToggle {
+.sectionHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8rpx 0;
-}
-
-.advancedToggleText {
-  font-size: $font-size-sm;
-  color: $color-text-secondary;
-}
-
-.advancedToggleAction {
-  font-size: $font-size-xs;
-  color: $color-primary;
-}
-
-.advancedBody {
-  padding-bottom: $spacing-sm;
-}
-
-.rangeRow {
-  display: flex;
-  align-items: center;
   gap: $spacing-sm;
-  margin-top: $spacing-sm;
 }
 
-.rangeField,
-.rangeInput {
-  flex: 1;
-  min-width: 0;
-  height: 68rpx;
-  padding: 0 $spacing-sm;
-  display: flex;
-  align-items: center;
-  background: $color-bg-page;
-  border-radius: 8rpx;
-  font-size: $font-size-sm;
-  color: $color-text-primary;
-}
-
-.rangeValue {
-  font-size: $font-size-sm;
-  color: $color-text-primary;
-}
-
-.rangePlaceholder {
-  font-size: $font-size-sm;
-  color: $color-text-tertiary;
-}
-
-.rangeSep {
-  font-size: $font-size-xs;
-  color: $color-text-tertiary;
-}
-
-.rangeActions {
-  display: flex;
-  gap: $spacing-sm;
-  margin-top: $spacing-md;
-}
-
-.rangeReset,
-.rangeApply {
-  flex: 1;
-  height: 72rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: $radius-round;
-}
-
-.rangeReset {
-  background: $color-bg-card;
-  border: 1rpx solid $color-border;
-}
-
-.rangeResetText {
-  font-size: $font-size-sm;
-  color: $color-text-secondary;
-}
-
-.rangeApply {
-  background: $color-primary;
-}
-
-.rangeApplyText {
-  font-size: $font-size-sm;
-  font-weight: $font-weight-medium;
-  color: #ffffff;
-}
-
-/* ===== 列表 ===== */
-.listHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: $spacing-md 0 $spacing-xs;
-}
-
-.listTitle {
+.sectionTitle {
+  flex: none;
+  padding-left: $spacing-sm;
+  border-left: 8rpx solid $color-primary;
   font-size: $font-size-md;
   font-weight: $font-weight-semibold;
+  line-height: 1.35;
   color: $color-text-primary;
 }
 
-.listCount {
+.sectionSub {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
   font-size: $font-size-xs;
+  line-height: 1.45;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+/* ===== 已标记对象 ===== */
+.markRow {
+  display: flex;
+  align-items: center;
+  padding: $spacing-sm 0;
+  border-bottom: 1rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.markName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-sm;
+  line-height: 1.45;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+/* 小节内通用单元格 */
+.cellLabel {
+  display: block;
+  font-size: $font-size-xs;
+  line-height: 1.4;
   color: $color-text-tertiary;
 }
 
-.listCard {
-  padding: 0 $spacing-lg;
-  background: $color-bg-card;
-  border-radius: $radius-md;
-  box-shadow: $shadow-card;
+.cellIncome {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  line-height: 1.4;
+  color: $color-income;
+  word-break: break-all;
 }
 
+.cellExpense {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  line-height: 1.4;
+  color: $color-expense;
+  word-break: break-all;
+}
+
+/* ===== 往来对手 / 高频支出 ===== */
+.cpStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-md;
+  padding: $spacing-xs 0;
+}
+
+.cpStat {
+  flex: 1;
+  min-width: 40%;
+}
+
+.cpValue {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-medium;
+  line-height: 1.4;
+  color: $color-text-primary;
+}
+
+.cpMeta {
+  display: block;
+  margin: 6rpx 0 $spacing-xs;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  color: $color-text-tertiary;
+}
+
+.cpItem {
+  padding: $spacing-sm 0;
+  border-bottom: 1rpx solid $color-divider;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.cpHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cpName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-md;
+  font-weight: $font-weight-medium;
+  line-height: 1.4;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.cpTag {
+  flex: none;
+  margin-left: $spacing-xs;
+  padding: 4rpx 12rpx;
+  font-size: $font-size-xxs;
+  line-height: 1.35;
+  color: $color-warning;
+  background: rgba(255, 125, 0, 0.12);
+  border-radius: $radius-xs;
+}
+
+/* 往来对手标记入口 */
+.cpTagAction {
+  flex: none;
+  margin-left: $spacing-xs;
+  padding: 4rpx 12rpx;
+  font-size: $font-size-xxs;
+  line-height: 1.35;
+  color: $color-primary;
+  border: 1rpx solid rgba(22, 93, 255, 0.4);
+  border-radius: $radius-xs;
+}
+
+.cpFlow {
+  display: flex;
+  gap: $spacing-md;
+  margin-top: 6rpx;
+}
+
+.cpCell {
+  flex: 1;
+  min-width: 0;
+}
+
+.cpCount {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xxs;
+  line-height: 1.4;
+  color: $color-text-tertiary;
+}
+
+.cpFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8rpx;
+}
+
+.cpFootText {
+  font-size: $font-size-xs;
+  line-height: 1.45;
+  color: $color-text-tertiary;
+}
+
+.cpToggle {
+  padding-top: $spacing-sm;
+  text-align: center;
+}
+
+.cpToggleText {
+  font-size: $font-size-xs;
+  line-height: 1.45;
+  color: $color-primary;
+}
+
+.cpEmpty {
+  display: block;
+  padding: $spacing-md 0;
+  text-align: center;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  color: $color-text-tertiary;
+}
+
+/* ===== 高频支出阈值 ===== */
+.feFilter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $spacing-xs;
+  padding: $spacing-xs 0;
+  margin-bottom: 4rpx;
+}
+
+.feFilterLabel {
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-text-secondary;
+}
+
+.feInput {
+  width: 150rpx;
+  height: 68rpx;
+  padding: 0 12rpx;
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-text-primary;
+  background: $color-bg-page;
+  border: 1rpx solid $color-divider;
+  border-radius: $radius-xs;
+  text-align: center;
+}
+
+/* ===== 往来对手逐笔明细 ===== */
+.cpDetailToggle {
+  margin-top: 6rpx;
+  text-align: right;
+}
+
+.cpDetailToggleText {
+  font-size: $font-size-xs;
+  line-height: 1.45;
+  color: $color-primary;
+}
+
+.cpDetailBox {
+  margin-top: $spacing-sm;
+  padding: $spacing-sm;
+  background: $color-bg-hover;
+  border-radius: $radius-sm;
+}
+
+.cpDetailRow {
+  padding: 8rpx 0;
+  border-bottom: 1rpx solid $color-border;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.cpDetailTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cpDetailDate {
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-text-tertiary;
+}
+
+.cpDetailSub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  line-height: 1.45;
+  color: $color-text-secondary;
+  word-break: break-all;
+}
+
+.cpDetailMore {
+  display: block;
+  padding-top: 8rpx;
+  font-size: $font-size-xxs;
+  line-height: 1.4;
+  color: $color-text-tertiary;
+  text-align: center;
+}
+
+/* ===== 结息 ===== */
+.interestItem {
+  display: flex;
+  align-items: center;
+  padding: 8rpx 0;
+  border-top: 1rpx solid $color-border;
+}
+
+.interestDate {
+  flex: none;
+  width: 176rpx;
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-text-tertiary;
+}
+
+.interestName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-xs;
+  line-height: 1.4;
+  color: $color-text-secondary;
+  @include text-ellipsis;
+}
+
+.interestAmountIncome {
+  flex: none;
+  margin-left: $spacing-xs;
+  font-size: $font-size-xs;
+  font-weight: $font-weight-medium;
+  line-height: 1.4;
+  color: $color-income;
+}
+
+.interestAmountExpense {
+  flex: none;
+  margin-left: $spacing-xs;
+  font-size: $font-size-xs;
+  font-weight: $font-weight-medium;
+  line-height: 1.4;
+  color: $color-expense;
+}
+
+.loading {
+  display: block;
+  margin-top: $spacing-md;
+  text-align: center;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  color: $color-text-tertiary;
+}
+
+/* ===== 明细列表 ===== */
 .loadingText {
   display: block;
   padding: $spacing-lg 0;

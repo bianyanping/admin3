@@ -43,7 +43,7 @@
 .typeTag {
   flex-shrink: 0;
   padding: 2rpx 10rpx;
-  font-size: 20rpx;
+  font-size: 24rpx;
   color: $color-primary;
   background: rgba(22, 93, 255, 0.08);
   border-radius: $radius-xs;
@@ -77,10 +77,12 @@
 
 .metricValue {
   display: block;
-  margin-top: 4rpx;
+  margin-top: 6rpx;
   font-size: $font-size-md;
   font-weight: $font-weight-semibold;
+  line-height: 1.35;
   color: $color-text-primary;
+  word-break: break-all;
 }
 
 /* ===== 明细 ===== */
@@ -125,7 +127,7 @@
 .itemStatus {
   flex-shrink: 0;
   padding: 2rpx 10rpx;
-  font-size: 20rpx;
+  font-size: 24rpx;
   color: $color-text-secondary;
   background: $color-bg-hover;
   border-radius: $radius-xs;

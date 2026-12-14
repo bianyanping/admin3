@@ -15,6 +15,8 @@ import type {
   KeywordGroupConfig,
   PageResult,
   RiskAlertSummary,
+  RiskMetricDetailPage,
+  RiskMetricDetailType,
   RiskMetricsResponse,
   RiskTagItem,
   RiskTagStat,
@@ -745,7 +747,8 @@ export async function getStatements(
       page: query.page || 1,
       size: query.size || 10,
       keyword: query.keyword,
-      bankCode: query.bankCode
+      bankCode: query.bankCode,
+      accountHolder: query.accountHolder
     }
   });
   return {
@@ -1046,6 +1049,29 @@ export async function getRiskMetrics(accountHolder: string): Promise<RiskMetrics
   }
   return request<RiskMetricsResponse>('/bank-statements/metrics', {
     data: { accountHolder }
+  });
+}
+
+/**
+ * 指标下钻明细（与 Web 同源）：按指标类型分页返回逐笔流水。
+ * BALANCE 返回每日日终余额，其余类型返回命中该指标的流水。
+ */
+export async function getRiskMetricDetails(params: {
+  accountHolder: string;
+  type: RiskMetricDetailType;
+  page?: number;
+  size?: number;
+}): Promise<RiskMetricDetailPage> {
+  if (!isWeapp) {
+    return { total: 0, page: 1, size: params.size || 20, items: [] };
+  }
+  return request<RiskMetricDetailPage>('/bank-statements/metrics/details', {
+    data: {
+      accountHolder: params.accountHolder,
+      type: params.type,
+      page: params.page || 1,
+      size: params.size || 20
+    }
   });
 }
 

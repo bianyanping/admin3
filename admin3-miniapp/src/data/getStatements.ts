@@ -15,6 +15,9 @@ export default function mockGetStatements(params?: StatementQuery): PageResult<S
   if (params?.bankCode) {
     list = list.filter((item) => item.bankCode === params.bankCode);
   }
+  if (params?.accountHolder) {
+    list = list.filter((item) => item.accountHolder.includes(params.accountHolder as string));
+  }
 
   const start = (page - 1) * size;
   return {

@@ -31,7 +31,7 @@
 
 .title {
   display: block;
-  font-size: 32rpx;
+  font-size: 38rpx;
   font-weight: 600;
   color: #1d2129;
 }
@@ -39,21 +39,21 @@
 .subtitle {
   display: block;
   margin-top: 8rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #86909c;
 }
 
 .headHint {
   flex: none;
   margin-left: 16rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #165dff;
 }
 
 .close {
   flex: none;
   margin-left: 16rpx;
-  font-size: 28rpx;
+  font-size: 32rpx;
   color: #86909c;
 }
 
@@ -82,7 +82,7 @@
   flex: 1;
   min-width: 0;
   margin-right: 16rpx;
-  font-size: 28rpx;
+  font-size: 32rpx;
   font-weight: 500;
   color: #1d2129;
   word-break: break-all;
@@ -91,7 +91,7 @@
 .badge {
   flex: none;
   padding: 4rpx 16rpx;
-  font-size: 22rpx;
+  font-size: 26rpx;
   border-radius: 999rpx;
 }
 
@@ -128,7 +128,7 @@
 .detail {
   display: block;
   margin-top: 12rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   line-height: 1.6;
   color: #4e5969;
   word-break: break-all;
@@ -156,7 +156,7 @@
 }
 
 .warningTitle {
-  font-size: 24rpx;
+  font-size: 28rpx;
   font-weight: 500;
   color: #ad6200;
 }
@@ -164,7 +164,7 @@
 .warningToggle {
   flex: none;
   margin-left: 16rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #165dff;
 }
 
@@ -181,7 +181,7 @@
 .warningIndex {
   flex: none;
   margin-right: 8rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
   line-height: 1.6;
   color: #ad6200;
 }
@@ -189,7 +189,7 @@
 .warningText {
   flex: 1;
   min-width: 0;
-  font-size: 24rpx;
+  font-size: 28rpx;
   line-height: 1.6;
   color: #4e5969;
   word-break: break-all;
@@ -198,13 +198,13 @@
 .retry {
   align-self: flex-end;
   margin-top: 16rpx;
-  padding: 10rpx 32rpx;
+  padding: 12rpx 32rpx;
   border: 1rpx solid #165dff;
-  border-radius: 28rpx;
+  border-radius: 32rpx;
 }
 
 .retryText {
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: #165dff;
 }
 
@@ -216,9 +216,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 84rpx;
+  height: 96rpx;
   background: #165dff;
-  border-radius: 42rpx;
+  border-radius: 48rpx;
 }
 
 .footerBtnDisabled {
@@ -226,7 +226,7 @@
 }
 
 .footerBtnText {
-  font-size: 30rpx;
+  font-size: 34rpx;
   font-weight: 500;
   color: #fff;
 }

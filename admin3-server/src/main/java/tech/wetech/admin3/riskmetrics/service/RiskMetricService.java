@@ -138,12 +138,13 @@ public class RiskMetricService {
     int offset = Math.max(page - 1, 0) * safeSize;
     long total = aggregation.detailCount(scope, holderNorm, period.start(), period.end(), type,
       config.decimal("largeAmountThreshold"), config.decimal("integralBase"),
-      config.decimal("integralMinAmount"), config.integer("nightStart"), config.integer("nightEnd"));
+      config.decimal("integralMinAmount"), config.integer("nightStart"), config.integer("nightEnd"),
+      config.decimal("fastOutRatio"), config.integer("fastOutDays"));
     List<Map<String, Object>> rows = new ArrayList<>();
     for (var row : aggregation.detailPage(scope, holderNorm, period.start(), period.end(), type,
       config.decimal("largeAmountThreshold"), config.decimal("integralBase"),
       config.decimal("integralMinAmount"), config.integer("nightStart"), config.integer("nightEnd"),
-      safeSize, offset)) {
+      config.decimal("fastOutRatio"), config.integer("fastOutDays"), safeSize, offset)) {
       Map<String, Object> item = new LinkedHashMap<>();
       item.put("id", row.id());
       item.put("statementId", row.statementId());

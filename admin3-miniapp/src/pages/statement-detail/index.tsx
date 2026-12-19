@@ -202,7 +202,8 @@ const summarizeInterests = (rows: Transaction[]): InterestSummary => {
       items.push({ ...base, amount: -expense });
     }
   });
-  items.sort((a, b) => a.transDate.localeCompare(b.transDate));
+  // 流水类明细统一按时间倒序
+  items.sort((a, b) => b.transDate.localeCompare(a.transDate));
   return { incomeCount, incomeTotal, expenseCount, expenseTotal, items };
 };
 
@@ -233,7 +234,8 @@ const summarizeHolderInterests = (analysis: HolderAnalysis): InterestSummary => 
       });
     });
   });
-  items.sort((a, b) => a.transDate.localeCompare(b.transDate));
+  // 流水类明细统一按时间倒序
+  items.sort((a, b) => b.transDate.localeCompare(a.transDate));
   const incomeItems = items.filter((item) => item.amount >= 0);
   const expenseItems = items.filter((item) => item.amount < 0);
   return {
@@ -973,7 +975,7 @@ const StatementDetailPage: React.FC = () => {
                                 </Text>
                               </View>
                               <Text className={styles.cpDetailSub}>
-                                {item.bankName || '未知银行'} {maskAccount(item.accountNo)}
+                                对方账号 {maskAccount(item.counterpartyAccount)}
                               </Text>
                               <Text className={styles.cpDetailSub}>
                                 {item.summary || '--'}
@@ -1096,7 +1098,7 @@ const StatementDetailPage: React.FC = () => {
                                 </Text>
                               </View>
                               <Text className={styles.cpDetailSub}>
-                                {item.bankName || '未知银行'} {maskAccount(item.accountNo)}
+                                对方账号 {maskAccount(item.counterpartyAccount)}
                               </Text>
                               <Text className={styles.cpDetailSub}>
                                 {item.summary || '--'}

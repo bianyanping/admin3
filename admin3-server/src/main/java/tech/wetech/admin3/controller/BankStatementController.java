@@ -567,7 +567,7 @@ public class BankStatementController {
         BigDecimal signed = "入".equals(row.direction()) ? amount : amount.negate();
         return new CounterpartyTxn(row.id(), row.statementId(), row.transDate(), row.direction(),
           signed, row.summary(), row.bankName(), row.accountNo(), row.accountHolder(),
-          row.selfTransfer());
+          row.counterpartyAccount(), row.selfTransfer());
       })
       .toList();
 
@@ -1021,7 +1021,8 @@ public class BankStatementController {
 
   public record CounterpartyTxn(Long id, Long statementId, LocalDate transDate, String direction,
                                 BigDecimal amount, String summary, String bankName,
-                                String accountNo, String accountHolder, boolean selfTransfer) {
+                                String accountNo, String accountHolder, String counterpartyAccount,
+                                boolean selfTransfer) {
   }
 
   /**
@@ -1156,8 +1157,9 @@ public class BankStatementController {
       }
       return cb.and(predicates.toArray(new Predicate[0]));
     };
+    // 收支明细按时间倒序：最新的交易排在最前，序号随之倒序
     Pageable pageable = PageRequest.of(Math.max(page - 1, 0), size,
-      Sort.by(Sort.Direction.ASC, "transDate", "transTime", "seqNo", "id"));
+      Sort.by(Sort.Direction.DESC, "transDate", "transTime", "seqNo", "id"));
     return ResponseEntity.ok(transactionRepository.findAll(spec, pageable));
   }
 
@@ -1173,8 +1175,9 @@ public class BankStatementController {
 
     Specification<BankStatementTransaction> spec = (root, query, cb) ->
       cb.equal(root.get("statement").get("id"), id);
+    // 与明细列表口径一致：按交易时间倒序导出
     List<BankStatementTransaction> list = transactionRepository.findAll(spec,
-      Sort.by(Sort.Direction.ASC, "transDate", "transTime", "seqNo", "id"));
+      Sort.by(Sort.Direction.DESC, "transDate", "transTime", "seqNo", "id"));
 
     StringBuilder sb = new StringBuilder();
     // UTF-8 BOM，避免 Excel 打开乱码

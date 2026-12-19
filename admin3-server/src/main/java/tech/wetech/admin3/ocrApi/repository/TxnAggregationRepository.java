@@ -193,7 +193,7 @@ public class TxnAggregationRepository {
     List<LargeTxnRow> large = jdbc.query(
       "select t.id, t.statement_id, t.trans_date, t.amount, t.counterparty_name, t.summary"
         + FROM + where + " and abs(coalesce(t.amount, 0)) >= :threshold "
-        + "order by (t.trans_date is null), t.trans_date desc, t.id asc limit 10",
+        + "order by (t.trans_date is null), t.trans_date desc, t.id desc limit 10",
       params, (rs, i) -> new LargeTxnRow(
         rs.getLong("id"),
         rs.getLong("statement_id"),
@@ -353,7 +353,8 @@ public class TxnAggregationRepository {
       + "t.counterparty_name, t.summary from bank_statement_transaction t "
       + "where t.statement_id in (:ids) and (t.summary like '%结息%' or t.summary like '%利息%' "
       + "or t.counterparty_name like '%结息%' or t.counterparty_name like '%利息%') "
-      + "order by t.trans_date, coalesce(t.trans_time, ''), (t.seq_no is null), t.seq_no, t.id",
+      + "order by (t.trans_date is null), t.trans_date desc, coalesce(t.trans_time, '') desc, "
+      + "(t.seq_no is null), t.seq_no desc, t.id desc",
       params, (rs, i) -> new InterestRow(rs.getLong("id"), rs.getLong("statement_id"),
         rs.getObject("trans_date", LocalDate.class), rs.getBigDecimal("amount"),
         rs.getString("direction"), rs.getString("counterparty_name"), rs.getString("summary")));
@@ -497,16 +498,18 @@ public class TxnAggregationRepository {
     MapSqlParameterSource params = new MapSqlParameterSource();
     String sql = "select t.id, t.statement_id, t.trans_date, t.direction, "
       + "abs(coalesce(t.amount, 0)) as amount, t.summary, s.bank_name, s.account_no, "
-      + "s.account_holder, (case when " + selfTransferB() + " then 1 else 0 end) as self_transfer"
+      + "s.account_holder, t.counterparty_account, "
+      + "(case when " + selfTransferB() + " then 1 else 0 end) as self_transfer"
       + FROM + visibleAccountsJoin(scope, null, params)
       + " where " + counterpartyDetailWhere(scope, nameKey, holderNorm, accountDigits, from, to, params)
-      + " order by (t.trans_date is null), t.trans_date asc, t.id asc limit :size offset :offset";
+      + " order by (t.trans_date is null), t.trans_date desc, t.id desc limit :size offset :offset";
     params.addValue("size", size).addValue("offset", offset);
     return jdbc.query(sql, params, (rs, i) -> new CounterpartyTxnRow(
       rs.getLong("id"), rs.getLong("statement_id"),
       rs.getObject("trans_date", LocalDate.class), rs.getString("direction"),
       rs.getBigDecimal("amount"), rs.getString("summary"), rs.getString("bank_name"),
-      rs.getString("account_no"), rs.getString("account_holder"), rs.getInt("self_transfer") == 1));
+      rs.getString("account_no"), rs.getString("account_holder"),
+      rs.getString("counterparty_account"), rs.getInt("self_transfer") == 1));
   }
 
   private String counterpartyDetailWhere(Scope scope, String nameKey, String holderNorm,
@@ -775,7 +778,7 @@ public class TxnAggregationRepository {
   }
 
   /**
-   * 单分组的命中明细分页（排序：对手名、日期、id，与原口径一致）。
+   * 单分组的命中明细分页（排序：交易日期倒序，同日按时间、id 倒序）。
    */
   public List<KeywordTxnRow> keywordDetails(Scope scope, String holderExact, List<String> keywords,
                                             boolean allowIncome, boolean allowExpense,
@@ -794,8 +797,8 @@ public class TxnAggregationRepository {
       + " and t.direction in ('入', '出')"
       + keywordDirection(allowIncome, allowExpense)
       + " and " + anyMatch(expressions)
-      + " order by coalesce(trim(t.counterparty_name), ''), (t.trans_date is null), "
-      + "t.trans_date, t.id limit :size offset :offset";
+      + " order by (t.trans_date is null), t.trans_date desc, coalesce(t.trans_time, '') desc, "
+      + "t.id desc limit :size offset :offset";
     params.addValue("size", size).addValue("offset", offset);
     return jdbc.query(sql, params, (rs, i) -> new KeywordTxnRow(
       rs.getLong("id"), rs.getLong("statement_id"),
@@ -922,7 +925,8 @@ public class TxnAggregationRepository {
 
   public record CounterpartyTxnRow(Long id, Long statementId, LocalDate transDate, String direction,
                                    BigDecimal amount, String summary, String bankName,
-                                   String accountNo, String accountHolder, boolean selfTransfer) {
+                                   String accountNo, String accountHolder,
+                                   String counterpartyAccount, boolean selfTransfer) {
   }
 
   public record CashTotals(long count, BigDecimal totalAmount, BigDecimal largestAmount,

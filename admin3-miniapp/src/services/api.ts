@@ -438,6 +438,7 @@ interface RawCounterpartyTxn {
   bankName: string;
   accountNo: string;
   accountHolder: string;
+  counterpartyAccount: string | null;
   selfTransfer: boolean;
 }
 
@@ -1483,6 +1484,7 @@ export async function getCounterpartyDetail(
       bankName: item.bankName || '',
       accountNo: item.accountNo || '',
       accountHolder: item.accountHolder || '',
+      counterpartyAccount: item.counterpartyAccount || '',
       selfTransfer: Boolean(item.selfTransfer)
     })),
     total: Number(raw.total) || (raw.items || []).length

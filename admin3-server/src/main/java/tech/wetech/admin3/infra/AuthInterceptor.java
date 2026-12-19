@@ -2,8 +2,6 @@ package tech.wetech.admin3.infra;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 import tech.wetech.admin3.common.BusinessException;
@@ -22,7 +20,6 @@ import tech.wetech.admin3.sys.service.dto.UserinfoDTO;
 public class AuthInterceptor implements HandlerInterceptor {
 
   private final SessionService sessionService;
-  private final Logger log = LoggerFactory.getLogger(getClass());
 
   public AuthInterceptor(SessionService sessionService) {
     this.sessionService = sessionService;
@@ -31,8 +28,13 @@ public class AuthInterceptor implements HandlerInterceptor {
   @Override
   public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
     OrgScopeContext.clear();
+    // 只有命中 Controller 的请求才做登录校验；静态资源、SPA 页面以及未匹配任何接口的请求
+    // （如 /sitemap.xml、/config.json、/assets/*.js.map 等爬虫/浏览器探测）直接放行，
+    // 避免被误判为未授权而刷出大量告警
+    if (!(handler instanceof HandlerMethod handlerMethod)) {
+      return true;
+    }
     if (request.getHeader("Authorization") == null) {
-      log.warn("Request uri {} {} is unauthorized", request.getMethod(), request.getRequestURI());
       throw new BusinessException(CommonResultStatus.UNAUTHORIZED);
     }
     String token = request.getHeader("Authorization").replace("Bearer", "").trim();
@@ -40,12 +42,10 @@ public class AuthInterceptor implements HandlerInterceptor {
       throw new BusinessException(CommonResultStatus.UNAUTHORIZED, "未登录");
     }
     UserinfoDTO loginUserInfo = sessionService.getLoginUserInfo(token);
-    if (handler instanceof HandlerMethod handlerMethod) {
-      RequiresPermissions requiresPermissions = handlerMethod.getMethodAnnotation(RequiresPermissions.class);
-      if (requiresPermissions != null) {
-        if (!PermissionHelper.isPermitted(loginUserInfo.permissions(), requiresPermissions.value(), requiresPermissions.logical())) {
-          throw new BusinessException(CommonResultStatus.FORBIDDEN);
-        }
+    RequiresPermissions requiresPermissions = handlerMethod.getMethodAnnotation(RequiresPermissions.class);
+    if (requiresPermissions != null) {
+      if (!PermissionHelper.isPermitted(loginUserInfo.permissions(), requiresPermissions.value(), requiresPermissions.logical())) {
+        throw new BusinessException(CommonResultStatus.FORBIDDEN);
       }
     }
     SessionItemHolder.setItem(Constants.SESSION_CURRENT_USER, loginUserInfo);

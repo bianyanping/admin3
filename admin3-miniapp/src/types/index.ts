@@ -601,8 +601,11 @@ export interface CounterpartyTxn {
   amount: number;
   summary: string;
   bankName: string;
+  /** 本人账户（交易流水所属账户） */
   accountNo: string;
   accountHolder: string;
+  /** 对手（交易对方）账号 */
+  counterpartyAccount?: string;
   selfTransfer: boolean;
 }
 

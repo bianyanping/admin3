@@ -12,6 +12,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import tech.wetech.admin3.common.BusinessException;
 import tech.wetech.admin3.common.CommonResultStatus;
 import tech.wetech.admin3.common.ResultStatus;
@@ -45,6 +46,20 @@ public class ExceptionControllerAdvice {
     body.put("message", ex.getMessage());
     body.put("success", false);
     return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
+  }
+
+  /**
+   * 静态资源不存在：前端未打包 sourcemap、浏览器开发者工具请求 *.js.map、爬虫探测 sitemap.xml/robots.txt 等
+   * 都会走到这里。这类 404 属于正常访问噪音，只打 debug 日志并返回 404，不能按 500 记录完整堆栈。
+   */
+  @ExceptionHandler(NoResourceFoundException.class)
+  public ResponseEntity<Map<String, Object>> handleNoResourceFound(NoResourceFoundException ex) {
+    log.debug("Static resource not found: {}", ex.getResourcePath());
+    Map<String, Object> body = new HashMap<>();
+    body.put("code", CommonResultStatus.RECORD_NOT_EXIST.getCode());
+    body.put("message", "资源不存在");
+    body.put("success", false);
+    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
   }
 
   @ExceptionHandler(BusinessException.class)

@@ -84,13 +84,14 @@
 }
 
 .account {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: $font-size-sm;
   line-height: 1.45;
   color: $color-text-tertiary;
   letter-spacing: 1rpx;
-  @include text-ellipsis;
+  /* 账号完整展示：过长时换行，不做省略截断 */
+  word-break: break-all;
 }
 
 .accountChip {
@@ -177,7 +178,8 @@
   line-height: 1.45;
   color: $color-text-secondary;
   letter-spacing: 1rpx;
-  @include text-ellipsis;
+  /* 账号完整展示：过长时换行，不做省略截断 */
+  word-break: break-all;
 }
 
 .accountItemMeta {
@@ -186,15 +188,6 @@
   font-size: $font-size-xs;
   line-height: 1.45;
   color: $color-text-tertiary;
-}
-
-.accountHint {
-  display: block;
-  padding: $spacing-xs 0;
-  font-size: $font-size-xs;
-  line-height: 1.45;
-  color: $color-text-tertiary;
-  text-align: right;
 }
 
 .periodRow {

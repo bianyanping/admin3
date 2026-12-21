@@ -41,7 +41,7 @@ import type {
   RiskTagItem,
   Transaction
 } from '@/types';
-import { maskAccount } from '@/utils/format';
+import { displayAccountNo } from '@/utils/format';
 
 /** 取现明细首屏条数，超出后「查看全部」展开 */
 const CASH_PREVIEW_SIZE = 8;
@@ -931,7 +931,7 @@ const AnalysisPage: React.FC = () => {
             </View>
             <Text className={styles.cpFootText}>
               {item.transDate || '--'} · {item.bankName || '未知银行'}{' '}
-              {maskAccount(item.accountNo)}
+              {displayAccountNo(item.accountNo)}
             </Text>
             {item.matchedKeywords.length > 0 ? (
               <Text className={styles.cashKeywords}>匹配：{item.matchedKeywords.join('、')}</Text>
@@ -1023,7 +1023,7 @@ const AnalysisPage: React.FC = () => {
                     />
                   </View>
                   <Text className={styles.kwRowSub}>
-                    {row.transDate} · {row.bankName || '未知银行'} {maskAccount(row.accountNo)}
+                    {row.transDate} · {row.bankName || '未知银行'} {displayAccountNo(row.accountNo)}
                   </Text>
                   <Text className={styles.kwRowSub}>
                     {row.summary || '--'}
@@ -1092,7 +1092,7 @@ const AnalysisPage: React.FC = () => {
               {[row.counterpartyName, row.summary].filter(Boolean).join(' · ') || '--'}
             </Text>
             <Text className={styles.metricDetailSub}>
-              {row.bankName || '未知银行'} {maskAccount(row.accountNo || '')}
+              {row.bankName || '未知银行'} {displayAccountNo(row.accountNo || '')}
             </Text>
           </View>
         ))}
@@ -1347,7 +1347,7 @@ const AnalysisPage: React.FC = () => {
                         <View key={key} className={styles.accountItem}>
                           <View className={styles.accountHead}>
                             <Text className={styles.accountBank}>{account.bankName}</Text>
-                            <Text className={styles.accountNo}>{maskAccount(account.accountNo)}</Text>
+                            <Text className={styles.accountNo}>{displayAccountNo(account.accountNo)}</Text>
                           </View>
                           <Text className={styles.accountMeta}>
                             {account.startDate || '--'} ~ {account.endDate || '--'} ·{' '}

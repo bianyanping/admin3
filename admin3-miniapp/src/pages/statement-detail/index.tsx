@@ -30,7 +30,7 @@ import type {
   Statement,
   Transaction
 } from '@/types';
-import { maskAccount } from '@/utils/format';
+import { displayAccountNo } from '@/utils/format';
 
 /** 首屏与每次加载条数 */
 const PAGE_SIZE = 10;
@@ -84,8 +84,9 @@ interface HolderAccount {
   kind: 'SELF' | 'CREDIT_CARD';
 }
 
-/** 卡号/账号归一化：只保留数字与掩码字符 */
-const normalizeAccountNo = (raw?: string): string => (raw || '').replace(/[^0-9xX*]/g, '');
+/** 卡号/账号归一化：只保留数字与掩码字符（全角＊统一成半角*，避免脱敏星号被丢掉） */
+const normalizeAccountNo = (raw?: string): string =>
+  (raw || '').replace(/＊/g, '*').replace(/[^0-9xX*]/g, '');
 
 /**
  * 从流水中识别信用卡还款账户：摘要/附言/对方名称含「信用卡」的支出即视为还款。
@@ -112,7 +113,7 @@ const extractCreditCardAccounts = (rows: Transaction[]): HolderAccount[] => {
     // 账号：优先对手账号，其次从摘要/附言里取连续卡号
     let accountNo = normalizeAccountNo(row.counterpartyAccount);
     if (!accountNo) {
-      const matched = `${summary}${remark}`.match(/[0-9][0-9*\s]{5,}[0-9]/);
+      const matched = `${summary}${remark}`.match(/[0-9][0-9*＊\s]{5,}[0-9]/);
       accountNo = matched ? normalizeAccountNo(matched[0]) : '';
     }
     // 超过 24 位的「账号」是解析串段的脏数据，不当作可用账号展示
@@ -384,8 +385,6 @@ const StatementDetailPage: React.FC = () => {
   const [flowAccounts, setFlowAccounts] = useState<HolderAccount[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
-  /** 已展开完整账号的账户 key */
-  const [revealedAccount, setRevealedAccount] = useState('');
   /** 账户清单：同名账单账户 + 流水中的信用卡还款账户（同账号去重） */
   const accounts = [
     ...statementAccounts,
@@ -975,7 +974,7 @@ const StatementDetailPage: React.FC = () => {
                                 </Text>
                               </View>
                               <Text className={styles.cpDetailSub}>
-                                对方账号 {maskAccount(item.counterpartyAccount)}
+                                对方账号 {displayAccountNo(item.counterpartyAccount)}
                               </Text>
                               <Text className={styles.cpDetailSub}>
                                 {item.summary || '--'}
@@ -1098,7 +1097,7 @@ const StatementDetailPage: React.FC = () => {
                                 </Text>
                               </View>
                               <Text className={styles.cpDetailSub}>
-                                对方账号 {maskAccount(item.counterpartyAccount)}
+                                对方账号 {displayAccountNo(item.counterpartyAccount)}
                               </Text>
                               <Text className={styles.cpDetailSub}>
                                 {item.summary || '--'}
@@ -1193,7 +1192,7 @@ const StatementDetailPage: React.FC = () => {
             </Text>
             <View className={styles.accountRow}>
               <Text className={styles.account}>
-                当前账户 {statement?.bankName || '--'} {maskAccount(statement?.accountNo)}
+                当前账户 {statement?.bankName || '--'} {displayAccountNo(statement?.accountNo)}
               </Text>
               {!accountsLoading && accounts.length > 0 ? (
                 <View className={styles.accountChip} onClick={() => setShowAccounts(!showAccounts)}>
@@ -1207,13 +1206,7 @@ const StatementDetailPage: React.FC = () => {
             {showAccounts && accounts.length > 0 ? (
               <View className={styles.accountPanel}>
                 {accounts.map((acc) => (
-                  <View
-                    key={acc.key}
-                    className={styles.accountItem}
-                    onClick={() =>
-                      setRevealedAccount(revealedAccount === acc.key ? '' : acc.key)
-                    }
-                  >
+                  <View key={acc.key} className={styles.accountItem}>
                     <View className={styles.accountItemHead}>
                       <View className={styles.accountItemBankRow}>
                         <Text className={styles.accountItemBank}>{acc.bankName || '未知银行'}</Text>
@@ -1222,11 +1215,7 @@ const StatementDetailPage: React.FC = () => {
                         ) : null}
                       </View>
                       <Text className={styles.accountItemNo}>
-                        {!acc.accountNo
-                          ? '未提供账号'
-                          : revealedAccount === acc.key
-                            ? acc.accountNo
-                            : maskAccount(acc.accountNo)}
+                        {acc.accountNo ? displayAccountNo(acc.accountNo) : '未提供账号'}
                       </Text>
                     </View>
                     <Text className={styles.accountItemMeta}>
@@ -1237,7 +1226,6 @@ const StatementDetailPage: React.FC = () => {
                     </Text>
                   </View>
                 ))}
-                <Text className={styles.accountHint}>点击账户可查看完整账号</Text>
               </View>
             ) : null}
             <View className={styles.periodRow}>

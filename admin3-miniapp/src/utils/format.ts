@@ -67,10 +67,14 @@ export const formatUploadTime = (value?: string | null): string => {
     : `${year}-${month}-${day} ${hour}:${minute}`;
 };
 
-/** 账号脱敏：保留前 4 位与后 4 位 */
-export const maskAccount = (accountNo?: string | null): string => {
+/**
+ * 账号展示：完整展示账号本身，不再截断成固定位数，也不再做二次掩码。
+ *
+ * <p>账单本身已脱敏的账号（如 6228****8954、****8956）原样保留星号，保证星号掩码正常显示；
+ * 全角星号统一成半角，空白字符一律去掉，避免数字与星号被空白拆开。
+ */
+export const displayAccountNo = (accountNo?: string | null): string => {
   if (!accountNo) return '--';
-  const value = accountNo.trim();
-  if (value.length <= 8) return value;
-  return `${value.slice(0, 4)} **** ${value.slice(-4)}`;
+  const value = accountNo.replace(/＊/g, '*').replace(/[\s\u00A0\u3000]+/g, '');
+  return value || '--';
 };

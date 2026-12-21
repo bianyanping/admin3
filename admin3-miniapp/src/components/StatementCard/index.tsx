@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from '@tarojs/components';
 import styles from './index.module.scss';
 import type { Statement, RiskTagItem } from '@/types';
-import { formatUploadTime, maskAccount } from '@/utils/format';
+import { displayAccountNo, formatUploadTime } from '@/utils/format';
 import RiskTags from '@/components/RiskTags';
 import MoneyText from '@/components/MoneyText';
 
@@ -54,7 +54,7 @@ const StatementCard: React.FC<StatementCardProps> = ({ statement, tags, onClick,
       <Text className={styles.holder}>{statement.accountHolder}</Text>
       <RiskTags tags={tags} />
     </View>
-    <Text className={styles.account}>{maskAccount(statement.accountNo)}</Text>
+    <Text className={styles.account}>{displayAccountNo(statement.accountNo)}</Text>
 
     <View className={styles.period}>
       <Text className={styles.periodText}>

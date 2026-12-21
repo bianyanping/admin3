@@ -652,8 +652,9 @@ public final class AbcHxNativePdfParser {
       tx.setDirection(amount.signum() >= 0 ? "入" : "出");
       tx.setAmountSignExplicit(false);
 
-      // 对方账号可能被折成多段（如 6600000190 + 69700012），也可能含字母，直接拼接
-      String account = row.joined("counterpartyAccount").replaceAll("[^0-9A-Za-z]", "");
+      // 对方账号可能被折成多段（如 6600000190 + 69700012），也可能含字母或掩码星号，直接拼接
+      String account = row.joined("counterpartyAccount").replace('＊', '*')
+        .replaceAll("[^0-9A-Za-z*]", "");
       tx.setCounterpartyAccount(account.isEmpty() ? null : account);
       String name = row.joined("counterpartyName");
       tx.setCounterpartyName(name.isEmpty() ? null : name);

@@ -1797,15 +1797,19 @@ public final class GenericStatementParser {
     return null;
   }
 
+  /**
+   * 对方账号清洗：去掉分隔符，但保留账号自身的掩码星号（含全角＊），
+   * 否则银行账单里脱敏过的账号会被拼成一段纯数字，脱敏信息（星号）随之丢失。
+   */
   private static String cleanAccount(String value) {
     if (value == null) {
       return null;
     }
-    String digits = value.replaceAll("[^0-9A-Za-z]", "");
-    if (digits.length() < 6) {
+    String account = value.replace('＊', '*').replaceAll("[^0-9A-Za-z*]", "");
+    if (account.length() < 6) {
       return null;
     }
-    return digits;
+    return account;
   }
 
   /**
